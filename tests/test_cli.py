@@ -1,0 +1,498 @@
+"""
+Unit tests for the Unified Command-Line Interface (cli.py).
+
+Verifies:
+1. "One Obvious Way" principle and deterministic help on incomplete input.
+2. Argument parsing for all core subcommands (search, export, status, lexicon, audit, web, serve).
+3. Explicit action trigger requirements (e.g. --run required for execution).
+4. CLI command execution dispatching with non-destructive dry-run/read-only parameters.
+"""
+
+import sys
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+import pytest
+
+from deeper_dhamma.cli import (
+    cmd_audit,
+    cmd_export,
+    cmd_lexicon,
+    cmd_search,
+    cmd_status,
+    cmd_web,
+    main,
+)
+
+
+def test_cli_empty_argv_prints_top_level_help_and_exits():
+    """Verifies running with no arguments prints top-level usage and exits cleanly with code 0."""
+    with patch("sys.stdout", new_callable=StringIO) as mock_out:
+        with pytest.raises(SystemExit) as exc_info:
+            main([])
+        assert exc_info.value.code == 0
+        output = mock_out.getvalue()
+        assert "BSWA Deeper Dhamma" in output
+        assert "Available subcommands" in output
+
+
+def test_cli_subcommand_without_args_prints_subparser_help_and_exits():
+    """Verifies that invoking a subcommand alone prints that command's help and exits with code 0."""
+    for subcmd in ["search", "export", "status", "lexicon", "audit", "serve", "web"]:
+        with patch("sys.stdout", new_callable=StringIO) as mock_out:
+            with pytest.raises(SystemExit) as exc_info:
+                main([subcmd])
+            assert exc_info.value.code == 0
+            output = mock_out.getvalue()
+            assert f"usage: " in output or "help" in output.lower()
+
+
+def test_cli_search_subcommand_parsing():
+    """Verifies search subcommand argument routing and parameter extraction."""
+    with patch("deeper_dhamma.cli.cmd_search") as mock_cmd:
+        main(["search", "mindfulness", "--limit", "10", "--exact"])
+        mock_cmd.assert_called_once()
+        args = mock_cmd.call_args[0][0]
+        assert args.query == "mindfulness"
+        assert args.limit == 10
+        assert args.exact is True
+
+
+def test_cli_status_subcommand_parsing():
+    """Verifies status subcommand argument parsing across flags."""
+    with patch("deeper_dhamma.cli.cmd_status") as mock_cmd:
+        main(["status", "--summary", "--year", "2026", "--json"])
+        mock_cmd.assert_called_once()
+        args = mock_cmd.call_args[0][0]
+        assert args.summary is True
+        assert args.year == 2026
+        assert args.json is True
+
+
+def test_cli_export_subcommand_parsing():
+    """Verifies export subcommand argument parsing."""
+    with patch("deeper_dhamma.cli.cmd_export") as mock_cmd:
+        main(["export", "--id", "pb28113880", "--format", "vtt", "--output-dir", "exports/"])
+        mock_cmd.assert_called_once()
+        args = mock_cmd.call_args[0][0]
+        assert args.id == "pb28113880"
+        assert args.format == "vtt"
+        assert args.output_dir == "exports/"
+
+
+def test_cli_lexicon_subcommand_parsing():
+    """Verifies lexicon subcommand argument parsing."""
+    with patch("deeper_dhamma.cli.cmd_lexicon") as mock_cmd:
+        main(["lexicon", "--lookup", "jhana"])
+        mock_cmd.assert_called_once()
+        args = mock_cmd.call_args[0][0]
+        assert args.lookup == "jhana"
+
+
+def test_cli_audit_subcommand_parsing():
+    """Verifies audit subcommand argument parsing with dry-run safety."""
+    with patch("deeper_dhamma.cli.cmd_audit") as mock_cmd:
+        main(["audit", "--scan", "--quick", "--dry-run", "--workers", "4"])
+        mock_cmd.assert_called_once()
+        args = mock_cmd.call_args[0][0]
+        assert args.scan is True
+        assert args.quick is True
+        assert args.dry_run is True
+        assert args.workers == 4
+
+
+def test_cli_web_and_serve_explicit_run_flags():
+    """
+    Verifies that commands with side effects require explicit action flags (-r/--run)
+    in compliance with the Interface Design Principle.
+    """
+    with patch("deeper_dhamma.cli.cmd_serve") as mock_serve:
+        main(["serve", "--run", "--port", "34266"])
+        mock_serve.assert_called_once()
+        args = mock_serve.call_args[0][0]
+        assert args.run is True
+        assert args.port == 34266
+
+    with patch("deeper_dhamma.cli.cmd_web") as mock_web:
+        main(["web", "--build", "--run", "--port", "8080"])
+        mock_web.assert_called_once()
+        args = mock_web.call_args[0][0]
+        assert args.build is True
+        assert args.run is True
+        assert args.port == 8080
+
+
+def test_cli_lexicon_live_lookup_execution():
+    """Executes a live read-only lexicon lookup through the CLI router and verifies formatted output."""
+    with patch("sys.stdout", new_callable=StringIO) as mock_out:
+        main(["lexicon", "--lookup", "anapanasati"])
+        output = mock_out.getvalue()
+        assert "anapanasati" in output.lower()
+        assert "breath" in output.lower() or "mindfulness" in output.lower()
+
+
+def test_cli_lexicon_compound_lookup_execution():
+    """Verifies that hyphenated EBT compounds (citta-viveka, kaya-viveka) resolve via CLI with SuttaCentral URLs."""
+    with patch("sys.stdout", new_callable=StringIO) as mock_out:
+        main(["lexicon", "--lookup", "citta-viveka"])
+        output = mock_out.getvalue()
+        assert "cittaviveka" in output.lower()
+        assert "seclusion" in output.lower()
+        assert "https://suttacentral.net/mnd2" in output
+
+    with patch("sys.stdout", new_callable=StringIO) as mock_out:
+        main(["lexicon", "--lookup", "kaya-viveka"])
+        output = mock_out.getvalue()
+        assert "kayaviveka" in output.lower()
+        assert "seclusion" in output.lower()
+        assert "https://suttacentral.net/mnd2" in output
+
+
+def test_cli_status_live_summary_execution():
+    """Executes a live read-only status summary through the CLI router and verifies formatted output."""
+    with patch("sys.stdout", new_callable=StringIO) as mock_out:
+        main(["status", "--summary"])
+        output = mock_out.getvalue()
+        assert "Deeper Dhamma" in output or "Catalog" in output or "Archive" in output
+
+
+def test_cli_transcribe_subcommand_parsing_single_id():
+    """Verifies transcribe subcommand argument routing with --id."""
+    with patch("deeper_dhamma.cli.cmd_transcribe") as mock_cmd:
+        main(["transcribe", "--id", "pb27940021", "--max-duration", "60", "--batch-size", "1"])
+        mock_cmd.assert_called_once()
+        args = mock_cmd.call_args[0][0]
+        assert args.id == ["pb27940021"]
+        assert args.max_duration == 60.0
+        assert args.batch_size == 1
+
+
+def test_cli_transcribe_subcommand_parsing_short_flag():
+    """Verifies transcribe subcommand argument routing with short flag -i."""
+    with patch("deeper_dhamma.cli.cmd_transcribe") as mock_cmd:
+        main(["transcribe", "-i", "pb27940021"])
+        mock_cmd.assert_called_once()
+        args = mock_cmd.call_args[0][0]
+        assert args.id == ["pb27940021"]
+
+
+def test_cli_transcribe_subcommand_parsing_multiple_ids():
+    """Verifies transcribe subcommand parsing with multiple Podbean IDs."""
+    with patch("deeper_dhamma.cli.cmd_transcribe") as mock_cmd:
+        main(["transcribe", "--id", "pb27940021", "pb28113880"])
+        mock_cmd.assert_called_once()
+        args = mock_cmd.call_args[0][0]
+        assert args.id == ["pb27940021", "pb28113880"]
+
+
+def test_resolve_audio_path_valid_podbean_id():
+    """Verifies that resolve_audio_path resolves valid Podbean IDs with or without 'pb' prefix."""
+    from deeper_dhamma.storage import TranscriptDatabase
+    tdb = TranscriptDatabase()
+
+    path_pb, err1 = tdb.resolve_audio_path("pb27940021")
+    assert err1 is None
+    assert path_pb is not None
+    assert path_pb.exists()
+    assert path_pb.suffix == ".mp3"
+
+    path_num, err2 = tdb.resolve_audio_path("27940021")
+    assert err2 is None
+    assert path_num is not None
+    assert path_num == path_pb
+
+
+def test_resolve_audio_path_missing_and_undownloaded():
+    """Verifies helpful error reporting for undownloaded catalog talks and non-existent IDs."""
+    from deeper_dhamma.storage import TranscriptDatabase
+    tdb = TranscriptDatabase()
+
+    # Talk in catalog.json but not downloaded
+    path_undownloaded, err_undownloaded = tdb.resolve_audio_path("pb28002457")
+    assert path_undownloaded is None
+    assert "not found in local archive" in err_undownloaded
+    assert "sync" in err_undownloaded
+
+    # Completely non-existent ID
+    path_none, err_none = tdb.resolve_audio_path("pb99999999")
+    assert path_none is None
+    assert "not found in catalog or archive" in err_none
+
+
+def test_cmd_transcribe_execution_with_id_retranscribes():
+    """Verifies that cmd_transcribe processes and retranscribes a targeted Podbean ID."""
+    from unittest.mock import MagicMock
+    from deeper_dhamma.cli import cmd_transcribe
+
+    mock_args = MagicMock()
+    mock_args.id = ["pb27940021"]
+    mock_args.file = None
+    mock_args.year = None
+    mock_args.series = None
+    mock_args.all = False
+    mock_args.archive_dir = "archive"
+    mock_args.device = "cpu"
+    mock_args.model_size = "large-v3"
+    mock_args.batch_size = 1
+    mock_args.force = False
+    mock_args.limit = None
+    mock_args.max_duration = 30.0
+    mock_args.retry_errors = False
+
+    mock_pipeline = MagicMock()
+    mock_pipeline.process_file.return_value = {
+        "status": "success",
+        "episode_id": "pb27940021",
+        "elapsed_sec": 1.2,
+        "turns_count": 5,
+    }
+
+    with patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline), \
+         patch("deeper_dhamma.export_web.export_static_site"):
+        cmd_transcribe(mock_args)
+        mock_pipeline.process_file.assert_called_once()
+        call_args = mock_pipeline.process_file.call_args[1]
+        assert "2026-04-22_2026_april_9_day_retreat_02_19_ajahn_brahm.mp3" in str(call_args["audio_path"])
+
+
+def test_cmd_transcribe_invalid_id_exits_with_error():
+    """Verifies that cmd_transcribe prints error and exits with code 1 when given a non-existent ID."""
+    from unittest.mock import MagicMock
+    from deeper_dhamma.cli import cmd_transcribe
+
+    mock_args = MagicMock()
+    mock_args.id = ["pb99999999"]
+    mock_args.file = None
+    mock_args.year = None
+    mock_args.series = None
+    mock_args.all = False
+    mock_args.archive_dir = "archive"
+
+    with patch("sys.stdout", new_callable=StringIO) as mock_out:
+        with pytest.raises(SystemExit) as exc_info:
+            cmd_transcribe(mock_args)
+        assert exc_info.value.code == 1
+        output = mock_out.getvalue()
+        assert "not found in catalog or archive" in output
+
+
+def test_cmd_transcribe_keyboard_interrupt_exits_130():
+    """Verifies that Ctrl+C (KeyboardInterrupt) exits cleanly with code 130 and helpful notice."""
+    from unittest.mock import MagicMock
+    from deeper_dhamma.cli import cmd_transcribe
+
+    mock_args = MagicMock()
+    mock_args.id = ["pb27940021"]
+    mock_args.file = None
+    mock_args.year = None
+    mock_args.series = None
+    mock_args.all = False
+    mock_args.archive_dir = "archive"
+    mock_args.device = "cpu"
+    mock_args.model_size = "large-v3"
+    mock_args.batch_size = 1
+    mock_args.force = False
+    mock_args.limit = None
+    mock_args.max_duration = None
+    mock_args.retry_errors = False
+    mock_args.no_progress = True
+
+    mock_pipeline = MagicMock()
+    mock_pipeline.process_file.side_effect = KeyboardInterrupt()
+
+    with patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline), \
+         patch("sys.stdout", new_callable=StringIO) as mock_out:
+        with pytest.raises(SystemExit) as exc_info:
+            cmd_transcribe(mock_args)
+        assert exc_info.value.code == 130
+        output = mock_out.getvalue()
+        assert "Transcription cancelled by user (Ctrl+C)" in output
+        assert "No partial data was committed" in output
+
+
+
+
+def test_transcribe_discovers_m4a_across_all_year_series_and_skips_temp_part(tmp_path):
+    """cmd_transcribe --all/--year/--series must include .m4a files and skip temp/part files."""
+    from argparse import Namespace
+    from unittest.mock import MagicMock, patch
+    from deeper_dhamma.cli import cmd_transcribe
+
+    y2016 = tmp_path / "2016"
+    y2020 = tmp_path / "2020" / "sutta_retreat"
+    y2016.mkdir(parents=True)
+    y2020.mkdir(parents=True)
+
+    f_mp3 = y2016 / "2016-01-01_talk_a.mp3"
+    f_m4a = y2016 / "2016-04-10_talk_b.m4a"
+    f_m4a_upper = y2020 / "2020-03-30_retreat_talk.M4A"
+    (y2016 / "2016-04-10_talk_b.temp.m4a").write_bytes(b"temp")
+    (y2016 / "2016-04-10_talk_b.m4a.part").write_bytes(b"part")
+    for f in (f_mp3, f_m4a, f_m4a_upper):
+        f.write_bytes(b"audio")
+
+    def _run_mode(**overrides):
+        seen_paths = []
+        mock_tdb = MagicMock()
+        mock_tdb.has_episode.return_value = False
+        mock_pipeline = MagicMock()
+
+        def _fake_process(audio_path, **kwargs):
+            seen_paths.append(audio_path)
+            return {"status": "ok", "elapsed_sec": 0.1, "episode_id": audio_path.stem, "turns_count": 1}
+
+        mock_pipeline.process_file.side_effect = _fake_process
+        args = Namespace(
+            id=None,
+            file=None,
+            year=overrides.get("year"),
+            series=overrides.get("series"),
+            all=overrides.get("all", False),
+            limit=None,
+            force=False,
+            retry_errors=False,
+            max_duration=None,
+            device="cpu",
+            model_size="turbo",
+            batch_size=1,
+            archive_dir=str(tmp_path),
+            check_updates=False,
+            no_progress=True,
+        )
+        with patch("deeper_dhamma.storage.TranscriptDatabase", return_value=mock_tdb), \
+             patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline):
+            cmd_transcribe(args)
+        return seen_paths
+
+    assert set(_run_mode(all=True)) == {f_mp3, f_m4a, f_m4a_upper}
+    assert set(_run_mode(year=2016)) == {f_mp3, f_m4a}
+    assert _run_mode(series="sutta_retreat") == [f_m4a_upper]
+
+
+def test_transcribe_force_and_explicit_id_enable_retry_errors(tmp_path):
+    """--force and --id should propagate retry_errors=True to pipeline.process_file."""
+    from argparse import Namespace
+    from unittest.mock import MagicMock, patch
+    from deeper_dhamma.cli import cmd_transcribe
+
+    audio = tmp_path / "2020-03-30_meditation.mp3"
+    audio.write_bytes(b"mp3")
+
+    for mode_kwargs in (
+        {"all": True, "force": True, "id": None},
+        {"all": False, "force": False, "id": ["pb16727929"]},
+    ):
+        mock_tdb = MagicMock()
+        mock_tdb.has_episode.return_value = False
+        mock_tdb.resolve_audio_path.return_value = (audio, None)
+        mock_pipeline = MagicMock()
+        mock_pipeline.process_file.return_value = {
+            "status": "ok",
+            "elapsed_sec": 0.1,
+            "episode_id": "pb16727929",
+            "turns_count": 1,
+        }
+        args = Namespace(
+            file=None,
+            year=None,
+            series=None,
+            limit=None,
+            retry_errors=False,
+            max_duration=None,
+            device="cpu",
+            model_size="turbo",
+            batch_size=1,
+            archive_dir=str(tmp_path),
+            check_updates=False,
+            no_progress=True,
+            **mode_kwargs,
+        )
+        with patch("deeper_dhamma.storage.TranscriptDatabase", return_value=mock_tdb), \
+             patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline):
+            cmd_transcribe(args)
+
+        assert mock_pipeline.process_file.call_args.kwargs["retry_errors"] is True
+
+
+def test_cmd_transcribe_skips_excluded_and_reports_newly_excluded(tmp_path):
+    """cmd_transcribe --all skips excluded tracks; explicit processing reporting 'excluded' updates web export."""
+    from argparse import Namespace
+    from unittest.mock import MagicMock, patch
+    from deeper_dhamma.cli import cmd_transcribe
+
+    audio_excl = tmp_path / "2012" / "already_excl.mp3"
+    audio_new = tmp_path / "2012" / "new_chant.mp3"
+    audio_excl.parent.mkdir(parents=True)
+    audio_excl.write_bytes(b"mp3")
+    audio_new.write_bytes(b"mp3")
+
+    mock_tdb = MagicMock()
+    mock_tdb.has_episode.return_value = False
+    mock_tdb.is_excluded.side_effect = lambda stem: "no_transcribable_speech" if stem == "already_excl" else None
+
+    mock_pipeline = MagicMock()
+    mock_pipeline.process_file.return_value = {
+        "status": "excluded",
+        "reason": "no_transcribable_speech",
+        "episode_id": "pb_new_chant",
+        "elapsed_sec": 0.5,
+        "turns_count": 0,
+    }
+    args = Namespace(
+        id=None,
+        file=None,
+        year=None,
+        series=None,
+        all=True,
+        limit=None,
+        force=False,
+        retry_errors=False,
+        max_duration=None,
+        device="cpu",
+        model_size="turbo",
+        batch_size=1,
+        archive_dir=str(tmp_path),
+        check_updates=False,
+        no_progress=True,
+    )
+    with patch("deeper_dhamma.storage.TranscriptDatabase", return_value=mock_tdb), \
+         patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline), \
+         patch("deeper_dhamma.export_web.export_static_site") as mock_export, \
+         patch("sys.stdout", new_callable=StringIO) as mock_out:
+        cmd_transcribe(args)
+
+    mock_pipeline.process_file.assert_called_once()
+    assert "new_chant.mp3" in str(mock_pipeline.process_file.call_args.kwargs["audio_path"])
+    assert "0 successful, 1 excluded, 0 failed" in mock_out.getvalue()
+    mock_export.assert_called_once()
+
+
+def test_cli_web_build_static_routing_and_execution(tmp_path):
+    """Verifies --build-static routes to static_only=True and skips stale check on --run."""
+    with patch("deeper_dhamma.cli.cmd_web") as mock_web:
+        main(["web", "--build-static", "--output-dir", str(tmp_path)])
+        mock_web.assert_called_once()
+        args = mock_web.call_args[0][0]
+        assert args.build_static is True
+        assert args.build is False
+
+    with patch("deeper_dhamma.export_web.export_static_site") as mock_export, \
+         patch("deeper_dhamma.export_web.run_web_preview") as mock_preview:
+        main(["web", "--build-static", "--output-dir", str(tmp_path)])
+        mock_export.assert_called_once_with(output_dir=str(tmp_path), static_only=True)
+        mock_preview.assert_not_called()
+
+    with patch("deeper_dhamma.export_web.export_static_site") as mock_export, \
+         patch("deeper_dhamma.export_web.run_web_preview") as mock_preview:
+        main(["web", "--build-static", "--run", "--output-dir", str(tmp_path), "--port", "8123"])
+        mock_export.assert_called_once_with(output_dir=str(tmp_path), static_only=True)
+        mock_preview.assert_called_once_with(
+            host="127.0.0.1",
+            port=8123,
+            dist_dir=str(tmp_path),
+            check_stale=False,
+        )
+
+    with patch("deeper_dhamma.export_web.export_static_site") as mock_export:
+        main(["web", "--build", "--build-static", "--output-dir", str(tmp_path)])
+        mock_export.assert_called_once_with(output_dir=str(tmp_path))

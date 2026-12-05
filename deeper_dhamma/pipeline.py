@@ -1,0 +1,476 @@
+"""
+TranscriptionPipeline Orchestrator.
+"""
+
+import html
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Union
+
+from deeper_dhamma.config import (
+    CATALOG_PATH,
+    TRANSCRIPTS_DB_PATH,
+    VOICEPRINTS_DB_PATH,
+)
+from deeper_dhamma.catalog import (
+    determine_era,
+    extract_recording_year,
+    identify_all_teachers,
+    identify_primary_teacher,
+    parse_episode_metadata,
+)
+from deeper_dhamma.audio import load_audio_segment, get_audio_info
+from deeper_dhamma.voiceprints import VoiceprintDatabase
+from deeper_dhamma.encoder import SpeakerEncoder
+from deeper_dhamma.asr import Transcriber
+from deeper_dhamma.profiler import SpeakerProfiler
+from deeper_dhamma.aligner import SpeakerAligner
+from deeper_dhamma.terminology import TerminologyEditor
+from deeper_dhamma.postprocess import TranscriptPostProcessor, pack_words_blob
+from deeper_dhamma.lexicon import BuddhismLexiconDatabase
+from deeper_dhamma.storage import TranscriptDatabase
+from deeper_dhamma.calibration import StreamSeekCalibrator
+
+logger = logging.getLogger("pipeline")
+
+
+class TranscriptionPipeline:
+    """End-to-end pipeline runner."""
+
+    def __init__(
+        self,
+        voiceprints_db_path: Path | str = VOICEPRINTS_DB_PATH,
+        transcripts_db_path: Path | str = TRANSCRIPTS_DB_PATH,
+        catalog_path: Optional[Path | str] = CATALOG_PATH,
+        device: str = "cuda:0",
+        model_size: str = "turbo",
+        batch_size: int = 1,
+        cpu_threads: int = 8,
+        check_updates: bool = False,
+    ):
+        logger.info(
+            f"[*] Initializing TranscriptionPipeline components "
+            f"(model={model_size}, batch_size={batch_size}, cpu_threads={cpu_threads})..."
+        )
+        self.voiceprints_db = VoiceprintDatabase(voiceprints_db_path)
+        self.encoder = SpeakerEncoder(device=device, check_updates=check_updates)
+        self.transcriber = Transcriber(
+            model_size=model_size,
+            device="cuda",
+            compute_type="float16",
+            batch_size=batch_size,
+            cpu_threads=cpu_threads,
+            local_files_only=not check_updates,
+        )
+        self.aligner = SpeakerAligner(voiceprint_db=self.voiceprints_db, encoder=self.encoder)
+        self.profiler = SpeakerProfiler(voiceprint_db=self.voiceprints_db, encoder=self.encoder)
+        self.lexicon_db = BuddhismLexiconDatabase()
+        self.terminology_editor = TerminologyEditor(self.lexicon_db.db_path)
+        self.postprocessor = TranscriptPostProcessor(terminology_editor=self.terminology_editor)
+        self.calibrator = StreamSeekCalibrator()
+        self.db = TranscriptDatabase(db_path=transcripts_db_path)
+
+        # Build fast lookup map from catalog.json if available
+        self.catalog_map: Dict[str, Dict] = {}
+        if catalog_path and Path(catalog_path).exists():
+            try:
+                with open(catalog_path, "r", encoding="utf-8") as f:
+                    cat_list = json.load(f)
+                for ep in cat_list:
+                    _, _, fname = parse_episode_metadata(ep.get("title", ""), ep.get("upload_date", ""))
+                    if fname:
+                        existing = self.catalog_map.get(fname)
+                        # Never let an empty-URL duplicate catalog entry clobber a playable entry.
+                        if existing is None or (not existing.get("media_url") and ep.get("media_url")):
+                            self.catalog_map[fname] = ep
+                    if ep.get("id"):
+                        self.catalog_map[ep["id"]] = ep
+                logger.info(f"[+] Loaded {len(self.catalog_map)} catalog metadata entries for automated stream linking.")
+            except Exception as e:
+                logger.warning(f"Could not parse catalog file: {e}")
+
+        logger.info("[✓] All pipeline components loaded and ready on GPU.")
+
+    def prefetch_file(
+        self,
+        audio_path: Path | str,
+        max_duration_sec: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        Pre-decodes 16kHz mono audio, pre-computes Silero VAD speech chunks + 128-bin
+        log-Mel spectrogram features, and scans the VBR1 seek table on CPU so the next
+        talk is ready in RAM before the GPU finishes the current talk.
+        """
+        audio_path = Path(audio_path)
+        t_pre0 = time.time()
+        info = get_audio_info(audio_path)
+        total_dur = info["duration"]
+        process_dur = min(total_dur, max_duration_sec) if max_duration_sec else total_dur
+
+        waveform_16k, _ = load_audio_segment(
+            audio_path,
+            start_sec=0.0,
+            end_sec=max_duration_sec,
+            target_sr=16000,
+            info=info,
+        )
+        audio_np = waveform_16k.squeeze(0).numpy()
+        if len(audio_np) == 0:
+            raise RuntimeError(f"Decoded 0 audio samples from {audio_path.name}")
+        actual_decoded_dur = round(float(len(audio_np)) / 16000.0, 3)
+        if not max_duration_sec:
+            total_dur = actual_decoded_dur
+            process_dur = actual_decoded_dur
+        else:
+            process_dur = min(actual_decoded_dur, max_duration_sec)
+
+        prepared_asr = None
+        if self.transcriber.batch_size == 1:
+            prepared_asr = self.transcriber.prepare_audio(audio_np, vad_filter=True)
+
+        vbr_trailer = self.calibrator.build_vbr_trailer(audio_path)
+        return {
+            "audio_path": str(audio_path.resolve()),
+            "max_duration_sec": max_duration_sec,
+            "info": info,
+            "total_dur": total_dur,
+            "process_dur": process_dur,
+            "waveform_16k": waveform_16k,
+            "audio_np": audio_np,
+            "prepared_asr": prepared_asr,
+            "vbr_trailer": vbr_trailer,
+            "prefetch_elapsed_sec": round(time.time() - t_pre0, 2),
+        }
+
+    def process_file(
+        self,
+        audio_path: Path | str,
+        catalog_entry: Optional[Dict] = None,
+        max_duration_sec: Optional[float] = None,
+        retry_errors: bool = False,
+        force: bool = False,
+        export_words_blob: bool = True,
+        show_progress: bool = True,
+        progress_callback: Optional[Callable[[float, float, str], None]] = None,
+        prefetched: Optional[Dict[str, Any]] = None,
+        on_gpu_asr_start: Optional[Callable[[], None]] = None,
+    ) -> Dict:
+        audio_path = Path(audio_path)
+        t0 = time.time()
+        logger.info(f"[*] Processing audio: {audio_path.name}")
+
+        year_val = None
+        for part in audio_path.parts:
+            if part.isdigit() and len(part) == 4:
+                year_val = int(part)
+                break
+        if not year_val:
+            year_val = 2010
+
+        recording_year = extract_recording_year(audio_path.name, fallback_year=year_val)
+        era = determine_era(recording_year)
+        meta_teacher_slug, meta_teacher_display = identify_primary_teacher(audio_path.name)
+        primary_slug = meta_teacher_slug
+        primary_display = meta_teacher_display
+
+        if not catalog_entry:
+            resolved_uid = self.db.pipeline_db.resolve_episode_uid(audio_path.stem)
+            if resolved_uid:
+                catalog_entry = self.catalog_map.get(resolved_uid)
+            if not catalog_entry:
+                catalog_entry = self.catalog_map.get(audio_path.stem)
+
+        if catalog_entry:
+            ep_title = html.unescape(catalog_entry.get("title", audio_path.stem))
+            ep_id = catalog_entry.get("id", audio_path.stem)
+            media_url = catalog_entry.get("media_url", "")
+            permalink = catalog_entry.get("permalink", "")
+            upload_date = catalog_entry.get("upload_date", "")
+        else:
+            ep_title = audio_path.stem.replace("_", " ").title()
+            ep_id = audio_path.stem
+            media_url = ""
+            permalink = ""
+            upload_date = f"{year_val}0101"
+
+        # Pre-flight error check: inspect previous error for this episode, resolve or skip
+        def _transcribe_auto_resolver(err_info: dict) -> Union[bool, str]:
+            err_msg = (err_info.get("last_error") or "").lower()
+            err_op = (err_info.get("last_error_op") or "").lower()
+            if "not found" in err_msg or "0-byte" in err_msg or "corrupt" in err_msg:
+                if audio_path.exists() and audio_path.stat().st_size > 1024 * 1024:
+                    return "valid audio file present on disk"
+            if (
+                err_op == "transcribe"
+                and ("agglomerativeclustering" in err_msg or "minimum of 2" in err_msg)
+                and audio_path.exists()
+            ):
+                return "single-sample profiler clustering fixed"
+            return False
+
+        if not force:
+            excl_reason = self.db.is_excluded(ep_id) or self.db.is_excluded(audio_path.stem)
+            if excl_reason:
+                logger.info(
+                    f"[-] Skipping excluded episode '{ep_id}' ({excl_reason}). Pass --force to re-evaluate."
+                )
+                return {
+                    "status": "skipped",
+                    "reason": f"excluded ({excl_reason})",
+                    "episode_id": ep_id,
+                    "audio_file": str(audio_path),
+                }
+
+        can_proceed, reason = self.db.check_preflight(
+            episode_id=ep_id,
+            operation="transcribe",
+            retry_errors=retry_errors,
+            auto_resolver=_transcribe_auto_resolver,
+        )
+        if not can_proceed:
+            logger.warning(f"[-] Pre-flight skip: '{ep_id}' ({reason}). Pass --retry-errors to force retry.")
+            return {
+                "status": "skipped",
+                "reason": reason,
+                "episode_id": ep_id,
+                "audio_file": str(audio_path),
+            }
+
+        try:
+            use_prefetched = (
+                prefetched is not None
+                and prefetched.get("audio_path") == str(audio_path.resolve())
+                and prefetched.get("max_duration_sec") == max_duration_sec
+            )
+            if use_prefetched:
+                total_dur = prefetched["total_dur"]
+                process_dur = prefetched["process_dur"]
+                waveform_16k = prefetched["waveform_16k"]
+                audio_np = prefetched["audio_np"]
+                prepared_asr = prefetched.get("prepared_asr")
+                prefetched_vbr_trailer = prefetched.get("vbr_trailer")
+                logger.info(
+                    f"    Total duration: {total_dur:.1f}s | Processing: {process_dur:.1f}s "
+                    f"(CPU audio+VAD+Mel prefetched in {prefetched.get('prefetch_elapsed_sec', 0.0):.2f}s)"
+                )
+            else:
+                info = get_audio_info(audio_path)
+                total_dur = info["duration"]
+                process_dur = min(total_dur, max_duration_sec) if max_duration_sec else total_dur
+                logger.info(f"    Total duration: {total_dur:.1f}s | Processing: {process_dur:.1f}s")
+
+                # 1. Single In-Memory Audio Loading & Resample (zero repeated disk I/O)
+                logger.info(f"    Loading {process_dur:.1f}s audio at 16kHz mono into RAM...")
+                waveform_16k, _ = load_audio_segment(
+                    audio_path,
+                    start_sec=0.0,
+                    end_sec=max_duration_sec,
+                    target_sr=16000,
+                    info=info,
+                )
+                audio_np = waveform_16k.squeeze(0).numpy()
+                if len(audio_np) == 0:
+                    raise RuntimeError(f"Decoded 0 audio samples from {audio_path.name}")
+                actual_decoded_dur = round(float(len(audio_np)) / 16000.0, 3)
+                if not max_duration_sec:
+                    total_dur = actual_decoded_dur
+                    process_dur = actual_decoded_dur
+                else:
+                    process_dur = min(actual_decoded_dur, max_duration_sec)
+                prepared_asr = None
+                prefetched_vbr_trailer = None
+
+            # 2. Fast Acoustic Pre-Profiling (in-memory slice evaluation)
+            logger.info(f"    Running fast acoustic pre-profiling across {process_dur:.1f}s...")
+            profile = self.profiler.profile_audio(
+                audio_path,
+                stride_sec=30.0,
+                window_sec=3.0,
+                era=era,
+                waveform_16k=waveform_16k,
+            )
+            # Collect all active teacher slugs for tailored vocabulary steering and turn candidate roster
+            all_meta_teachers = identify_all_teachers(ep_title or audio_path.name)
+            if len(all_meta_teachers) > 1:
+                primary_display = " & ".join(t[1] for t in all_meta_teachers[:2])
+                primary_slug = all_meta_teachers[0][0]
+            elif profile["is_multi_speaker"] and profile.get("ranked_speakers"):
+                raw_names = [s["display_name"] for s in profile["ranked_speakers"] if s["share"] >= 0.08 and s.get("confidence", 0) >= 0.40]
+                if primary_display not in raw_names and meta_teacher_slug != "unknown_teacher":
+                    raw_names.insert(0, primary_display)
+                names = list(dict.fromkeys(raw_names))
+                if len(names) > 1:
+                    primary_display = " & ".join(names[:2])
+                elif names:
+                    primary_display = names[0]
+            elif meta_teacher_slug == "unknown_teacher" and profile.get("ranked_speakers"):
+                top = profile["ranked_speakers"][0]
+                if top.get("confidence", 0) >= 0.42:
+                    primary_slug = top["slug"]
+                    primary_display = top["display_name"]
+
+            active_slugs = [primary_slug]
+            for t_slug, _ in all_meta_teachers:
+                if t_slug not in active_slugs:
+                    active_slugs.append(t_slug)
+
+            if profile.get("is_multi_speaker") and profile.get("ranked_speakers"):
+                for s in profile["ranked_speakers"]:
+                    if s.get("share", 0) >= 0.08 and s["slug"] not in active_slugs and not s["slug"].startswith("unregistered"):
+                        active_slugs.append(s["slug"])
+
+            meta = {
+                "id": ep_id,
+                "title": ep_title,
+                "primary_teacher": primary_slug,
+                "primary_display": primary_display,
+                "media_url": media_url,
+                "permalink": permalink,
+                "upload_date": upload_date,
+                "is_multi_speaker": profile.get("is_multi_speaker", False),
+                "speaker_shares": profile.get("shares", {}),
+                "filepath": str(audio_path.resolve()),
+            }
+
+            # 3. Speech-to-Text with Teacher-Specific Prompt Steering (hotwords disabled to avoid logit-bias looping)
+            talk_prompt = self.lexicon_db.get_prompt_steering_terms(teacher_slugs=active_slugs, limit=30)
+            logger.info(f"    Transcribing with faster-whisper (sequential, float16, Silero VAD, {len(active_slugs)} teacher profile(s))...")
+            if on_gpu_asr_start is not None:
+                try:
+                    on_gpu_asr_start()
+                except Exception as cb_err:
+                    logger.debug(f"Prefetch callback skipped: {cb_err}")
+            t_asr0 = time.time()
+            asr_segments = self.transcriber.transcribe(
+                audio_np,
+                prompt=talk_prompt,
+                hotwords=None,
+                show_progress=show_progress,
+                progress_callback=progress_callback,
+                prepared_asr=prepared_asr,
+            )
+            logger.info(f"    ASR complete in {time.time() - t_asr0:.2f}s ({len(asr_segments)} segments).")
+
+            attributed: List[Dict] = []
+            term_changelog: List[Dict] = []
+            if asr_segments:
+                # 4. Speaker Alignment & Identification (in-memory slice attribution)
+                logger.info("    Aligning speakers with voiceprints & pre-analyzed profile...")
+                t_spk0 = time.time()
+                attributed = self.aligner.align_segments(
+                    audio_file=audio_path,
+                    asr_segments=asr_segments,
+                    primary_slug=primary_slug,
+                    primary_display=primary_display,
+                    era=era,
+                    profile=profile,
+                    waveform_16k=waveform_16k,
+                    candidate_monastics=active_slugs,
+                )
+                logger.info(f"    Speaker alignment complete in {time.time() - t_spk0:.2f}s ({len(attributed)} turns).")
+
+                # 5. Multi-Stage ASR Post-Processing & Buddhist Terminology Normalization
+                logger.info("    Applying ASR post-processing & Buddhist reference terminology normalization...")
+                attributed, term_changelog = self.postprocessor.process_segments(attributed)
+                if term_changelog:
+                    logger.info(f"    [+] Post-processor applied {len(term_changelog)} standardization/cleanup rule(s).")
+
+            if not any(bool((seg.get("text") or "").strip()) for seg in attributed):
+                logger.info(
+                    f"[-] Excluding '{ep_id}' ({ep_title}) from transcripts database: "
+                    "no transcribable speech detected."
+                )
+                self.db.exclude_episode(
+                    episode_id=ep_id,
+                    reason="no_transcribable_speech",
+                    title=ep_title,
+                    filepath=str(audio_path.resolve()),
+                    year=year_val,
+                )
+                elapsed = time.time() - t0
+                return {
+                    "status": "excluded",
+                    "reason": "no_transcribable_speech",
+                    "audio_file": str(audio_path),
+                    "episode_id": ep_id,
+                    "duration_sec": process_dur,
+                    "elapsed_sec": round(elapsed, 2),
+                    "primary_teacher": primary_slug,
+                    "primary_display": primary_display,
+                    "era": era,
+                    "turns_count": 0,
+                    "db_path": str(self.db.db_path),
+                }
+
+            # 6. Preserve exact physical PCM timestamps in SQLite and export VBR seek trailer in .bin
+            # (Prevents intra-turn VBR bitrate drift and ensures cross-browser Firefox/Chrome parity)
+
+            # 7. Commit to Unified SQLite Database
+            logger.info("    Committing to unified SQLite database & updating FTS5 index...")
+            self.db.save_episode(
+                episode_metadata=meta,
+                attributed_segments=attributed,
+                duration_sec=process_dur,
+                year=str(year_val),
+                filename_stem=audio_path.stem,
+                terminology_changelog=term_changelog,
+            )
+
+            # 8. Export Compact Word Synchronization Binary BLOB (.bin) with VBR1 seek trailer
+            words = [w for seg in attributed for w in seg.get("words", [])]
+            if words and export_words_blob:
+                self._save_words_blob(
+                    words,
+                    ep_id=meta["id"],
+                    filename_stem=audio_path.stem,
+                    audio_path=audio_path,
+                    vbr_trailer=prefetched_vbr_trailer,
+                )
+
+            elapsed = time.time() - t0
+            logger.info(f"[✓] Episode committed in {elapsed:.2f}s: {meta['id']}")
+
+            return {
+                "audio_file": str(audio_path),
+                "episode_id": meta["id"],
+                "duration_sec": process_dur,
+                "elapsed_sec": round(elapsed, 2),
+                "primary_teacher": primary_slug,
+                "primary_display": primary_display,
+                "is_multi_speaker": profile.get("is_multi_speaker", False),
+                "speaker_shares": profile.get("shares", {}),
+                "era": era,
+                "turns_count": len(attributed),
+                "db_path": str(self.db.db_path),
+                "turns_sample": attributed[:3],
+            }
+        except Exception as e:
+            self.db.record_error(
+                episode_id=ep_id,
+                error_message=str(e),
+                operation="transcribe",
+                filepath=str(audio_path),
+                title=ep_title,
+            )
+            raise
+
+    def _save_words_blob(
+        self,
+        words: List[Dict],
+        ep_id: str,
+        filename_stem: str,
+        audio_path: Optional[Path] = None,
+        vbr_trailer: Optional[bytes] = None,
+    ) -> None:
+        """Serializes physical word timestamps and optional VBR1 seek trailer into compact binary BLOB."""
+        resolved_trailer = vbr_trailer
+        if resolved_trailer is None and audio_path is not None:
+            resolved_trailer = self.calibrator.build_vbr_trailer(audio_path)
+
+        blob_bytes = pack_words_blob(words, vbr_trailer=resolved_trailer)
+
+        # Commit directly into SQLite database (100% self-referential)
+        self.db.save_episode_words(ep_id, blob_bytes)
+        logger.info(f"    [✓] Saved {len(words):,} word timings ({len(blob_bytes)/1024:.1f} KB BLOB) to database for {ep_id}")

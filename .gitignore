@@ -1,0 +1,60 @@
+# Media archive (downloaded audio and thumbnails)
+archive/
+*.mp3
+*.m4a
+*.part
+*.jpg
+
+# Logs (keep download tracker archive.log)
+logs/
+!logs/.gitkeep
+*.log
+*.log.*
+!archive.log
+
+# Scratch directory
+scratch/
+
+
+# Python cache and environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# System and IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# AI and Model weights (in case any local caches occur)
+*.pt
+*.bin
+*.safetensors
+*.onnx
+*.npy
+*.npz
+
+# Local database outputs
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+!databases/buddhism_lexicon.db
+!databases/authoritative_ebt_compounds.db
+!databases/sources/*
+
+# Static web build distribution
+dist/
+
+# Local monastic photo staging (includes assets awaiting permission)
+monastic_photos/
+
+# Test cache and local environment secrets
+.pytest_cache/
+.env
+.env.*

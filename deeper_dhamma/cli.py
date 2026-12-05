@@ -1,0 +1,1130 @@
+"""
+Unified Command-Line Interface for BSWA Deeper Dhamma Application.
+
+Subcommands:
+  sync        Sync podcast catalog and download audio files
+  voiceprints Build or inspect reference speaker embeddings gallery
+  transcribe  Transcribe audio with faster-whisper, diarization, and Pali editing
+  postprocess Re-run non-destructive ASR post-processing across stored transcripts
+  search      Instant full-text search across transcripts using SQLite FTS5
+  export      Generate Markdown, WebVTT, or JSON on demand from database
+  lexicon     Query and search the Buddhism Lexicon Database (buddhism_lexicon.db)
+  curate      Curate and verify gold-standard reference transcripts
+  benchmark   Evaluate transcription accuracy against gold-standard references
+  test        Run end-to-end verification test on a 120s audio sample
+  status      Inspect transcription progress and available archive audio catalog
+  audit       Inspect, audit integrity, and clean/scrub archive audio files
+  serve       Launch static web preview server (UI runs 100% in-browser via SQLite WASM)
+  web         Compile static distribution (dist/) or run local preview server
+"""
+
+import argparse
+import json
+import logging
+import sys
+from pathlib import Path
+
+# Setup logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%H:%M:%S",
+)
+logger = logging.getLogger("deeper_dhamma")
+
+from deeper_dhamma.config import (
+    ARCHIVE_DIR,
+    DEFAULT_WEB_HOST,
+    DEFAULT_WEB_PORT,
+    DIST_DIR,
+    TRANSCRIPTS_DB_PATH,
+)
+from deeper_dhamma.audio import discover_audio_files
+from deeper_dhamma.storage import TranscriptDatabase
+
+
+def cmd_sync(args):
+    """Executes podcast sync & audio downloading."""
+    from deeper_dhamma.downloader import run_sync
+    run_sync(
+        limit=args.limit,
+        series=args.series,
+        year=args.year,
+        dry_run=args.dry_run,
+        workers=args.workers,
+        rate_limit_mb=getattr(args, "rate_limit_mb", 10),
+        sleep_seconds=getattr(args, "sleep_seconds", 1),
+        refresh_catalog=getattr(args, "refresh_catalog", False),
+        catalog_only=getattr(args, "catalog_only", False),
+        reorganize=getattr(args, "reorganize", False),
+        allow_non_english=getattr(args, "allow_non_english", False),
+        retry_errors=getattr(args, "retry_errors", False),
+        repair=getattr(args, "repair", False),
+    )
+
+
+def cmd_voiceprints(args):
+    """Builds, lists, or inspects reference speaker embeddings."""
+    from deeper_dhamma.voiceprints import (
+        VoiceprintDatabase,
+        bootstrap_voiceprints,
+        inspect_unknown_audio,
+    )
+
+    if getattr(args, "inspect_unknown", False):
+        print("=" * 80)
+        print("BSWA Deeper Dhamma: Voiceprint Speaker Identification on Unknown Audio")
+        print("=" * 80)
+        print(f"[*] Confidence threshold: {args.threshold:.2f}")
+        print(f"[*] Acoustic scan window: up to {args.max_scan_duration:.0f}s (stride: {args.stride:.0f}s)")
+        print(f"[*] Compute device:       {args.device}")
+        if getattr(args, "dry_run", False):
+            print("[*] Mode:                 DRY RUN (database will not be updated)")
+        print("-" * 80)
+
+        results = inspect_unknown_audio(
+            archive_dir=args.archive_dir,
+            threshold=args.threshold,
+            stride_sec=args.stride,
+            max_scan_sec=args.max_scan_duration,
+            limit=args.limit,
+            device=args.device,
+            update_db=not getattr(args, "dry_run", False),
+        )
+
+        if not results:
+            print("[✓] No unknown audio files to inspect.")
+            return
+
+        print(f"\nScanned {len(results)} unknown audio file(s):\n")
+        print(f"{'Filename':<75} | {'Year':<4} | {'Detected Teacher':<20} | {'Confidence':<10} | {'Source':<16} | {'Status'}")
+        print("-" * 140)
+        resolved = 0
+        for r in results:
+            fname = r["filename"][:74]
+            yr = str(r.get("year", ""))
+            teacher = r["display_name"]
+            conf = f"{r['confidence']:.4f}" if r["identified"] else "N/A"
+            src = r.get("detection_source", "voiceprint")
+            status = "RESOLVED" if r["identified"] else "Unidentified"
+            if r["identified"]:
+                resolved += 1
+            print(f"{fname:<75} | {yr:<4} | {teacher:<20} | {conf:<10} | {src:<16} | {status}")
+
+        print("=" * 140)
+        print(f"[✓] Complete: {resolved} / {len(results)} audio files resolved.")
+        if not getattr(args, "dry_run", False) and resolved > 0:
+            print("[+] Associations and identified_teachers column successfully updated in dhamma_transcripts.db.")
+        return
+
+    if args.rebuild:
+        print("[*] Rebuilding voiceprints gallery from audio archive...")
+        count = bootstrap_voiceprints(
+            archive_dir=args.archive_dir,
+            samples_per_teacher_era=args.samples_per_cluster,
+            device=args.device,
+        )
+        print(f"[✓] Voiceprint gallery populated with {count} embeddings.")
+        return
+
+    # List mode
+    db = VoiceprintDatabase()
+    gallery = db.load_gallery(era=args.era)
+    print(f"\n[*] Total voiceprints in database: {len(gallery)}")
+    counts = {}
+    for g in gallery:
+        key = (g["display_name"], g["era"])
+        counts[key] = counts.get(key, 0) + 1
+
+    for (name, era), count in sorted(counts.items()):
+        print(f"  - {name:<22} [{era}]: {count} voiceprint sample(s)")
+    print()
+
+
+def cmd_transcribe(args):
+    """Transcribes audio talks and indexes them into SQLite."""
+    from deeper_dhamma.pipeline import TranscriptionPipeline
+    from deeper_dhamma.storage import TranscriptDatabase
+
+    archive_dir = Path(args.archive_dir)
+    tdb = TranscriptDatabase()
+    target_id_flag = getattr(args, "id", None)
+    is_explicit_id = bool(target_id_flag)
+    force_run = getattr(args, "force", False) or is_explicit_id
+
+    # Collect target files
+    files = []
+    if is_explicit_id:
+        target_ids = []
+        raw_list = target_id_flag if isinstance(target_id_flag, list) else [target_id_flag]
+        for item in raw_list:
+            for piece in str(item).replace(",", " ").split():
+                if piece.strip():
+                    target_ids.append(piece.strip())
+
+        for tid in target_ids:
+            audio_path, err = tdb.resolve_audio_path(tid, archive_dir=archive_dir)
+            if err:
+                print(f"[-] {err}")
+                sys.exit(1)
+            files.append(audio_path)
+    elif args.file:
+        p = Path(args.file)
+        if not p.exists():
+            print(f"[-] File not found: {args.file}")
+            sys.exit(1)
+        files = [p]
+    elif args.year:
+        year_dir = archive_dir / str(args.year)
+        if not year_dir.exists():
+            print(f"[-] Year directory not found: {year_dir}")
+            sys.exit(1)
+        files = discover_audio_files(year_dir)
+    elif args.series:
+        files = [
+            p for p in discover_audio_files(archive_dir)
+            if args.series.lower() in str(p).lower()
+        ]
+    elif args.all:
+        files = discover_audio_files(archive_dir)
+
+    if not files:
+        print("[-] No audio files matched the filter.")
+        return
+
+    # Filter already transcribed or excluded files unless force_run
+    to_process = []
+    skipped_transcribed = 0
+    skipped_excluded = 0
+    for f in files:
+        if not force_run:
+            if tdb.has_episode(f.stem):
+                skipped_transcribed += 1
+                continue
+            excl_reason = tdb.is_excluded(f.stem)
+            if excl_reason is True or (isinstance(excl_reason, str) and bool(excl_reason)):
+                skipped_excluded += 1
+                continue
+        to_process.append(f)
+
+    if args.limit:
+        to_process = to_process[: args.limit]
+
+    print("=" * 75)
+    print("BSWA Deeper Dhamma Transcription Pipeline")
+    print("=" * 75)
+    print(f"[*] Total files matched: {len(files)}")
+    if is_explicit_id:
+        print(f"[*] Targeted episode mode: Re-transcribing {len(to_process)} specified episode(s)")
+    else:
+        skip_detail = (
+            f"{skipped_transcribed} transcribed, {skipped_excluded} excluded"
+            if skipped_excluded
+            else f"{len(files) - len(to_process)} existing"
+        )
+        print(f"[*] Pending processing: {len(to_process)} (skipping {skip_detail})")
+    if args.max_duration:
+        print(f"[*] Testing mode active: duration capped at {args.max_duration:.1f}s per file.")
+    print("-" * 75)
+
+    if not to_process:
+        print("[✓] All target episodes have already been transcribed. Nothing to do.")
+        return
+
+    pipeline = TranscriptionPipeline(
+        device=args.device,
+        model_size=getattr(args, "model_size", "turbo"),
+        batch_size=getattr(args, "batch_size", 1),
+        check_updates=getattr(args, "check_updates", False),
+    )
+
+    completed = 0
+    excluded = 0
+    failed = 0
+    show_progress = not getattr(args, "no_progress", False)
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    prefetch_executor = ThreadPoolExecutor(max_workers=1) if len(to_process) > 1 else None
+    next_prefetch_future = None
+
+    try:
+        for idx, f in enumerate(to_process, 1):
+            print(f"\n[{idx}/{len(to_process)}] Processing: {f.name}")
+            current_prefetched = None
+            if next_prefetch_future is not None:
+                try:
+                    current_prefetched = next_prefetch_future.result()
+                except Exception as pre_err:
+                    logger.debug(f"CPU prefetch fallback for {f.name}: {pre_err}")
+                next_prefetch_future = None
+
+            next_file = to_process[idx] if idx < len(to_process) else None
+
+            def _trigger_next_prefetch(nf=next_file):
+                nonlocal next_prefetch_future
+                if (
+                    prefetch_executor is not None
+                    and nf is not None
+                    and next_prefetch_future is None
+                    and hasattr(pipeline, "prefetch_file")
+                ):
+                    next_prefetch_future = prefetch_executor.submit(
+                        pipeline.prefetch_file,
+                        nf,
+                        args.max_duration,
+                    )
+
+            try:
+                effective_retry_errors = getattr(args, "retry_errors", False) or force_run
+                if len(to_process) > 1:
+                    result = pipeline.process_file(
+                        audio_path=f,
+                        max_duration_sec=args.max_duration,
+                        retry_errors=effective_retry_errors,
+                        force=force_run,
+                        show_progress=show_progress,
+                        prefetched=current_prefetched,
+                        on_gpu_asr_start=_trigger_next_prefetch,
+                    )
+                else:
+                    result = pipeline.process_file(
+                        audio_path=f,
+                        max_duration_sec=args.max_duration,
+                        retry_errors=effective_retry_errors,
+                        force=force_run,
+                        show_progress=show_progress,
+                    )
+                if result.get("status") == "skipped":
+                    print(f"    [-] Skipped by pre-flight check: {result.get('reason')}")
+                    _trigger_next_prefetch()
+                elif result.get("status") == "excluded":
+                    excluded += 1
+                    print(f"    [-] Excluded from transcripts DB ({result.get('reason')}): {result['episode_id']}")
+                    _trigger_next_prefetch()
+                else:
+                    completed += 1
+                    print(f"    [✓] Finished in {result['elapsed_sec']}s: {result['episode_id']} ({result['turns_count']} turns)")
+            except KeyboardInterrupt:
+                print("\n\n[!] Transcription cancelled by user (Ctrl+C). Pipeline stopped safely.")
+                print("[i] No partial data was committed. Re-running will cleanly resume or re-transcribe.")
+                sys.exit(130)
+            except Exception as e:
+                failed += 1
+                logger.error(f"    [!] Error transcribing {f.name}: {e}")
+                _trigger_next_prefetch()
+    finally:
+        if prefetch_executor is not None:
+            prefetch_executor.shutdown(wait=False, cancel_futures=True)
+
+    print("\n" + "=" * 75)
+    print(f"[✓] Batch transcription complete: {completed} successful, {excluded} excluded, {failed} failed.")
+    print("=" * 75)
+
+    if completed > 0 or excluded > 0:
+        try:
+            from deeper_dhamma.export_web import export_static_site
+            print("\n[*] Updating static distribution and dhamma_web.db...")
+            export_static_site(DIST_DIR)
+            print("[✓] Static web distribution updated.")
+        except Exception as e:
+            logger.debug(f"Could not auto-update static distribution: {e}")
+
+
+def cmd_search(args):
+    """Runs instant full-text search across transcripts with tiered query expansion."""
+    db = TranscriptDatabase(args.db)
+    exact = getattr(args, "exact", False)
+    results, meta = db.search_fts(args.query, limit=args.limit, return_meta=True, exact=exact)
+    if not results:
+        print(f"\n[*] Searching transcripts for: \"{args.query}\" ...\n")
+        print("[-] No matching speech segments found.")
+        if exact:
+            print(f"    (Strict exact mode enabled: No literal occurrences of \"{args.query}\" exist in transcribed talks)\n")
+        else:
+            suggestions = db.suggest_terms(args.query)
+            if suggestions:
+                print(f"    Did you mean: {', '.join(suggestions)}?\n")
+        return
+
+    tier = meta.get("tier", "exact")
+    if meta.get("corrected"):
+        print(f"\n[*] Searching transcripts for: \"{args.query}\" ...")
+        print(f"[!] Typo detected: Showing matches for \"{meta['effective_query']}\" (auto-corrected)")
+        print(f"    (To search strictly for \"{args.query}\", use: python main.py search \"{args.query}\" --exact)\n")
+    elif tier == "proximity":
+        print(f"\n[*] Searching transcripts for: \"{args.query}\" ...")
+        print(f"[+] Proximity match: Found segments with words in close proximity\n")
+    elif tier == "prefix":
+        print(f"\n[*] Searching transcripts for: \"{args.query}\" ...")
+        print(f"[+] Prefix match: Found segments with matching word stems\n")
+    else:
+        print(f"\n[*] Searching transcripts for: \"{args.query}\" ...\n")
+
+    print(f"[+] Found {len(results)} matching speech segments:\n")
+    for i, r in enumerate(results, start=1):
+        start_m = int(r['start_sec'] // 60)
+        start_s = int(r['start_sec'] % 60)
+        print(f"[{i}] {r['title']} ({r['date']}) - {r['teacher']} @ {start_m:02d}:{start_s:02d}")
+        print(f"    ... {r['snippet_text']} ...")
+        print()
+
+
+def cmd_export(args):
+    """Exports transcripts to Markdown, WebVTT, or JSON on demand."""
+    db = TranscriptDatabase(args.db)
+
+    # List mode
+    if args.list:
+        episodes = db.list_episodes(year=args.year)
+        print(f"\n[*] Total episodes in database: {len(episodes)}")
+        for ep in episodes:
+            mins = int(ep['duration_sec'] // 60)
+            print(f"  [{ep['date']}] {ep['id']} ({mins}m) - {ep['primary_display']}")
+        return
+
+    # Single episode export
+    if args.id:
+        ep = db.get_episode(args.id)
+        if not ep:
+            print(f"[!] Episode '{args.id}' not found in database.")
+            sys.exit(1)
+
+        if args.format == "md":
+            content = db.generate_markdown(args.id)
+            ext = ".md"
+        elif args.format == "vtt":
+            content = db.generate_webvtt(args.id)
+            ext = ".vtt"
+        elif args.format == "json":
+            content = json.dumps(db.generate_json(args.id), indent=2, ensure_ascii=False)
+            ext = ".json"
+
+        if args.output_dir:
+            out_dir = Path(args.output_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out_file = out_dir / f"{args.id}{ext}"
+            out_file.write_text(content, encoding="utf-8")
+            print(f"[✓] Exported {args.id} -> {out_file}")
+        else:
+            print(content)
+        return
+
+    # Batch export
+    if args.all or args.year:
+        if not args.output_dir:
+            print("[!] Please specify --output-dir when batch exporting.")
+            sys.exit(1)
+
+        out_dir = Path(args.output_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        episodes = db.list_episodes(year=args.year)
+        print(f"[*] Exporting {len(episodes)} episode(s) to '{out_dir}' as {args.format.upper()}...")
+
+        for ep in episodes:
+            ep_id = ep["id"]
+            if args.format == "md":
+                content = db.generate_markdown(ep_id)
+                ext = ".md"
+            elif args.format == "vtt":
+                content = db.generate_webvtt(ep_id)
+                ext = ".vtt"
+            elif args.format == "json":
+                content = json.dumps(db.generate_json(ep_id), indent=2, ensure_ascii=False)
+                ext = ".json"
+
+            out_file = out_dir / f"{ep_id}{ext}"
+            out_file.write_text(content, encoding="utf-8")
+
+        print(f"[✓] Batch export complete: {len(episodes)} files written to {out_dir}")
+        return
+
+    print("[-] Please specify --id, --year, --all, or --list.\n")
+    if hasattr(args, "subparser"):
+        args.subparser.print_help()
+
+
+def cmd_curate(args):
+    """Curate, inspect, and approve gold-standard reference transcripts."""
+    from deeper_dhamma.curation import curate_audio_talk, approve_curated_candidate, list_curated_references
+
+    if args.list:
+        refs = list_curated_references()
+        print("\n" + "=" * 75)
+        print("BSWA Deeper Dhamma: Gold Standard References Gallery")
+        print("=" * 75)
+        print(f"\n[✓] Verified Gold Standards ({len(refs['verified'])}):")
+        for v in refs["verified"]:
+            rev_flag = "[Review Available]" if v["has_review"] else ""
+            print(f"  - {v['file']:<55} ({v['size_bytes']:,} bytes) {rev_flag}")
+
+        print(f"\n[?] Pending Candidates Awaiting Review ({len(refs['candidates'])}):")
+        if not refs["candidates"]:
+            print("  - None (All reference transcripts verified)")
+        else:
+            for c in refs["candidates"]:
+                print(f"  - {c['file']:<55} ({c['size_bytes']:,} bytes)")
+                print(f"    -> Approve with: python main.py curate --approve {c['slug']}")
+        print()
+        return
+
+    if args.approve:
+        approve_curated_candidate(args.approve)
+        return
+
+    if args.file:
+        target = Path(args.file)
+        if not target.exists():
+            print(f"[-] Target audio file not found: {args.file}")
+            sys.exit(1)
+        curate_audio_talk(
+            audio_path=target,
+            max_duration_sec=args.duration,
+            device=args.device,
+            self_correct=not args.no_self_correct,
+            auto_approve=args.auto_approve,
+        )
+        return
+
+    print("[-] Please specify an audio file, --approve <slug>, or --list.\n")
+    if hasattr(args, "subparser"):
+        args.subparser.print_help()
+
+
+def cmd_lexicon(args):
+    """Inspect or search terms in the Buddhism Lexicon Database."""
+    from deeper_dhamma.lexicon import BuddhismLexiconDatabase
+    db = BuddhismLexiconDatabase()
+
+    if args.sources:
+        docs = db.list_source_documents()
+        print("\n" + "=" * 80)
+        print("Buddhism Lexicon: Embedded Offline Source Documents")
+        print("=" * 80)
+        for doc in docs:
+            ratio = (1.0 - (doc['compressed_bytes'] / doc['uncompressed_bytes'])) * 100 if doc['uncompressed_bytes'] else 0
+            print(f"\n[+] Title:      {doc['title']}")
+            print(f"    Author:     {doc['author']} ({doc['publisher']})")
+            print(f"    Source URL: {doc['url']}")
+            print(f"    Retrieved:  {doc['retrieved_date']} (Format: {doc['content_format']})")
+            print(f"    Storage:    {doc['compressed_bytes']:,} bytes compressed (raw: {doc['uncompressed_bytes']:,} bytes, {ratio:.1f}% space saved)")
+            print(f"    SHA-256:    {doc['sha256']}")
+        print("\n[i] View full decompressed text with: python main.py lexicon --source-content <url_or_title>\n")
+        return
+
+    if args.source_content:
+        doc = db.get_source_document(args.source_content)
+        if not doc:
+            print(f"[-] No source document found matching '{args.source_content}'.")
+            return
+        print("\n" + "=" * 80)
+        print(f"Source Document: {doc['title']} ({doc['author']})")
+        print(f"URL: {doc['url']}")
+        print("=" * 80)
+        print(doc["content"][:3000])
+        if len(doc["content"]) > 3000:
+            print(f"\n... [truncated {len(doc['content']) - 3000} characters] ...")
+        print()
+        return
+
+    if args.lookup:
+        term = db.lookup_term(args.lookup)
+        if not term:
+            print(f"[-] Term '{args.lookup}' not found in lexicon.")
+            return
+        print(f"\n[*] Lexicon Entry: {term['pali_plain']} ({term['pali_diacritic']})")
+        print(f"    Category:     {term['category']}")
+        print(f"    Bodhi:        {term['translation_bodhi']}")
+        print(f"    Sujato:       {term['translation_sujato']}")
+        print(f"    Brahm:        {term['translation_brahm']}")
+        print(f"    Brahmali:     {term['translation_brahmali']}")
+        print(f"    Description:  {term['english_description']}")
+        print(f"    Keywords:     {term['context_keywords']}")
+        print(f"    Source URL:   {term['source_url']}")
+        print(f"    Source Ref:   {term['source']}\n")
+    elif args.search:
+        results = db.search_context(args.search, limit=args.limit)
+        print(f"\n[*] Context search for \"{args.search}\" ({len(results)} matches):\n")
+        for r in results:
+            gloss = r.get("translation_brahm") or r.get("translation_sujato") or r.get("translation_bodhi") or r.get("translation_brahmali") or r.get("english_description") or ""
+            print(f"  - {r['pali_plain']:<20} ({r['pali_diacritic']}): {gloss[:80]}")
+        print()
+    else:
+        print("[-] Please specify --lookup <term>, --search <query>, --sources, or --source-content <query>.\n")
+        if hasattr(args, "subparser"):
+            args.subparser.print_help()
+
+
+
+
+def cmd_benchmark(args):
+    """Runs gold-standard benchmark evaluations."""
+    from deeper_dhamma.benchmark import run_benchmarks
+    run_benchmarks(
+        duration_sec=args.duration,
+        device=args.device,
+        model_size=getattr(args, "model_size", "turbo"),
+        batch_size=getattr(args, "batch_size", 1),
+    )
+
+
+def cmd_test(args):
+    """Runs end-to-end sanity verification test."""
+    from deeper_dhamma.pipeline import TranscriptionPipeline
+
+    print("=" * 75)
+    print("BSWA Deeper Dhamma: End-to-End Test")
+    print("=" * 75)
+
+    sample_file = Path(args.file) if args.file else None
+    if not sample_file or not sample_file.exists():
+        available = discover_audio_files(ARCHIVE_DIR)
+        if not available:
+            print("[-] No audio files found in archive/.")
+            sys.exit(1)
+        sample_file = available[0]
+
+    print(f"[*] Target audio file: {sample_file.name}")
+    pipeline = TranscriptionPipeline(
+        device=args.device,
+        model_size=getattr(args, "model_size", "turbo"),
+        batch_size=getattr(args, "batch_size", 1),
+        check_updates=getattr(args, "check_updates", False),
+    )
+
+    result = pipeline.process_file(
+        audio_path=sample_file,
+        max_duration_sec=args.duration,
+    )
+
+    print("\n" + "=" * 75)
+    print("Pipeline Execution Summary:")
+    print("=" * 75)
+    print(f" - Duration Processed: {result['duration_sec']}s in {result['elapsed_sec']}s")
+    print(f" - Primary Teacher:    {result['primary_teacher']} (Era: {result['era']})")
+    print(f" - Speaker Turns:      {result['turns_count']}")
+    print(f" - Canonical Database: {result['db_path']}")
+
+    db = pipeline.db
+    md = db.generate_markdown(result["episode_id"])
+    vtt = db.generate_webvtt(result["episode_id"])
+    json_data = db.generate_json(result["episode_id"])
+
+    print(f"[✓] Markdown Generated: {len(md)} characters")
+    print(f"[✓] WebVTT Generated:   {len(vtt)} characters")
+    print(f"[✓] JSON Generated:     {len(json_data['segments'])} segments")
+    print("\n[✓] End-to-end test passed successfully!")
+
+
+def cmd_status(args):
+    """Displays transcription progress and available archive audio statistics."""
+    from deeper_dhamma.status import (
+        collect_status,
+        print_summary,
+        print_year_breakdown,
+        print_teacher_breakdown,
+        print_pending_files,
+        print_completed_episodes,
+        print_errors,
+    )
+
+    data = collect_status(year_filter=args.year)
+
+    if args.json:
+        def json_default(obj):
+            if isinstance(obj, Path):
+                return str(obj)
+            if isinstance(obj, set):
+                return list(obj)
+            return str(obj)
+        print(json.dumps(data, indent=2, default=json_default, ensure_ascii=False))
+        return
+
+    lim = args.limit or 25
+
+    # Specific sub-reports requested
+    if getattr(args, "errors", False):
+        print_errors(data, limit=lim)
+        return
+
+    if args.pending:
+        print_pending_files(data, limit=lim)
+        return
+
+    if args.completed:
+        print_completed_episodes(data, limit=lim)
+        return
+
+    if args.years:
+        print_year_breakdown(data)
+        return
+
+    if args.teachers:
+        print_teacher_breakdown(data, limit=args.limit)
+        return
+
+    if args.summary:
+        print_summary(data)
+        return
+
+    # Default view for --all or if a filter (--year) was provided
+    print_summary(data)
+    print_year_breakdown(data)
+    print_teacher_breakdown(data, limit=args.limit)
+
+
+def cmd_audit(args):
+    """Executes audio archive inspection, scrubbing, and reporting."""
+    import time
+    from deeper_dhamma.audit import (
+        audit_database_transcripts,
+        clean_archive,
+        print_audit_report,
+        scan_archive,
+        sync_audit_results_to_db,
+    )
+    from deeper_dhamma.config import ARCHIVE_DIR, LOGS_DIR
+
+    t0 = time.time()
+    archive_dir = Path(args.target_dir) if getattr(args, "target_dir", None) else ARCHIVE_DIR
+
+    all_files = list(archive_dir.rglob("*"))
+    all_files_count = len(all_files)
+    issues = scan_archive(
+        archive_dir=archive_dir,
+        workers=args.workers,
+        deep_probe=not args.quick,
+        progress=True,
+        verify_decode=getattr(args, "verify_decode", False),
+    )
+    checked_identifiers: List[str] = [
+        f.stem for f in all_files if f.is_file() and f.suffix.lower() in (".mp3", ".m4a")
+    ]
+    checked_db_ids: List[str] = []
+    if getattr(args, "check_db", False):
+        db_issues, db_checked = audit_database_transcripts(archive_dir=archive_dir)
+        issues.extend(db_issues)
+        checked_db_ids.extend(db_checked)
+
+    elapsed = time.time() - t0
+
+    print_audit_report(issues, total_scanned=all_files_count, elapsed_sec=elapsed)
+
+    if getattr(args, "sync_db", False):
+        checked_decode_ids = checked_identifiers if getattr(args, "verify_decode", False) else []
+        sync_stats = sync_audit_results_to_db(
+            issues,
+            checked_identifiers=checked_identifiers,
+            checked_decode_ids=checked_decode_ids,
+            checked_db_ids=checked_db_ids,
+        )
+        print(
+            f"[*] Pipeline Error DB synced: {sync_stats['recorded']} recorded, "
+            f"{sync_stats['cleared']} cleared."
+        )
+
+    # Save JSON report if requested or default
+    report_path = Path(args.report) if getattr(args, "report", None) else (LOGS_DIR / "archive_audit_report.json")
+    try:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(report_path, "w", encoding="utf-8") as f:
+            json.dump(issues, f, indent=2)
+        print(f"\n[+] Audit JSON report saved to: {report_path}")
+    except Exception as e:
+        logger.debug(f"Could not save JSON audit report: {e}")
+
+    # Perform cleaning if requested
+    if args.clean or args.fix_extensions:
+        dry_run = args.dry_run
+        mode_str = "DRY-RUN (Simulating)" if dry_run else "EXECUTING"
+        print(f"\n[*] {mode_str} Archive Scrubbing / Cleaning...")
+        counts = clean_archive(
+            issues=issues,
+            dry_run=dry_run,
+            delete_ghosts=args.clean,
+            fix_extensions=args.fix_extensions,
+            log=logger,
+        )
+        print(f"[✓] Scrubbing finished: {counts['deleted_ghosts']} ghost(s) deleted, {counts['deleted_fragments']} fragment(s) deleted, {counts['renamed_extensions']} extension(s) fixed.")
+        if dry_run and (counts['deleted_ghosts'] + counts['deleted_fragments'] + counts['renamed_extensions'] > 0):
+            print("[i] To apply changes permanently, run again without --dry-run: python main.py audit --clean")
+
+
+def cmd_postprocess(args):
+    """Re-runs non-destructive ASR post-processing across stored database transcripts."""
+    if not getattr(args, "run", False):
+        if hasattr(args, "subparser"):
+            args.subparser.print_help()
+        return
+
+    import time
+    from deeper_dhamma.postprocess import TranscriptPostProcessor
+
+    db = TranscriptDatabase(db_path=getattr(args, "db", TRANSCRIPTS_DB_PATH))
+    processor = TranscriptPostProcessor()
+    dry_run = getattr(args, "dry_run", False)
+    ep_ids = getattr(args, "id", None)
+    year = getattr(args, "year", None)
+
+    mode_str = "DRY RUN (Preview only)" if dry_run else "LIVE UPDATE"
+    print("=" * 75)
+    print(f"BSWA Deeper Dhamma: Non-Destructive ASR Post-Processing ({mode_str})")
+    print("=" * 75)
+
+    t0 = time.perf_counter()
+    summary = db.reprocess_episodes(
+        postprocessor=processor,
+        episode_ids=ep_ids,
+        year=year,
+        dry_run=dry_run,
+    )
+    elapsed = time.perf_counter() - t0
+
+    print(f"[*] Episodes scanned:         {summary['episodes_scanned']:,}")
+    print(f"[*] Episodes updated:         {summary['episodes_updated']:,}")
+    print(f"[*] Segments modified:        {summary['segments_modified']:,}")
+    print(f"[*] Total rule applications:  {summary['total_rule_applications']:,}")
+    print(f"[*] Elapsed CPU time:         {elapsed:.2f}s")
+
+    for item in summary["details"][:20]:
+        print(f"\n  - {item['episode_id']}: {item['title']} ({item['segments_modified']} turn(s) updated)")
+        for ch in item["changelog"][:8]:
+            print(f"      [{ch.get('category', 'rule')}] '{ch['original']}' -> '{ch['replacement']}' ({ch.get('count', 1)}x)")
+
+    if len(summary["details"]) > 20:
+        print(f"\n  ... and {len(summary['details']) - 20} more updated episode(s).")
+    print("=" * 75)
+
+
+def cmd_serve(args):
+    """Launches the in-browser static web application (redirects to web preview)."""
+    if not getattr(args, "run", False):
+        if hasattr(args, "subparser"):
+            args.subparser.print_help()
+        return
+    print("\n[i] Deeper Dhamma UI is 100% web-only and runs fully in the browser via SQLite WASM.")
+    print("[i] Python is used solely for localized transcription and website buildout.")
+    print("[i] Launching static preview server...\n")
+    from deeper_dhamma.export_web import run_web_preview
+    run_web_preview(host=args.host, port=args.port, dist_dir=DIST_DIR)
+
+
+def cmd_web(args):
+    """Manages the static web application: compilation, bundling, local preview, and deployment."""
+    has_build = getattr(args, "build", False)
+    has_build_static = getattr(args, "build_static", False)
+    has_run = getattr(args, "run", False)
+    has_deploy = getattr(args, "deploy", False)
+
+    if not has_build and not has_build_static and not has_run and not has_deploy:
+        if hasattr(args, "subparser"):
+            args.subparser.print_help()
+        return
+
+    out_dir = getattr(args, "output_dir", None) or DIST_DIR
+
+    if has_build:
+        from deeper_dhamma.export_web import export_static_site
+        export_static_site(output_dir=out_dir)
+    elif has_build_static:
+        from deeper_dhamma.export_web import export_static_site
+        export_static_site(output_dir=out_dir, static_only=True)
+    elif has_deploy:
+        from deeper_dhamma.export_web import export_static_site
+        export_static_site(output_dir=out_dir)
+
+    if has_deploy:
+        from deeper_dhamma.export_web import deploy_to_github_pages
+        deploy_to_github_pages(dist_dir=out_dir)
+
+    if has_run:
+        from deeper_dhamma.export_web import run_web_preview
+        run_web_preview(
+            host=args.host,
+            port=args.port,
+            dist_dir=out_dir,
+            check_stale=not (has_build_static and not has_build),
+        )
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+
+    parser = argparse.ArgumentParser(
+        description="BSWA Deeper Dhamma: Unified AI Audio Archiving, Transcription & Search Suite",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    subparsers = parser.add_subparsers(dest="subcommand", help="Available subcommands")
+
+    # 1. Sync
+    p_sync = subparsers.add_parser("sync", help="Sync podcast feed and download talks")
+    p_sync.add_argument("--all", "-a", action="store_true", help="Sync entire audio archive")
+    p_sync.add_argument("--limit", "-n", type=int, help="Limit number of talks to download")
+    p_sync.add_argument("--year", "-y", type=int, help="Filter downloads by year")
+    p_sync.add_argument("--series", "-s", type=str, help="Filter downloads by series name")
+    p_sync.add_argument("--dry-run", action="store_true", help="Preview downloads without fetching")
+    p_sync.add_argument("--workers", "-w", type=int, default=3, help="Concurrent download workers (default: 3)")
+    p_sync.add_argument("--rate-limit-mb", "-r", type=int, default=10, help="Download speed limit in MB/s (default: 10)")
+    p_sync.add_argument("--sleep-seconds", type=int, default=1, help="Delay between downloading episodes in seconds (default: 1)")
+    p_sync.add_argument("--refresh-catalog", action="store_true", help="Force re-crawling all Podbean pages")
+    p_sync.add_argument("--catalog-only", action="store_true", help="Only generate/update catalog.json without downloading")
+    p_sync.add_argument("--reorganize", action="store_true", help="Reorganize existing audio files into their true date/year folders")
+    p_sync.add_argument("--allow-non-english", action="store_true", help="Include non-English talks in sync")
+    p_sync.add_argument("--retry-errors", action="store_true", help="Retry downloading episodes with previous recorded errors")
+    p_sync.add_argument("--repair", action="store_true", help="Audit local archive against remote CDN bitstream; re-download only corrupted or byte-altered files")
+    p_sync.set_defaults(func=cmd_sync, subparser=p_sync)
+
+    # 2. Voiceprints
+    p_vp = subparsers.add_parser("voiceprints", help="Manage reference speaker voiceprints")
+    p_vp.add_argument("--inspect-unknown", "-u", action="store_true", help="Inspect archive audio with unknown teacher using voiceprint gallery")
+    p_vp.add_argument("--rebuild", action="store_true", help="Rebuild voiceprint gallery from archive")
+    p_vp.add_argument("--list", "-l", action="store_true", help="List reference voiceprints in gallery")
+    p_vp.add_argument("--threshold", type=float, default=0.40, help="Confidence threshold for speaker identification (default: 0.40)")
+    p_vp.add_argument("--max-scan-duration", type=float, default=300.0, help="Max duration in seconds to scan per file (default: 300.0)")
+    p_vp.add_argument("--stride", type=float, default=20.0, help="Stride interval in seconds between acoustic samples (default: 20.0)")
+    p_vp.add_argument("--limit", "-n", type=int, help="Limit number of unknown files to inspect")
+    p_vp.add_argument("--dry-run", action="store_true", help="Preview identification without updating database")
+    p_vp.add_argument("--samples-per-cluster", type=int, default=6, help="Samples per teacher/era cluster")
+    p_vp.add_argument("--era", type=str, help="Filter listing by era (1997_2003, 2004_2014, 2015_2026)")
+    p_vp.add_argument("--archive-dir", default=ARCHIVE_DIR, help="Audio archive directory")
+    p_vp.add_argument("--device", default="cuda:0", help="Compute device (default: cuda:0)")
+    p_vp.set_defaults(func=cmd_voiceprints, subparser=p_vp)
+
+    # 3. Transcribe
+    p_trans = subparsers.add_parser("transcribe", help="Transcribe audio talks and index in SQLite")
+    g_target = p_trans.add_mutually_exclusive_group(required=True)
+    g_target.add_argument("--id", "-i", nargs="+", help="Podbean episode ID(s) to transcribe (e.g. pbXXXX)")
+    g_target.add_argument("--file", "-f", type=str, help="Single audio file to transcribe (MP3, M4A, etc.)")
+    g_target.add_argument("--year", "-y", type=int, help="Transcribe all talks for a given year")
+    g_target.add_argument("--series", "-s", type=str, help="Transcribe all talks in a series")
+    g_target.add_argument("--all", action="store_true", help="Transcribe entire audio archive")
+
+    p_trans.add_argument("--max-duration", "-d", type=float, help="Cap processing duration in seconds")
+    p_trans.add_argument("--limit", "-n", type=int, help="Limit number of files to process")
+    p_trans.add_argument("--force", action="store_true", help="Re-transcribe files even if already in DB")
+    p_trans.add_argument("--batch-size", "-b", type=int, default=1, help="Batch size for inference (default: 1 for maximum quality)")
+    p_trans.add_argument("--model-size", "-m", type=str, default="turbo", help="Whisper model size (default: turbo)")
+    p_trans.add_argument("--archive-dir", default=ARCHIVE_DIR, help="Audio archive directory")
+    p_trans.add_argument("--device", default="cuda:0", help="Compute device (default: cuda:0)")
+    p_trans.add_argument("--retry-errors", action="store_true", help="Retry transcribing episodes with previous recorded errors")
+    p_trans.add_argument("--no-progress", action="store_true", help="Disable the live updating transcription progress bar")
+    p_trans.add_argument("--check-updates", action="store_true", help="Check Hugging Face Hub for newer model snapshots/checkpoints before running")
+    p_trans.set_defaults(func=cmd_transcribe, subparser=p_trans)
+
+    # 3b. Postprocess
+    p_post = subparsers.add_parser(
+        "postprocess",
+        help="Re-run non-destructive ASR post-processing across stored transcripts",
+    )
+    p_post.add_argument(
+        "--run", "-r",
+        action="store_true",
+        help="Execute ASR post-processing pass across database transcripts",
+    )
+    p_post.add_argument(
+        "--id", "-i",
+        nargs="+",
+        help="Specific episode ID(s) to re-process (e.g. pbXXXX)",
+    )
+    p_post.add_argument(
+        "--year", "-y",
+        type=int,
+        help="Filter episodes to re-process by year",
+    )
+    p_post.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview corrections without modifying the database",
+    )
+    p_post.add_argument(
+        "--db",
+        default=TRANSCRIPTS_DB_PATH,
+        help="Path to SQLite transcripts database",
+    )
+    p_post.set_defaults(func=cmd_postprocess, subparser=p_post)
+
+    # 4. Search
+    p_search = subparsers.add_parser("search", help="Full-text search across transcripts")
+    p_search.add_argument("query", type=str, help="Search query (supports boolean operators like AND, OR, NOT)")
+    p_search.add_argument("--limit", "-n", type=int, default=20, help="Max results (default: 20)")
+    p_search.add_argument("--exact", "-x", action="store_true", help="Strict literal match only (disables auto-correction and proximity expansion)")
+    p_search.add_argument("--db", default=TRANSCRIPTS_DB_PATH, help="Path to SQLite transcripts database")
+    p_search.set_defaults(func=cmd_search, subparser=p_search)
+
+    # 5. Export
+    p_export = subparsers.add_parser("export", help="Export transcripts to Markdown, WebVTT, or JSON")
+    p_export.add_argument("--id", type=str, help="Episode ID to export")
+    p_export.add_argument("--year", "-y", type=int, help="Export all talks from a specific year")
+    p_export.add_argument("--all", action="store_true", help="Export all talks in the archive")
+    p_export.add_argument("--list", action="store_true", help="List all indexed episodes")
+    p_export.add_argument("--format", choices=["md", "vtt", "json"], default="md", help="Export format (default: md)")
+    p_export.add_argument("--output-dir", "-o", type=str, help="Destination directory for exported files")
+    p_export.add_argument("--db", default=TRANSCRIPTS_DB_PATH, help="Path to SQLite transcripts database")
+    p_export.set_defaults(func=cmd_export, subparser=p_export)
+
+    # 6. Curate
+    p_curate = subparsers.add_parser("curate", help="Curate and verify gold-standard reference transcripts")
+    p_curate.add_argument("file", nargs="?", type=str, help="Audio file to curate (MP3, M4A, etc.)")
+    p_curate.add_argument("--duration", "-d", type=float, help="Duration limit in seconds (default: full talk)")
+    p_curate.add_argument("--approve", type=str, help="Candidate slug to approve as verified gold standard")
+    p_curate.add_argument("--list", action="store_true", help="List active and pending reference transcripts")
+    p_curate.add_argument("--auto-approve", action="store_true", help="Directly save high-confidence synthetic reference as gold standard")
+    p_curate.add_argument("--no-self-correct", action="store_true", help="Disable dual-pass self-correction loop")
+    p_curate.add_argument("--device", default="cuda:0", help="Compute device (default: cuda:0)")
+    p_curate.set_defaults(func=cmd_curate, subparser=p_curate)
+
+    # 7. Lexicon
+    p_lex = subparsers.add_parser("lexicon", help="Query or search the Buddhism Lexicon Database")
+    p_lex.add_argument("--lookup", "-l", type=str, help="Look up a specific Pali term")
+    p_lex.add_argument("--search", "-s", type=str, help="Contextual FTS5 search across English descriptions and keywords")
+    p_lex.add_argument("--sources", action="store_true", help="List all embedded offline source documents and compression metrics")
+    p_lex.add_argument("--source-content", type=str, help="Decompress and display embedded source document text by URL or title")
+    p_lex.add_argument("--limit", "-n", type=int, default=10, help="Max results for search (default: 10)")
+    p_lex.set_defaults(func=cmd_lexicon, subparser=p_lex)
+
+    # 8. Benchmark
+    p_bench = subparsers.add_parser("benchmark", help="Evaluate accuracy against gold-standard references")
+    p_bench.add_argument("--run", action="store_true", help="Execute benchmark evaluations")
+    p_bench.add_argument("--duration", "-d", type=float, default=300.0, help="Benchmark duration in seconds (default: 300)")
+    p_bench.add_argument("--batch-size", "-b", type=int, default=1, help="Batch size for inference (default: 1)")
+    p_bench.add_argument("--model-size", "-m", type=str, default="turbo", help="Whisper model size (default: turbo)")
+    p_bench.add_argument("--device", default="cuda:0", help="Compute device (default: cuda:0)")
+    p_bench.set_defaults(func=cmd_benchmark, subparser=p_bench)
+
+    # 9. Test
+    p_test = subparsers.add_parser("test", help="Run end-to-end sanity verification test")
+    p_test.add_argument("--run", action="store_true", help="Execute end-to-end test")
+    p_test.add_argument("--file", "-f", type=str, help="Specific audio file to test")
+    p_test.add_argument("--duration", "-d", type=float, default=120.0, help="Test duration in seconds (default: 120)")
+    p_test.add_argument("--batch-size", "-b", type=int, default=1, help="Batch size for inference (default: 1)")
+    p_test.add_argument("--model-size", "-m", type=str, default="turbo", help="Whisper model size (default: turbo)")
+    p_test.add_argument("--device", default="cuda:0", help="Compute device (default: cuda:0)")
+    p_test.add_argument("--check-updates", action="store_true", help="Check Hugging Face Hub for newer model snapshots/checkpoints before running")
+    p_test.set_defaults(func=cmd_test, subparser=p_test)
+
+    # 10. Status
+    p_status = subparsers.add_parser(
+        "status",
+        help="Inspect transcription progress and available archive audio catalog",
+    )
+    p_status.add_argument("--all", "-a", action="store_true", help="Display full dashboard (summary, year, teacher tables)")
+    p_status.add_argument("--summary", "-s", action="store_true", help="Display high-level executive summary")
+    p_status.add_argument("--years", "-y", action="store_true", help="Display year-by-year transcription and archive table")
+    p_status.add_argument("--teachers", "-t", action="store_true", help="Display breakdown by monastic teacher")
+    p_status.add_argument("--pending", "-p", action="store_true", help="List audio files awaiting transcription")
+    p_status.add_argument("--completed", "-c", action="store_true", help="List already transcribed episodes")
+    p_status.add_argument("--year", type=int, help="Filter statistics or listings by specific year")
+    p_status.add_argument("--limit", "-n", type=int, help="Limit number of items to show in listings (e.g. --pending, --completed, --teachers)")
+    p_status.add_argument("--errors", "-e", action="store_true", help="List archive files with active recorded errors")
+    p_status.add_argument("--json", action="store_true", help="Output raw metrics as JSON")
+    p_status.set_defaults(func=cmd_status, subparser=p_status)
+
+    # 11. Audit & Scrubbing
+    p_audit = subparsers.add_parser(
+        "audit",
+        help="Inspect, audit integrity, and clean/scrub archive audio files",
+    )
+    p_audit.add_argument("--scan", "-s", action="store_true", help="Scan archive and report health issues")
+    p_audit.add_argument("--verify-decode", action="store_true", help="Run full FFmpeg null decode pass across archive audio files")
+    p_audit.add_argument("--check-db", action="store_true", help="Verify transcript DB word-sync parity and decoded audio duration completeness")
+    p_audit.add_argument("--sync-db", action="store_true", help="Record detected issues and clear resolved audit errors in pipeline_state.db")
+    p_audit.add_argument("--clean", "-c", action="store_true", help="Purge 0-byte ghost files, transient fragments, and corrupt files")
+    p_audit.add_argument("--quick", "-q", action="store_true", help="Skip deep ffprobe decode checks (fast file scan only)")
+    p_audit.add_argument("--fix-extensions", action="store_true", help="Auto-fix container/codec mismatches (e.g. AAC in .mp3 -> .m4a)")
+    p_audit.add_argument("--dry-run", action="store_true", help="Simulate cleaning actions without modifying files")
+    p_audit.add_argument("--workers", "-w", type=int, default=8, help="Concurrent audit worker threads (default: 8)")
+    p_audit.add_argument("--target-dir", "-t", type=str, help="Custom archive directory path to inspect")
+    p_audit.add_argument("--report", "-r", type=str, help="Custom JSON report output file path")
+    p_audit.set_defaults(func=cmd_audit, subparser=p_audit)
+
+    # 12. Web UI Static Server (Runs in-browser SQLite WASM)
+    p_serve = subparsers.add_parser(
+        "serve",
+        help="Start local preview server for the in-browser SQLite WASM web application",
+    )
+    p_serve.add_argument(
+        "--run", "-r",
+        action="store_true",
+        help="Start the web server (required to launch server)",
+    )
+    p_serve.add_argument(
+        "--host",
+        default=DEFAULT_WEB_HOST,
+        help=f"Host address to bind (default: {DEFAULT_WEB_HOST})",
+    )
+    p_serve.add_argument(
+        "--port",
+        "-p",
+        type=int,
+        default=DEFAULT_WEB_PORT,
+        help=f"Port to listen on (default: {DEFAULT_WEB_PORT})",
+    )
+    p_serve.set_defaults(func=cmd_serve, subparser=p_serve)
+
+    # 13. Static Web Application & SQLite WASM Compiler
+    p_web = subparsers.add_parser(
+        "web",
+        help="Build static distribution (dist/) or run local preview server",
+    )
+    p_web.add_argument(
+        "--build", "-b",
+        action="store_true",
+        help="Compile static site and consolidated SQLite database into dist/",
+    )
+    p_web.add_argument(
+        "--build-static",
+        action="store_true",
+        help="Rebuild only static frontend assets (HTML, CSS, JS, icons, sources) into dist/ without recompiling SQLite databases",
+    )
+    p_web.add_argument(
+        "--deploy",
+        action="store_true",
+        help="Deploy compiled dist/ bundle directly to GitHub Pages (gh-pages branch)",
+    )
+    p_web.add_argument(
+        "--run", "-r",
+        action="store_true",
+        help="Start local preview web server",
+    )
+    p_web.add_argument(
+        "--port", "-p",
+        type=int,
+        default=DEFAULT_WEB_PORT,
+        help=f"Port to listen on (default: {DEFAULT_WEB_PORT})",
+    )
+    p_web.add_argument(
+        "--host",
+        default=DEFAULT_WEB_HOST,
+        help=f"Host address to bind (default: {DEFAULT_WEB_HOST})",
+    )
+    p_web.add_argument(
+        "--output-dir", "-o",
+        default=str(DIST_DIR),
+        help=f"Target distribution directory for build (default: {DIST_DIR})",
+    )
+    p_web.set_defaults(func=cmd_web, subparser=p_web)
+
+    # If no arguments provided to CLI at all, print top-level help
+    if not argv:
+        parser.print_help()
+        sys.exit(0)
+
+    # If a subcommand was specified without any arguments/options, print subparser help
+    if len(argv) == 1 and argv[0] in subparsers.choices:
+        subparsers.choices[argv[0]].print_help()
+        sys.exit(0)
+
+    try:
+        args = parser.parse_args(argv)
+        if hasattr(args, "func"):
+            args.func(args)
+        else:
+            parser.print_help()
+    except KeyboardInterrupt:
+        print("\n\n[!] Operation cancelled by user (Ctrl+C).")
+        sys.exit(130)
+
+
+if __name__ == "__main__":
+    main()
