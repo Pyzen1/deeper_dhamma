@@ -19,6 +19,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from deeper_dhamma.dpd_guard import (
     DpdPhoneticPolicy,
+    DpdSuttaCitationCorrector,
     DpdValidVocabularyGuard,
     filter_dpd_context_keywords,
     select_best_phonetic_candidate,
@@ -102,6 +103,68 @@ COLLOCATION_RULES: List[Dict] = [
         "explanation": "Forest Sangha monastic name ('Ajahn Jhanadhammo')",
         "context_requirement": None,
     },
+    {
+        "pattern": re.compile(
+            r"\bnamo\s+(?:t+h?[au]?[ts]+a|d+h?a[ts]+a|utt?as+a)\s+bhagavat[ao]\s+"
+            r"a[rl][ae]?hat[ao]\s+(?:s[au]m+a[hm]?\s+)?(?:s[au]m+a?m?h?\s+)?"
+            r"(?:s[au]m+a?m?)?b[auo][dt]+h?a[st]?s+a\b",
+            re.IGNORECASE,
+        ),
+        "replacement": "Namo tassa bhagavato arahato sammasambuddhassa",
+        "category": "pali_chanting",
+        "explanation": "Canonical Pali opening homage (Namo tassa bhagavato arahato sammasambuddhassa)",
+        "context_requirement": None,
+    },
+    {
+        "pattern": re.compile(
+            r"\b(?:madj[iu]ma|maj[iu]ma|majjuma|machima|maggima)(?=\s+(?:nik[aā]ya|\d+)\b)",
+            re.IGNORECASE,
+        ),
+        "replacement": "Majjhima",
+        "category": "sutta_canon",
+        "explanation": "Canonical Pali Nikaya title ('Majjhima')",
+        "context_requirement": None,
+    },
+    {
+        "pattern": re.compile(
+            r"\b(?:sangyut+a|sanyut+a|samyuta)(?=\s+(?:nik[aā]ya|\d+)\b)",
+            re.IGNORECASE,
+        ),
+        "replacement": "Samyutta",
+        "category": "sutta_canon",
+        "explanation": "Canonical Pali Nikaya title ('Samyutta')",
+        "context_requirement": None,
+    },
+    {
+        "pattern": re.compile(
+            r"\b(?:angutara|anguttar)(?=\s+(?:nik[aā]ya|\d+)\b)",
+            re.IGNORECASE,
+        ),
+        "replacement": "Anguttara",
+        "category": "sutta_canon",
+        "explanation": "Canonical Pali Nikaya title ('Anguttara')",
+        "context_requirement": None,
+    },
+    {
+        "pattern": re.compile(
+            r"\b(?:diga|deega)(?=\s+(?:nik[aā]ya|\d+)\b)",
+            re.IGNORECASE,
+        ),
+        "replacement": "Digha",
+        "category": "sutta_canon",
+        "explanation": "Canonical Pali Nikaya title ('Digha')",
+        "context_requirement": None,
+    },
+    {
+        "pattern": re.compile(
+            r"\b(?:kudaka|kuddaka)(?=\s+nik[aā]ya\b)",
+            re.IGNORECASE,
+        ),
+        "replacement": "Khuddaka",
+        "category": "sutta_canon",
+        "explanation": "Canonical Pali Nikaya title ('Khuddaka')",
+        "context_requirement": None,
+    },
 ]
 
 
@@ -122,6 +185,7 @@ def phonetic_skeleton(word: str) -> str:
         ("dh", "d"),
         ("gh", "g"),
         ("jh", "j"),
+        ("dj", "j"),
         ("kh", "k"),
         ("ph", "p"),
         ("th", "t"),
@@ -433,12 +497,17 @@ class TranscriptPostProcessor:
         confidence_threshold: float = 0.72,
         dpd_policy: Optional[DpdPhoneticPolicy] = None,
         dpd_guard: Optional[DpdValidVocabularyGuard] = None,
+        sutta_corrector: Optional[DpdSuttaCitationCorrector] = None,
     ):
         self.terminology_editor = terminology_editor or TerminologyEditor(lexicon_db_path)
         self.lexicon_db: BuddhismLexiconDatabase = self.terminology_editor.lexicon_db
         self.confidence_threshold = confidence_threshold
         self.dpd_policy = dpd_policy or DpdPhoneticPolicy()
         self.dpd_guard = dpd_guard or DpdValidVocabularyGuard(enabled=self.dpd_policy.enable_dpd_phonetic)
+        self.sutta_corrector = sutta_corrector or DpdSuttaCitationCorrector(
+            lexicon_db_path=self.lexicon_db.db_path,
+            enabled=self.dpd_policy.enable_sutta_citation_correction,
+        )
         self._phonetic_index: Optional[Dict[str, List[Dict]]] = None
         self._known_pali_plains: Set[str] = set()
 
@@ -706,9 +775,15 @@ class TranscriptPostProcessor:
                 words = TerminologyEditor._sync_word_timings(words, text_colloc, orig_text=text_dedup)
             _record_changes(colloc_changes)
 
+            # Stage 2b: Sutta-number-anchored title correction (e.g. Majjhima 41 called Slekha Sutta)
+            text_sutta, sutta_changes = self.sutta_corrector.correct_text(text_colloc)
+            if sutta_changes and words:
+                words = TerminologyEditor._sync_word_timings(words, text_sutta, orig_text=text_colloc)
+            _record_changes(sutta_changes)
+
             # Stage 3: Confidence-Gated Phonetic Lexicon matching
             text_phon, words, phon_changes = self.apply_phonetic_lexicon(
-                text_colloc,
+                text_sutta,
                 words,
                 surrounding_context=surrounding,
             )

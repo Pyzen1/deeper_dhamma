@@ -19,7 +19,7 @@ import re
 import sqlite3
 from typing import Dict, FrozenSet, Iterable, List, Optional, Tuple
 
-from deeper_dhamma.config import DPD_DB_PATH
+from deeper_dhamma.config import BUDDHISM_LEXICON_DB_PATH, DPD_DB_PATH
 from deeper_dhamma.lexicon import strip_diacritics
 
 logger = logging.getLogger("dpd_guard")
@@ -42,6 +42,7 @@ class DpdPhoneticPolicy:
     """Policy thresholds governing curated vs. DPD phonetic recovery in post-processing."""
 
     enable_dpd_phonetic: bool = True
+    enable_sutta_citation_correction: bool = True
     dpd_min_length: int = 8
     dpd_min_similarity: float = 0.80
     curated_min_length: int = 5
@@ -175,3 +176,227 @@ def select_best_phonetic_candidate(
 
     passing.sort(key=lambda item: (-item[2], 1 if item[0].get("is_dpd") else 0, item[0]["pali_plain"]))
     return passing[0]
+
+
+_CIT_NON_NAME_WORDS: FrozenSet[str] = frozenset({
+    "beautiful", "famous", "short", "long", "great", "little", "small",
+    "other", "first", "second", "third", "fourth", "fifth", "that", "this",
+    "those", "these", "which", "what", "some", "whole", "entire", "nice",
+    "good", "same", "next", "last", "main", "very", "particular", "following",
+    "earlier", "previous", "opening", "closing", "favorite", "favourite",
+    "well", "also", "then", "here", "there", "such", "many", "most",
+})
+
+_CIT_COLLECTION_MAP: Dict[str, str] = {
+    "mn": "mn",
+    "majjhima": "mn",
+    "dn": "dn",
+    "digha": "dn",
+    "sn": "sn",
+    "samyutta": "sn",
+    "an": "an",
+    "anguttara": "an",
+}
+
+_SUTTA_CITATION_RE = re.compile(
+    r"\b(MN|DN|SN|AN|Majjhima|Digha|Samyutta|Anguttara)(?:\s+Nik[aā]ya)?\s+"
+    r"(?:number\s+|no\.?\s+|sutta\s+)?(\d+(?:\.\d+)?)\b"
+    r"([^.?!]{0,55}?)"
+    r"\b((?:(?:Maha|Cula|Chula|Trula|Arya|Dveda|Vitakka|Bala|Utesa|Paha|Akiwachi)\s+)?"
+    r"[A-Za-zāīūṭḍṇṅñḷṃṁ\-]{4,24})\s+Sutta\b",
+    re.IGNORECASE,
+)
+
+_CIT_NEGATION_RE = re.compile(r"\b(?:not|rather|instead|actually\s+from)\b", re.IGNORECASE)
+_CIT_NAMING_BRIDGE_RE = re.compile(r"\b(?:called|known\s+as|titled|named)\b", re.IGNORECASE)
+
+
+def _consonant_skeleton(plain_text: str) -> str:
+    """Strips vowels and collapses doubled consonants for consonant-similarity comparison."""
+    w = re.sub(r"[^a-z]", "", plain_text.lower())
+    if not w:
+        return ""
+    w = w.replace("ph", "p").replace("bh", "b").replace("dh", "d").replace("th", "t")
+    w = w.replace("kh", "k").replace("gh", "g").replace("jh", "j").replace("ch", "c")
+    w = w.replace("sh", "s").replace("ck", "k").replace("qu", "k").replace("v", "w").replace("y", "j")
+    cons = [ch for ch in w if ch not in "aeiouh"]
+    out: List[str] = []
+    for ch in cons:
+        if not out or out[-1] != ch:
+            out.append(ch)
+    return "".join(out)
+
+
+def _format_canonical_sutta_title(raw_title: str) -> str:
+    """Normalizes a DPD/SuttaCentral title into clean ASCII Title Case `<Name> Sutta`."""
+    plain = strip_diacritics(raw_title)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    if plain.endswith("sutta") and not plain.endswith(" sutta") and len(plain) > 6:
+        plain = f"{plain[:-5]} sutta"
+    return " ".join(part.capitalize() for part in plain.split())
+
+
+class DpdSuttaCitationCorrector:
+    """
+    Corrects heavily mangled `<Name> Sutta` mentions when immediately anchored by an
+    explicit Nikāya + sutta number (e.g. `Majjhima 41 called Slekha Sutta` -> `Saleyyaka Sutta`).
+    """
+
+    def __init__(
+        self,
+        dpd_db_path: Optional[Path | str] = None,
+        lexicon_db_path: Optional[Path | str] = None,
+        enabled: bool = True,
+    ):
+        self.dpd_db_path = Path(dpd_db_path) if dpd_db_path is not None else DPD_DB_PATH
+        self.lexicon_db_path = Path(lexicon_db_path) if lexicon_db_path is not None else BUDDHISM_LEXICON_DB_PATH
+        self.enabled = enabled
+        self._canon_by_code: Optional[Dict[str, str]] = None
+        self._non_name_words: Optional[FrozenSet[str]] = None
+
+    def _ensure_loaded(self) -> Tuple[Dict[str, str], FrozenSet[str]]:
+        if self._canon_by_code is not None and self._non_name_words is not None:
+            return self._canon_by_code, self._non_name_words
+
+        canon: Dict[str, str] = {}
+        non_names = set(_CIT_NON_NAME_WORDS)
+
+        if self.enabled and self.dpd_db_path.exists():
+            conn: Optional[sqlite3.Connection] = None
+            try:
+                conn = sqlite3.connect(f"file:{self.dpd_db_path.as_posix()}?mode=ro", uri=True)
+                for sc_code, sc_sutta, dpd_sutta in conn.execute(
+                    """
+                    SELECT sc_code, sc_sutta, dpd_sutta
+                    FROM sutta_info
+                    WHERE dpd_code NOT LIKE '%-%' AND sc_code != '';
+                    """
+                ):
+                    code = str(sc_code).strip().lower()
+                    raw_t = (sc_sutta or dpd_sutta or "").strip()
+                    if not code or not raw_t:
+                        continue
+                    formatted = _format_canonical_sutta_title(raw_t)
+                    if formatted.lower().endswith(" sutta") and code not in canon:
+                        canon[code] = formatted
+
+                for (lk,) in conn.execute(
+                    "SELECT lookup_key FROM lookup WHERE epd != '' AND epd IS NOT NULL;"
+                ):
+                    if lk and re.fullmatch(r"[a-z]{4,}", lk):
+                        non_names.add(lk)
+            except Exception as exc:
+                logger.debug("Could not load DPD sutta citations from %s: %s", self.dpd_db_path, exc)
+            finally:
+                if conn is not None:
+                    conn.close()
+
+        # Fallback / supplement from buddhism_lexicon.db suttacentral.net/<uid> URLs
+        if self.enabled and self.lexicon_db_path.exists():
+            lconn: Optional[sqlite3.Connection] = None
+            try:
+                lconn = sqlite3.connect(f"file:{self.lexicon_db_path.as_posix()}?mode=ro", uri=True)
+                for plain, source_url in lconn.execute(
+                    "SELECT pali_plain, source_url FROM v_terms WHERE category = 'sutta_canon' AND source_url LIKE 'https://suttacentral.net/%';"
+                ):
+                    uid = str(source_url).rstrip("/").rsplit("/", 1)[-1].lower()
+                    if re.fullmatch(r"(?:dn|mn|sn|an)\d+(?:\.\d+)?", uid) and uid not in canon:
+                        formatted = _format_canonical_sutta_title(plain)
+                        if formatted.lower().endswith(" sutta"):
+                            canon[uid] = formatted
+            except Exception as exc:
+                logger.debug("Could not supplement sutta citations from %s: %s", self.lexicon_db_path, exc)
+            finally:
+                if lconn is not None:
+                    lconn.close()
+
+        self._canon_by_code = canon
+        self._non_name_words = frozenset(non_names)
+        return self._canon_by_code, self._non_name_words
+
+    def correct_text(self, text: str) -> Tuple[str, List[Dict]]:
+        """Replaces misheard `<Name> Sutta` spans anchored by explicit Nikāya citations."""
+        if not self.enabled or not text or "sutta" not in text.lower():
+            return text, []
+
+        canon_by_code, non_names = self._ensure_loaded()
+        if not canon_by_code:
+            return text, []
+
+        changes: Dict[str, Dict] = {}
+        out_parts: List[str] = []
+        last_end = 0
+
+        for m in _SUTTA_CITATION_RE.finditer(text):
+            coll_raw = m.group(1).lower()
+            num = m.group(2)
+            bridge = m.group(3)
+            spoken_name = m.group(4)
+
+            code_prefix = _CIT_COLLECTION_MAP.get(coll_raw)
+            if not code_prefix:
+                continue
+            code = f"{code_prefix}{num}"
+            canon_title = canon_by_code.get(code)
+            if not canon_title:
+                continue
+
+            if _CIT_NEGATION_RE.search(bridge):
+                continue
+
+            title_words = [re.sub(r"[^a-z]", "", w) for w in strip_diacritics(spoken_name).split()]
+            title_words = [w for w in title_words if w]
+            if not title_words or all(w in non_names for w in title_words):
+                continue
+
+            spoken_plain = "".join(title_words)
+            canon_stem = re.sub(r"\s+sutta$", "", canon_title.lower())
+            canon_plain = re.sub(r"[^a-z]", "", canon_stem)
+            if not spoken_plain or not canon_plain or spoken_plain == canon_plain:
+                continue
+
+            raw_sim = difflib.SequenceMatcher(None, spoken_plain, canon_plain).ratio()
+            cons_sim = difflib.SequenceMatcher(
+                None,
+                _consonant_skeleton(spoken_plain),
+                _consonant_skeleton(canon_plain),
+            ).ratio()
+            has_naming_bridge = bool(_CIT_NAMING_BRIDGE_RE.search(bridge))
+
+            accepted = (raw_sim >= 0.62) or (
+                has_naming_bridge
+                and len(spoken_plain) >= 5
+                and raw_sim >= 0.48
+                and cons_sim >= 0.65
+            )
+            if not accepted:
+                continue
+
+            # Replace only the `<spoken_name> Sutta` portion starting at m.start(4)
+            sutta_start = m.start(4)
+            sutta_end = m.end(0)
+            orig_span = text[sutta_start:sutta_end]
+            if orig_span.lower() == canon_title.lower():
+                continue
+
+            out_parts.append(text[last_end:sutta_start])
+            out_parts.append(canon_title)
+            last_end = sutta_end
+
+            key = f"{orig_span} -> {canon_title}"
+            if key not in changes:
+                changes[key] = {
+                    "original": orig_span,
+                    "replacement": canon_title,
+                    "category": "sutta_canon",
+                    "explanation": f"Sutta citation anchor ({code.upper()} -> {canon_title})",
+                    "rationale": f"Citation '{code.upper()}' + sim={raw_sim:.2f}, cons_sim={cons_sim:.2f}",
+                    "count": 0,
+                }
+            changes[key]["count"] += 1
+
+        if last_end == 0:
+            return text, []
+
+        out_parts.append(text[last_end:])
+        return "".join(out_parts), list(changes.values())

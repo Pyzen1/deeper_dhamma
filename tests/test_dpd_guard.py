@@ -190,3 +190,54 @@ def test_dpd_guard_does_not_block_curated_core_recoveries():
     )
     assert cleaned_valid == text_valid
     assert changes_valid == []
+
+
+def test_homage_nikaya_and_sutta_citation_corrections():
+    """
+    Verifies deterministic Namakkara homage correction, dj->j phonetic skeleton folding,
+    Nikaya collection anchors, and sutta-number-anchored title correction on pb29013149 turn 0
+    while preserving non-name English phrases and negations.
+    """
+    from deeper_dhamma.dpd_guard import DpdSuttaCitationCorrector
+    from deeper_dhamma.postprocess import phonetic_skeleton
+
+    assert phonetic_skeleton("Madjima") == phonetic_skeleton("Majjhima")
+
+    pp = TranscriptPostProcessor()
+    pb29013149_turn0 = (
+        "Namo Uttasa Bhagavato Arhato Sama Sambutasa "
+        "Namo Uttasa Bhagavato Arhato Sama Sambutasa "
+        "Namo Uttasa Bhagavato Arhato Sama Sambutasa "
+        "So this is a really nice Sutta, it's Madjima 41 called Slekha Sutta, the Brahmins of Sala."
+    )
+    segs, changes = pp.process_segments([{"start": 0.0, "end": 12.0, "text": pb29013149_turn0}])
+    assert segs[0]["text"] == (
+        "Namo tassa bhagavato arahato sammasambuddhassa "
+        "Namo tassa bhagavato arahato sammasambuddhassa "
+        "Namo tassa bhagavato arahato sammasambuddhassa "
+        "So this is a really nice Sutta, it's Majjhima 41 called Saleyyaka Sutta, the Brahmins of Sala."
+    )
+    assert any(c["category"] == "pali_chanting" and c["count"] == 3 for c in changes)
+
+    # Nikaya anchors
+    nik_text, nik_changes = pp.apply_collocations("From Sangyuta Nikaya and Majima 19.")
+    assert nik_text == "From Samyutta Nikaya and Majjhima 19."
+    assert len(nik_changes) == 2
+
+    # Sutta citation false-positive guards & reversibility toggle
+    if not DPD_DB_PATH.exists():
+        pytest.skip("Local dpd.db not downloaded")
+
+    for safe_text in (
+        "Majjhima Nikaya 21, the beautiful sutta.",
+        "SN 22 33 is actually what that sutta is.",
+        "MN 129 so is it probably not this is actually from cetana Karaniya Sutta.",
+    ):
+        out_txt, out_ch = pp.sutta_corrector.correct_text(safe_text)
+        assert out_txt == safe_text
+        assert out_ch == []
+
+    off_corrector = DpdSuttaCitationCorrector(enabled=False)
+    off_txt, off_ch = off_corrector.correct_text("Majjhima 41 called Slekha Sutta.")
+    assert off_txt == "Majjhima 41 called Slekha Sutta."
+    assert off_ch == []
