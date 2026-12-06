@@ -14,6 +14,52 @@ class WasmDatabaseClient {
     this.readyPromise = null;
     this.isSupported = true;
     this.errorMessage = null;
+    this.onLoadProgress = null;
+    this.lastLoadProgress = null;
+  }
+
+  _emitLoadProgress(data) {
+    if (!data) return;
+    this.lastLoadProgress = data;
+    if (typeof this.onLoadProgress === 'function') {
+      try {
+        this.onLoadProgress(data);
+      } catch (_) {}
+    }
+  }
+
+  _rejectAllPending(err) {
+    if (!this.pending || this.pending.size === 0) return;
+    const entries = Array.from(this.pending.values());
+    this.pending.clear();
+    entries.forEach(({ reject }) => {
+      try {
+        reject(err);
+      } catch (_) {}
+    });
+  }
+
+  _handleWorkerFailure(reason) {
+    const msg = reason || 'Database engine was interrupted (memory or network limit). Tap Retry or Reset Cache.';
+    console.error('[WASM Client] Worker failure:', msg);
+    this.errorMessage = msg;
+    this.isSupported = typeof window !== 'undefined' && Boolean(window.Worker);
+    if (this.worker && typeof this.worker.terminate === 'function') {
+      try {
+        this.worker.terminate();
+      } catch (_) {}
+    }
+    this.worker = null;
+    this.readyPromise = null;
+    this._emitLoadProgress({
+      active: false,
+      scope: 'all',
+      phase: 'error',
+      label: '',
+      detail: '',
+      percent: 0,
+    });
+    this._rejectAllPending(new Error(msg));
   }
 
   init() {
@@ -32,6 +78,16 @@ class WasmDatabaseClient {
           ? `?v=${encodeURIComponent(window.__DEEPER_DHAMMA_VERSION__)}`
           : '';
         this.worker = new Worker(`./db_worker.js${versionQuery}`);
+        this._emitLoadProgress({
+          active: true,
+          scope: 'core',
+          phase: 'boot',
+          label: 'Starting database engine...',
+          detail: '',
+          loadedBytes: 0,
+          totalBytes: 0,
+          percent: null,
+        });
         this.worker.onmessage = (e) => {
           const { id, success, data, error, type } = e.data || {};
           if (type === 'db_hot_swapped') {
@@ -47,6 +103,10 @@ class WasmDatabaseClient {
             }
             return;
           }
+          if (type === 'db_load_progress') {
+            this._emitLoadProgress(data);
+            return;
+          }
           if (this.pending.has(id)) {
             const { resolve: res, reject: rej } = this.pending.get(id);
             this.pending.delete(id);
@@ -57,8 +117,12 @@ class WasmDatabaseClient {
 
         this.worker.onerror = (err) => {
           console.error('[WASM Client] Web Worker error:', err);
-          this.isSupported = false;
-          this.errorMessage = 'Failed to load SQLite WASM worker engine.';
+          this._handleWorkerFailure('Database engine was interrupted (memory or network limit). Tap Retry or Reset Cache.');
+        };
+
+        this.worker.onmessageerror = (err) => {
+          console.error('[WASM Client] Web Worker message error:', err);
+          this._handleWorkerFailure('Database worker communication failed. Tap Retry or Reset Cache.');
         };
 
         this.send('init', { manifestUrl: './db_manifest.json', dbUrl: './dhamma_web.db' })
@@ -84,6 +148,9 @@ class WasmDatabaseClient {
   }
 
   send(type, payload) {
+    if (!this.worker) {
+      return Promise.reject(new Error('Database worker is not running. Tap Retry to reconnect.'));
+    }
     const id = ++this.reqSeq;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });

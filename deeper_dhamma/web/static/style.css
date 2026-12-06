@@ -1132,3 +1132,173 @@ select:hover, select:focus {
 .external-link:hover {
   color: var(--text-secondary);
 }
+
+/* ==========================================================================
+   Blocking Loading Overlay & Progress Indicators
+   ========================================================================== */
+
+.app-loading-overlay[hidden],
+.global-load-bar[hidden],
+.stat-sync-track[hidden] {
+  display: none !important;
+}
+
+.app-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(9, 13, 22, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  pointer-events: auto;
+}
+
+.app-loading-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-lg);
+  padding: 1.65rem 1.5rem;
+  box-shadow: var(--shadow-card), var(--shadow-glow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.app-loading-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.app-loading-icon {
+  width: 36px;
+  height: 36px;
+  filter: drop-shadow(0 0 10px var(--accent-saffron-glow));
+  flex-shrink: 0;
+}
+
+.app-loading-title {
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--accent-saffron-light);
+  letter-spacing: 0.03em;
+}
+
+.app-loading-status {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.app-loading-track,
+.global-load-track,
+.stat-sync-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  position: relative;
+}
+
+.global-load-track,
+.stat-sync-track {
+  height: 4px;
+}
+
+.stat-sync-track {
+  margin-top: 0.35rem;
+}
+
+.app-loading-fill,
+.global-load-fill,
+.stat-sync-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent-saffron), var(--accent-saffron-light));
+  border-radius: var(--radius-full);
+  transition: width 0.14s ease;
+}
+
+.app-loading-fill.is-indeterminate,
+.global-load-fill.is-indeterminate {
+  width: 35% !important;
+  animation: ddLoadIndeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes ddLoadIndeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(320%); }
+}
+
+.app-loading-detail {
+  font-size: 0.8rem;
+  color: var(--accent-saffron-light);
+  font-variant-numeric: tabular-nums;
+  min-height: 1.2em;
+}
+
+.global-load-bar {
+  position: sticky;
+  top: 0;
+  z-index: 45;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: rgba(15, 22, 38, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-medium);
+  padding: 0.45rem 0.9rem 0.55rem;
+  pointer-events: none;
+}
+
+.global-load-bar-inner {
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.global-load-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.78rem;
+  min-width: 0;
+}
+
+.global-load-label {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.global-load-detail {
+  color: var(--accent-saffron-light);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.74rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}

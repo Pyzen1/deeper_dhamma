@@ -3660,3 +3660,295 @@ def test_transcript_toolbar_download_dropdown_left_aligned():
         assert pattern.search(dist_css), "Expected updated rule in dist/static/style_transcript.css"
 
 
+def test_mobile_shard_streaming_quota_and_worker_recovery_contract():
+    """
+    Verifies mobile resilience contracts in db_worker.js, db_client.js, and app.js:
+    1. getCachedDatabase/setCachedDatabase await their Promises and handle tx.onabort/tx.onerror.
+    2. streamFetchAndImportToOpfs uses withOpfsImportLock without double-deserializing in WASM RAM.
+    3. evictShardHandlesForIdbFallback bounds non-OPFS RAM and background sync yields to foreground calls.
+    4. db_client.js rejects pending promises and resets readyPromise on worker errors.
+    5. app.js offers a Retry button alongside Reset Cache & Reload on transcript load failures.
+    """
+    from deeper_dhamma.config import PROJECT_ROOT
+
+    static_dir = PROJECT_ROOT / "deeper_dhamma" / "web" / "static"
+    worker_js = (static_dir / "db_worker.js").read_text(encoding="utf-8")
+    client_js = (static_dir / "db_client.js").read_text(encoding="utf-8")
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+
+    assert worker_js.count("return await new Promise") >= 2
+    assert "tx.onabort" in worker_js
+    assert "tx.onerror" in worker_js
+    assert "streamFetchAndImportToOpfs" in worker_js
+    assert "withOpfsImportLock" in worker_js
+    assert "evictShardHandlesForIdbFallback" in worker_js
+    assert "waitForForegroundIdle" in worker_js
+    assert "enterForegroundRequest" in worker_js
+
+    assert "_rejectAllPending" in client_js
+    assert "_handleWorkerFailure" in client_js
+    assert "this.pending.clear()" in client_js
+    assert "this.readyPromise = null" in client_js
+
+    assert 'id="transcript-retry-btn"' in app_js
+
+
+def test_loading_overlay_and_progress_bar_contract():
+    """
+    Verifies the blocking loading overlay & non-blocking top progress bar contract:
+    1. db_worker.js emits throttled 'db_load_progress' events with real byte/label updates.
+    2. db_client.js forwards 'db_load_progress' via onLoadProgress and resets active progress on error.
+    3. index.html and style.css define #app-loading-overlay, #global-load-bar, and #stat-offline-sync-track.
+    4. app.js attaches dbService.onLoadProgress BEFORE await dbService.init() and cleanly dismisses overlay.
+    """
+    from deeper_dhamma.config import PROJECT_ROOT
+
+    web_dir = PROJECT_ROOT / "deeper_dhamma" / "web"
+    static_dir = web_dir / "static"
+    worker_js = (static_dir / "db_worker.js").read_text(encoding="utf-8")
+    client_js = (static_dir / "db_client.js").read_text(encoding="utf-8")
+    html_src = (web_dir / "views" / "index.html").read_text(encoding="utf-8")
+    css_src = (static_dir / "style.css").read_text(encoding="utf-8")
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+
+    assert "emitLoadProgress" in worker_js
+    assert "db_load_progress" in worker_js
+    assert "makeByteProgressHandler" in worker_js
+    assert "formatShardLabel" in worker_js
+
+    assert "db_load_progress" in client_js
+    assert "onLoadProgress" in client_js
+    assert "_emitLoadProgress" in client_js
+
+    assert 'id="app-loading-overlay"' in html_src
+    assert 'id="app-overlay-label"' in html_src
+    assert 'id="app-overlay-fill"' in html_src
+    assert 'id="global-load-bar"' in html_src
+    assert 'id="stat-offline-sync-track"' in html_src
+
+    assert ".app-loading-overlay" in css_src
+    assert ".app-loading-card" in css_src
+    assert ".global-load-bar" in css_src
+    assert "ddLoadIndeterminate" in css_src
+
+    on_load_idx = app_js.index("dbService.onLoadProgress = handleLoadProgress")
+    init_call_idx = app_js.index("await dbService.init()")
+    assert on_load_idx < init_call_idx, "onLoadProgress must be wired before awaiting dbService.init()"
+    assert "hideAppLoadingOverlay" in app_js
+
+
+def test_headless_chrome_mobile_transcript_streaming_and_quota_resilience():
+    """
+    Verifies in headless Google Chrome against dist/:
+    1. Mobile viewport (393x851) deep-link #talk/pb29013149 streams & renders transcript turns cleanly.
+    2. Non-OPFS + IndexedDB transaction abort (simulating QuotaExceededError) still loads transcripts
+       without hanging or failing in db_worker.js.
+    """
+    import http.server
+    import json
+    import subprocess
+    import tempfile
+    import threading
+    import time
+    from deeper_dhamma.config import DIST_DIR
+    from deeper_dhamma.export_web import StaticPreviewHandler
+
+    chrome_path = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+    if not chrome_path.exists():
+        pytest.skip("Google Chrome not found")
+    if not (DIST_DIR / "db_manifest.json").exists() or not (DIST_DIR / "index.html").exists():
+        pytest.skip("Built static bundle not present in dist/")
+
+    report = {}
+
+    class MobileE2EHandler(StaticPreviewHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_POST(self):
+            if self.path == "/__mobile_report":
+                length = int(self.headers.get("Content-Length", 0))
+                payload = self.rfile.read(length)
+                report.update(json.loads(payload.decode("utf-8")))
+                self.send_response(200)
+                self.end_headers()
+                return
+            self.send_error(404)
+
+        def do_GET(self):
+            if self.path == "/__quota_worker.js":
+                js = b"""
+                const origPut = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function (...args) {
+                  const req = origPut.apply(this, args);
+                  try { this.transaction.abort(); } catch (_) {}
+                  return req;
+                };
+                const origImportScripts = self.importScripts;
+                self.importScripts = function (...args) {
+                  origImportScripts.apply(self, args);
+                  if (typeof self.sqlite3InitModule === 'function' && !self.__hookedSqlite3) {
+                    self.__hookedSqlite3 = true;
+                    const origInit = self.sqlite3InitModule;
+                    self.sqlite3InitModule = async (cfg) => {
+                      const s3 = await origInit(cfg);
+                      s3.installOpfsSAHPoolVfs = undefined;
+                      return s3;
+                    };
+                  }
+                };
+                importScripts('./db_worker.js');
+                """
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(js)))
+                self.end_headers()
+                self.wfile.write(js)
+                return
+
+            if self.path == "/__mobile_harness.html":
+                html = r"""<!DOCTYPE html>
+                <html><head><meta charset="utf-8"></head>
+                <body style="margin:0;padding:0;">
+                <iframe id="f" style="border:0;width:393px;height:851px;display:block;" src="about:blank"></iframe>
+                <script>
+                (async () => {
+                  const wait = ms => new Promise(r => setTimeout(r, ms));
+                  const waitFor = async (fn, timeoutMs = 45000) => {
+                    const start = Date.now();
+                    while (Date.now() - start < timeoutMs) {
+                      const val = fn();
+                      if (val) return val;
+                      await wait(80);
+                    }
+                    throw new Error('Timed out waiting for mobile transcript load');
+                  };
+
+                  const out = { ok: false, errors: [] };
+                  try {
+                    // Part A: Mobile deep-link UI load at 393x851
+                    const frame = document.getElementById('f');
+                    await new Promise(res => {
+                      frame.onload = () => {
+                        if (frame.contentWindow.location.pathname === '/index.html') res();
+                      };
+                      frame.src = '/index.html#talk/pb29013149';
+                    });
+
+                    const doc = frame.contentDocument;
+                    const win = frame.contentWindow;
+                    win.addEventListener('error', (e) => out.errors.push(String(e.message || e.error || e)));
+                    win.addEventListener('unhandledrejection', (e) => out.errors.push(String(e.reason || e)));
+
+                    await waitFor(() => {
+                      const turns = doc.querySelectorAll('#drawer-turns-container .transcript-turn');
+                      const overlay = doc.getElementById('app-loading-overlay');
+                      return (turns.length > 0 && overlay && overlay.hidden === true) ? turns : null;
+                    });
+
+                    const turn0Text = (doc.querySelector('#turn-0 .turn-text')?.textContent || '').trim();
+                    out.mobileTurnCount = doc.querySelectorAll('#drawer-turns-container .transcript-turn').length;
+                    out.mobileTurn0HasNamo = /namo tassa/i.test(turn0Text);
+                    out.mobileOverlayHidden = Boolean(doc.getElementById('app-loading-overlay')?.hidden);
+
+                    // Part B: Non-OPFS + IDB Quota/Abort resilience via wrapped worker + progress events
+                    const worker = new Worker('/__quota_worker.js');
+                    let seq = 0;
+                    const pending = new Map();
+                    const loadProgressEvents = [];
+                    worker.onmessage = (e) => {
+                      const { id, success, data, error, type } = e.data || {};
+                      if (type === 'db_load_progress') {
+                        loadProgressEvents.push(data);
+                        return;
+                      }
+                      if (pending.has(id)) {
+                        const p = pending.get(id);
+                        pending.delete(id);
+                        if (success) p.resolve(data);
+                        else p.reject(new Error(error || 'worker error'));
+                      }
+                    };
+                    worker.onerror = (err) => {
+                      out.errors.push('quota_worker error: ' + String(err.message || err));
+                    };
+                    const call = (type, payload) => {
+                      const id = ++seq;
+                      return new Promise((resolve, reject) => {
+                        pending.set(id, { resolve, reject });
+                        worker.postMessage({ id, type, payload });
+                      });
+                    };
+
+                    const initRes = await call('init', { manifestUrl: './db_manifest.json' });
+                    const ep1 = await call('get_episode', { episodeId: 'pb29013149' });
+                    const ep2 = await call('get_episode', { episodeId: 'pb28113880' });
+                    worker.terminate();
+
+                    out.quotaInitSharded = Boolean(initRes && initRes.sharded);
+                    out.quotaEp1Segments = ep1 && Array.isArray(ep1.segments) ? ep1.segments.length : 0;
+                    out.quotaEp2Segments = ep2 && Array.isArray(ep2.segments) ? ep2.segments.length : 0;
+                    out.activeProgressCount = loadProgressEvents.filter((ev) => ev && ev.active && ev.label).length;
+                    out.hasIdleProgress = loadProgressEvents.some((ev) => ev && ev.active === false);
+                    out.progressLabels = loadProgressEvents.filter((ev) => ev && ev.label).map((ev) => ev.label).slice(0, 12);
+                    out.ok = true;
+                  } catch (err) {
+                    out.error = err && err.message ? err.message : String(err);
+                  }
+                  await fetch('/__mobile_report', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(out),
+                  });
+                })();
+                </script></body></html>""".encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(html)))
+                self.end_headers()
+                self.wfile.write(html)
+                return
+            super().do_GET()
+
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0),
+        lambda *args, **kwargs: MobileE2EHandler(*args, directory=str(DIST_DIR), **kwargs),
+    )
+    port = server.server_port
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as user_dir:
+            cmd = [
+                str(chrome_path),
+                "--headless=new",
+                "--disable-gpu",
+                "--no-sandbox",
+                f"--user-data-dir={user_dir}",
+                f"http://127.0.0.1:{port}/__mobile_harness.html",
+            ]
+            proc = subprocess.Popen(cmd)
+            try:
+                deadline = time.time() + 60.0
+                while time.time() < deadline and not report:
+                    time.sleep(0.25)
+                proc.terminate()
+                proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
+
+        assert report.get("ok") is True, f"Mobile Chrome E2E failed: {report}"
+        assert report.get("errors") == [], f"Unexpected browser errors: {report.get('errors')}"
+        assert report.get("mobileTurnCount", 0) > 0
+        assert report.get("mobileTurn0HasNamo") is True
+        assert report.get("mobileOverlayHidden") is True
+        assert report.get("quotaInitSharded") is True
+        assert report.get("quotaEp1Segments", 0) > 0
+        assert report.get("quotaEp2Segments", 0) > 0
+        assert report.get("activeProgressCount", 0) > 0
+        assert report.get("hasIdleProgress") is True
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+

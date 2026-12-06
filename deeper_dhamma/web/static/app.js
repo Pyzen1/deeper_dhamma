@@ -185,8 +185,22 @@
     archiveModalCurrentItem: document.getElementById('archive-modal-current-item'),
     archiveCancelBtn: document.getElementById('archive-cancel-btn'),
     
+    // Loading Overlay & Progress Bars
+    appLoadingOverlay: document.getElementById('app-loading-overlay'),
+    appOverlayLabel: document.getElementById('app-overlay-label'),
+    appOverlayTrack: document.getElementById('app-overlay-track'),
+    appOverlayFill: document.getElementById('app-overlay-fill'),
+    appOverlayDetail: document.getElementById('app-overlay-detail'),
+    globalLoadBar: document.getElementById('global-load-bar'),
+    globalLoadLabel: document.getElementById('global-load-label'),
+    globalLoadDetail: document.getElementById('global-load-detail'),
+    globalLoadTrack: document.getElementById('global-load-track'),
+    globalLoadFill: document.getElementById('global-load-fill'),
+
     // Stats & Tabs
     statEpisodes: document.getElementById('stat-episodes'),
+    statOfflineSyncTrack: document.getElementById('stat-offline-sync-track'),
+    statOfflineSyncFill: document.getElementById('stat-offline-sync-fill'),
     tabHomeBtn: document.getElementById('tab-home-btn'),
     tabSearchBtn: document.getElementById('tab-search-btn'),
     tabBrowseBtn: document.getElementById('tab-browse-btn'),
@@ -611,6 +625,144 @@
     }
   }
 
+  let isAppBootComplete = false;
+  const activeLoadScopes = new Map();
+  let deferredOverlayTimer = null;
+
+  function applyProgressToElements(labelEl, detailEl, trackEl, fillEl, p, fallbackDetail = '') {
+    if (!p) return;
+    if (labelEl) {
+      labelEl.textContent = p.label || 'Loading...';
+    }
+    const hasPct = typeof p.percent === 'number' && !Number.isNaN(p.percent);
+    const pct = hasPct ? Math.max(0, Math.min(100, Math.round(p.percent))) : null;
+    if (detailEl) {
+      if (pct !== null && p.detail) {
+        detailEl.textContent = `${p.detail} · ${pct}%`;
+      } else if (pct !== null) {
+        detailEl.textContent = `${pct}%`;
+      } else {
+        detailEl.textContent = p.detail || fallbackDetail;
+      }
+    }
+    if (trackEl) {
+      trackEl.setAttribute('aria-valuenow', pct !== null ? String(pct) : '0');
+    }
+    if (fillEl) {
+      if (pct !== null) {
+        fillEl.classList.remove('is-indeterminate');
+        fillEl.style.width = `${Math.max(2, pct)}%`;
+      } else {
+        fillEl.classList.add('is-indeterminate');
+        fillEl.style.width = '';
+      }
+    }
+  }
+
+  function showAppLoadingOverlay(p) {
+    if (!els.appLoadingOverlay) return;
+    const payload = p || { label: 'Loading archive...', detail: '', percent: null };
+    applyProgressToElements(
+      els.appOverlayLabel,
+      els.appOverlayDetail,
+      els.appOverlayTrack,
+      els.appOverlayFill,
+      payload,
+      'Please wait...'
+    );
+    els.appLoadingOverlay.hidden = false;
+    els.appLoadingOverlay.setAttribute('aria-busy', 'true');
+  }
+
+  function hideAppLoadingOverlay() {
+    if (deferredOverlayTimer) {
+      clearTimeout(deferredOverlayTimer);
+      deferredOverlayTimer = null;
+    }
+    if (!els.appLoadingOverlay) return;
+    els.appLoadingOverlay.hidden = true;
+    els.appLoadingOverlay.setAttribute('aria-busy', 'false');
+  }
+
+  function pickActiveScope(priorityList) {
+    for (let i = 0; i < priorityList.length; i++) {
+      const k = priorityList[i];
+      if (activeLoadScopes.has(k)) {
+        return activeLoadScopes.get(k);
+      }
+    }
+    return null;
+  }
+
+  function renderLoadIndicators() {
+    const blockingPayload = pickActiveScope(['core', 'transcript', 'search']);
+
+    if (!isAppBootComplete) {
+      if (deferredOverlayTimer) {
+        clearTimeout(deferredOverlayTimer);
+        deferredOverlayTimer = null;
+      }
+      showAppLoadingOverlay(blockingPayload || { label: 'Finalizing archive...', detail: 'Preparing view...', percent: null });
+      if (els.globalLoadBar) els.globalLoadBar.hidden = true;
+      return;
+    }
+
+    if (blockingPayload) {
+      if (els.appLoadingOverlay && !els.appLoadingOverlay.hidden) {
+        showAppLoadingOverlay(blockingPayload);
+      } else if (!deferredOverlayTimer) {
+        deferredOverlayTimer = setTimeout(() => {
+          deferredOverlayTimer = null;
+          const currentBlocking = pickActiveScope(['core', 'transcript', 'search']);
+          if (currentBlocking) {
+            showAppLoadingOverlay(currentBlocking);
+            if (els.globalLoadBar) els.globalLoadBar.hidden = true;
+          }
+        }, 150);
+      }
+      if (els.globalLoadBar && els.appLoadingOverlay && !els.appLoadingOverlay.hidden) {
+        els.globalLoadBar.hidden = true;
+      }
+      return;
+    }
+
+    hideAppLoadingOverlay();
+
+    const stripPayload = pickActiveScope(['words']) || (activeLoadScopes.size > 0 ? activeLoadScopes.values().next().value : null);
+    if (els.globalLoadBar) {
+      if (stripPayload) {
+        applyProgressToElements(
+          els.globalLoadLabel,
+          els.globalLoadDetail,
+          els.globalLoadTrack,
+          els.globalLoadFill,
+          stripPayload,
+          ''
+        );
+        els.globalLoadBar.hidden = false;
+      } else {
+        els.globalLoadBar.hidden = true;
+      }
+    }
+  }
+
+  function handleLoadProgress(p) {
+    if (!p) return;
+    const scope = p.scope || 'general';
+    if (scope === 'all' && !p.active) {
+      activeLoadScopes.clear();
+      isAppBootComplete = true;
+      renderLoadIndicators();
+      return;
+    }
+    if (p.active) {
+      activeLoadScopes.set(scope, p);
+    } else {
+      activeLoadScopes.delete(scope);
+    }
+    renderLoadIndicators();
+  }
+
   async function init() {
     registerServiceWorker();
     BookmarkStore.init();
@@ -622,10 +774,16 @@
         window.WordSync.setDbClient(dbService);
       }
     }
-    if (!dbService) return;
+    if (!dbService) {
+      isAppBootComplete = true;
+      renderLoadIndicators();
+      return;
+    }
     try {
-      await dbService.init();
-      state.isDbReady = true;
+      dbService.onLoadProgress = handleLoadProgress;
+      if (dbService.lastLoadProgress) {
+        handleLoadProgress(dbService.lastLoadProgress);
+      }
 
       // Seamless background hot-swap & offline PWA sync listener
       dbService.onSyncProgress = (p) => {
@@ -640,6 +798,13 @@
           syncEl.textContent = `Offline search ready • syncing word-sync (${mbDone}/${mbTotal} MB)`;
         } else {
           syncEl.textContent = `Syncing offline search (${p.talksReady}/${p.talksTotal}, ${mbDone}/${mbTotal} MB)...`;
+        }
+        if (els.statOfflineSyncTrack && els.statOfflineSyncFill && p.totalBytes > 0) {
+          const pct = (p.fullOfflineReady || p.phase === 'complete')
+            ? 100
+            : Math.min(100, Math.round((p.loadedBytes / p.totalBytes) * 100));
+          els.statOfflineSyncTrack.hidden = false;
+          els.statOfflineSyncFill.style.width = `${pct}%`;
         }
       };
 
@@ -657,6 +822,9 @@
           openTranscriptDrawer(state.currentEpisode.id, null, { skipHistory: true });
         }
       };
+
+      await dbService.init();
+      state.isDbReady = true;
 
       await loadArchiveStats();
 
@@ -677,6 +845,10 @@
         window.history.replaceState({ route: '#search' }, '', '#search');
       }
 
+      isAppBootComplete = true;
+      activeLoadScopes.delete('core');
+      renderLoadIndicators();
+
       if (state.activeTab === 'bookmarks-view') {
         loadBookmarksView();
       }
@@ -685,6 +857,10 @@
       ensurePaliTermsLoaded();
     } catch (err) {
       console.error('[App] Failed to initialize database service:', err);
+      activeLoadScopes.clear();
+      isAppBootComplete = true;
+      hideAppLoadingOverlay();
+      if (els.globalLoadBar) els.globalLoadBar.hidden = true;
       if (els.browseGrid) {
         els.browseGrid.innerHTML = `
           <div class="empty-state" style="grid-column: 1 / -1;">
@@ -1889,17 +2065,30 @@
       });
     } catch (err) {
       console.error('[Transcript] Failed to load transcript:', err);
+      activeLoadScopes.delete('transcript');
+      renderLoadIndicators();
       if (els.drawerTurns) {
         els.drawerTurns.innerHTML = `
           <div class="empty-state">
             <div class="empty-icon material-symbols-outlined" aria-hidden="true">warning</div>
             <p>Failed to load transcript.</p>
             <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.5rem;">${escapeHtml(err.message || String(err))}</p>
-            <button type="button" class="btn-primary" style="margin-top: 1rem;" onclick="window.resetDeeperDhammaCache()">
-              <span class="material-symbols-outlined ms-inline" aria-hidden="true">refresh</span> Reset Cache & Reload
-            </button>
+            <div style="display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; margin-top: 1rem;">
+              <button type="button" id="transcript-retry-btn" class="btn-primary">
+                <span class="material-symbols-outlined ms-inline" aria-hidden="true">replay</span> Retry
+              </button>
+              <button type="button" class="btn-secondary" onclick="window.resetDeeperDhammaCache()">
+                <span class="material-symbols-outlined ms-inline" aria-hidden="true">refresh</span> Reset Cache & Reload
+              </button>
+            </div>
           </div>
         `;
+        const retryBtn = document.getElementById('transcript-retry-btn');
+        if (retryBtn) {
+          retryBtn.addEventListener('click', () => {
+            openTranscriptDrawer(episodeId, targetOpts, { skipHistory: true });
+          });
+        }
       }
     }
   }
@@ -1962,6 +2151,8 @@
     switchTab,
     updateHeaderPlayButton,
     openTranscriptDrawer,
+    handleLoadProgress,
+    hideAppLoadingOverlay,
   });
 
   // Start app on DOMContentLoaded

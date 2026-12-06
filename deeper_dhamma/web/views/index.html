@@ -30,6 +30,21 @@
   <script>window.__DEEPER_DHAMMA_VERSION__ = "{{db_version}}";</script>
 </head>
 <body class="dark-theme">
+  <!-- Full-Screen Blocking Loading Overlay (active during boot and blocking shard downloads) -->
+  <div class="app-loading-overlay" id="app-loading-overlay" role="dialog" aria-modal="true" aria-live="polite" aria-busy="true" aria-label="Loading Deeper Dhamma">
+    <div class="app-loading-card">
+      <div class="app-loading-brand">
+        <img src="/static/icons/app_icon.svg?v={{db_version}}" alt="" class="app-loading-icon" aria-hidden="true">
+        <span class="app-loading-title">Deeper Dhamma</span>
+      </div>
+      <div class="app-loading-status" id="app-overlay-label">Starting database engine...</div>
+      <div class="app-loading-track" id="app-overlay-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="app-loading-fill is-indeterminate" id="app-overlay-fill"></div>
+      </div>
+      <div class="app-loading-detail" id="app-overlay-detail">Preparing archive...</div>
+    </div>
+  </div>
+
   <!-- Left Navigation Sidebar -->
   <aside class="app-sidebar" id="app-sidebar">
     <div class="sidebar-top">
@@ -91,6 +106,9 @@
         <div class="stat-card-title">Archive Index</div>
         <div class="stat-card-body" id="stat-episodes">Loading archive...</div>
         <div class="stat-card-sub" id="stat-offline-sync" style="margin-top: 0.35rem; font-size: 0.75rem; color: var(--text-muted); display: none;"></div>
+        <div class="stat-sync-track" id="stat-offline-sync-track" hidden>
+          <div class="stat-sync-fill" id="stat-offline-sync-fill"></div>
+        </div>
       </div>
       <div class="sidebar-shortcuts-hint">
         <span><kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> Search</span>
@@ -106,6 +124,19 @@
 
   <!-- Main App Shell (Scrollable Views Area) -->
   <main class="app-main" id="main-content">
+    <!-- Non-blocking background enrichment progress strip (e.g. word-level timings) -->
+    <div class="global-load-bar" id="global-load-bar" role="status" aria-live="polite" hidden>
+      <div class="global-load-bar-inner">
+        <div class="global-load-meta">
+          <span class="global-load-label" id="global-load-label">Loading word timings...</span>
+          <span class="global-load-detail" id="global-load-detail"></span>
+        </div>
+        <div class="global-load-track" id="global-load-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="global-load-fill is-indeterminate" id="global-load-fill"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Content Sections -->
     <section class="views-wrapper" id="views-container">
       <!-- 0. Home View -->
