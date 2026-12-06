@@ -540,3 +540,42 @@ def test_cli_export_writes_versioned_filenames_and_headers(tmp_path):
     main(["export", "--all", "--format", "md", "--output-dir", str(batch_dir), "--db", str(db_path)])
     assert (batch_dir / "pb55555_v2.md").exists()
     assert "- **Transcript Version**: v2" in (batch_dir / "pb55555_v2.md").read_text(encoding="utf-8")
+
+
+def test_postprocess_progress_callback_and_cli_bar(tmp_path, capsys, monkeypatch):
+    """Verifies reprocess_episodes progress_callback and cmd_postprocess live progress bar output."""
+    from deeper_dhamma.storage import TranscriptDatabase
+
+    db_path = tmp_path / "transcripts.db"
+    pipe_path = tmp_path / "pipeline.db"
+    monkeypatch.setattr("deeper_dhamma.storage.PIPELINE_DB_PATH", pipe_path)
+
+    tdb = TranscriptDatabase(db_path=db_path, pipeline_db_path=pipe_path)
+    for idx, eid in enumerate(("pb_prog_1", "pb_prog_2"), start=1):
+        meta = {
+            "id": eid,
+            "title": f"Retreat Talk {idx}",
+            "upload_date": f"2026120{idx}",
+            "primary_teacher": "ajahn_brahm",
+            "primary_display": "Ajahn Brahm",
+        }
+        segs = [{"start": 0.0, "end": 3.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Sloth and topper."}]
+        tdb.save_episode(meta, segs, duration_sec=30.0, year="2026", filename_stem=eid)
+
+    calls = []
+    tdb.reprocess_episodes(
+        dry_run=True,
+        progress_callback=lambda scanned, total, eid, updated: calls.append((scanned, total, eid, updated)),
+    )
+    assert [(c[0], c[1], c[2]) for c in calls] == [
+        (1, 2, "pb_prog_1"),
+        (2, 2, "pb_prog_2"),
+    ]
+    assert calls[-1][3] == 2
+
+    capsys.readouterr()
+    main(["postprocess", "--run", "--dry-run", "--db", str(db_path)])
+    out = capsys.readouterr().out
+    assert "100.0%" in out
+    assert "2/2" in out
+    assert "ETA:" in out

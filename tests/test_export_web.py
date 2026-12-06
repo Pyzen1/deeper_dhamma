@@ -2923,7 +2923,10 @@ def test_headless_chrome_pb9577355_lexicon_companion_track_sync():
                     const mainBeforePali = mainEl.scrollTop;
                     ws.setMode('on');
                     const paliTimeEl = doc.getElementById('lex-card-40');
-                    const wordTarget = doc.getElementById('tw-1383');
+                    const card40Term = win.DeeperDhamma && win.DeeperDhamma.state && win.DeeperDhamma.state.lexCompanion && win.DeeperDhamma.state.lexCompanion.allTerms
+                      ? win.DeeperDhamma.state.lexCompanion.allTerms[40]
+                      : null;
+                    const wordTarget = (card40Term && card40Term.wordId ? doc.getElementById(card40Term.wordId) : null) || doc.getElementById('tw-1383');
                     const tTarget = wordTarget ? parseFloat(wordTarget.dataset.start) : 520;
                     ws.update(tTarget + 0.05);
                     await wait(350);

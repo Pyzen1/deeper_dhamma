@@ -179,11 +179,14 @@ def test_lexicon_source_documents_and_urls(lexicon_db):
 
     # Test list_source_documents
     docs = lexicon_db.list_source_documents()
-    assert len(docs) == 4
+    assert len(docs) >= 4
+    mirrored_docs = [d for d in docs if d["mirror_url"]]
+    assert len(mirrored_docs) >= 4
     for d in docs:
         assert d["id"] is not None
         assert d["url"].startswith("http")
-        assert d["mirror_url"].startswith("sources/")
+        if d["mirror_url"]:
+            assert d["mirror_url"].startswith("sources/")
         assert d["title"]
         assert d["author"]
         assert d["sha256"]
@@ -252,6 +255,8 @@ def test_canonical_multiword_phrases_and_local_source_mirrors(lexicon_db):
         export_static_site(dist_dir)
 
     for doc in lexicon_db.list_source_documents():
+        if not doc["mirror_url"]:
+            continue
         local_path = PROJECT_ROOT / "databases" / doc["mirror_url"]
         dist_mirror_path = dist_dir / doc["mirror_url"]
         assert local_path.exists(), f"Missing local source file: {local_path}"
@@ -261,6 +266,9 @@ def test_canonical_multiword_phrases_and_local_source_mirrors(lexicon_db):
         actual_sha = hashlib.sha256(raw_bytes).hexdigest()
         assert actual_sha == doc["sha256"], f"SHA-256 mismatch for {local_path}"
         assert len(raw_bytes) == doc["uncompressed_bytes"]
+
+    assert not (dist_dir / "sources" / "dpd.db").exists()
+    assert not (dist_dir / "sources" / "dpd.db.tar.xz").exists()
 
 
 def test_wordsync_multiword_phrase_highlighting_and_seeking(lexicon_db):
@@ -536,6 +544,79 @@ def test_ebt_compounds_phonetic_and_fts_queries(lexicon_db):
         fts_piti = conn.execute("SELECT rowid, pali_plain FROM fts_terms WHERE fts_terms MATCH 'pitisukha';").fetchone()
         assert fts_piti is not None
         assert fts_piti["pali_plain"] == "pitisukha"
+
+
+def test_dpd_enrichment_present_when_dpd_db_exists(lexicon_db):
+    """
+    Verifies DPD enrichment in buddhism_lexicon.db when local databases/sources/dpd.db exists,
+    while preserving existing Brahm and SuttaCentral entries.
+    """
+    from deeper_dhamma.config import DPD_DB_PATH
+
+    if not DPD_DB_PATH.exists():
+        pytest.skip("Local dpd.db not downloaded")
+
+    for key in ("ananda", "sariputta", "metta sutta", "ratana sutta", "sammasamadhi"):
+        entry = lexicon_db.lookup_term(key)
+        assert entry is not None, f"Expected DPD-enriched term '{key}' in lexicon"
+        assert entry["english_description"]
+
+    docs = lexicon_db.list_source_documents()
+    dpd_docs = [d for d in docs if "Digital Pāḷi Dictionary" in d["title"]]
+    assert len(dpd_docs) == 1
+    assert dpd_docs[0]["mirror_url"] == ""
+    assert "CC BY-NC-SA 4.0" in dpd_docs[0]["author"]
+
+    # Existing curated glosses & canonical URLs remain intact
+    samadhi = lexicon_db.lookup_term("samadhi")
+    assert samadhi is not None
+    assert samadhi["translation_brahm"].lower().startswith("stillness")
+
+    sabbasava = lexicon_db.lookup_term("sabbasava sutta")
+    assert sabbasava is not None
+    assert sabbasava["source_url"] == "https://suttacentral.net/mn2"
+
+
+def test_dpd_enrichment_skipped_gracefully_when_missing(tmp_path):
+    """Verifies build_buddhism_lexicon_db succeeds cleanly without DPD when dpd.db is absent."""
+    from deeper_dhamma.build_lexicon import build_buddhism_lexicon_db
+
+    out_db = tmp_path / "lex_no_dpd.db"
+    missing_dpd = tmp_path / "missing_dpd.db"
+    build_buddhism_lexicon_db(dpd_db_path=missing_dpd, db_path=out_db)
+
+    lex = BuddhismLexiconDatabase(out_db)
+    docs = lex.list_source_documents()
+    assert len(docs) == 4
+
+    with lex.connection() as conn:
+        dpd_count = conn.execute("SELECT COUNT(*) FROM terms WHERE source LIKE 'dpd:%';").fetchone()[0]
+    assert dpd_count == 0
+
+
+def test_postprocess_protects_monastic_names_and_known_pali(lexicon_db):
+    """Verifies apply_phonetic_lexicon never rewrites monastic names or valid known Pali lemmas."""
+    from deeper_dhamma.postprocess import TranscriptPostProcessor
+
+    pp = TranscriptPostProcessor(lexicon_db_path=lexicon_db.db_path)
+    text = "Ajahn Brahm and Sujato taught metta and bhavana."
+    words = [
+        {"word": " Ajahn", "start": 0.0, "end": 0.4, "prob": 0.90},
+        {"word": " Brahm", "start": 0.4, "end": 0.8, "prob": 0.50},
+        {"word": " and", "start": 0.8, "end": 1.0, "prob": 0.95},
+        {"word": " Sujato", "start": 1.0, "end": 1.5, "prob": 0.50},
+        {"word": " taught", "start": 1.5, "end": 1.9, "prob": 0.95},
+        {"word": " metta", "start": 1.9, "end": 2.3, "prob": 0.50},
+        {"word": " and", "start": 2.3, "end": 2.5, "prob": 0.95},
+        {"word": " bhavana.", "start": 2.5, "end": 3.0, "prob": 0.50},
+    ]
+    cleaned, _, changes = pp.apply_phonetic_lexicon(
+        text,
+        words,
+        surrounding_context="Buddha meditation huge love developing mind",
+    )
+    assert cleaned == text
+    assert changes == []
 
 
 

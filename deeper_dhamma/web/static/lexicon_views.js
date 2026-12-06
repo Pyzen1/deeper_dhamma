@@ -42,6 +42,10 @@
     if (item.translation_brahmali) {
       teacherGloss.push(`<div class="lexicon-gloss-item"><span class="gloss-teacher">Ajahn Brahmali:</span> <span class="gloss-quote">“${escapeHtml(item.translation_brahmali)}”</span></div>`);
     }
+    if (teacherGloss.length === 0 && item.english_description) {
+      const descLabel = (item.source || '').startsWith('dpd:') ? 'Digital Pāḷi Dictionary:' : 'Description:';
+      teacherGloss.push(`<div class="lexicon-gloss-item"><span class="gloss-teacher">${descLabel}</span> <span class="gloss-quote">“${escapeHtml(item.english_description)}”</span></div>`);
+    }
 
     const sourceLabel = item.source_title
       ? `${item.source_title}${item.source_author ? ' — ' + item.source_author : ''}`
@@ -228,6 +232,17 @@
     document.querySelectorAll('.doc-tab-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.docId === String(state.documents.activeDocId));
     });
+    if (!state.documents.docIdsSynced) {
+      state.documents.docIdsSynced = true;
+      dbService.getSourceDocuments().then((docs) => {
+        if (Array.isArray(docs) && docs.length > 0) {
+          const validIds = new Set(docs.map(d => String(d.id)));
+          document.querySelectorAll('.doc-tab-btn').forEach(btn => {
+            btn.style.display = validIds.has(btn.dataset.docId) ? '' : 'none';
+          });
+        }
+      }).catch(() => {});
+    }
 
     if (els.docRenderedBody) {
       els.docRenderedBody.innerHTML = '<div class="loading-spinner">Loading canonical document...</div>';
@@ -667,7 +682,8 @@
 
     // 6. English description fallback if meaningful
     if (desc && !desc.startsWith('Canonical early Buddhist term') && !desc.startsWith('Vinaya (Brahmali)')) {
-      return { text: cleanDefinitionText(desc), source: 'Lexicon' };
+      const descSource = (term.source || '').includes('dpd:') ? 'DPD' : 'Lexicon';
+      return { text: cleanDefinitionText(desc), source: descSource };
     }
 
     return { text: cleanDefinitionText('Canonical Buddhist doctrinal term.'), source: 'Lexicon' };

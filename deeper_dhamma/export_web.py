@@ -950,9 +950,13 @@ def export_static_site(
         sources_dst = out_path / "sources"
         if sources_dst.exists():
             shutil.rmtree(sources_dst)
-        shutil.copytree(sources_src, sources_dst)
+        shutil.copytree(
+            sources_src,
+            sources_dst,
+            ignore=shutil.ignore_patterns("dpd.db", "dpd.db-*", "dpd.db.*"),
+        )
         expected_entries.add("sources")
-        copied_files += len([f for f in sources_src.iterdir() if f.is_file()])
+        copied_files += len([f for f in sources_dst.iterdir() if f.is_file()])
 
     print(f"[✓] Copied {copied_files} frontend/WASM assets into {out_path.name}/")
 
@@ -1050,7 +1054,9 @@ def _is_dist_stale(dist_path: Path) -> bool:
                 static_candidates.extend(p for p in sub_dir.iterdir() if p.is_file())
     sources_dir = PROJECT_ROOT / "databases" / "sources"
     if sources_dir.exists():
-        static_candidates.extend(p for p in sources_dir.iterdir() if p.is_file())
+        static_candidates.extend(
+            p for p in sources_dir.iterdir() if p.is_file() and not p.name.startswith("dpd.db")
+        )
     for src in static_candidates:
         if src.exists() and src.stat().st_mtime > index_mtime:
             return True

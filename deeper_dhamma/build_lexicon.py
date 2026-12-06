@@ -38,7 +38,7 @@ import unicodedata
 import urllib.request
 import zlib
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 import pypdf
 
@@ -48,12 +48,14 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = PROJECT_ROOT / "databases" / "buddhism_lexicon.db"
 SOURCES_DIR = PROJECT_ROOT / "databases" / "sources"
+DPD_DB_PATH = SOURCES_DIR / "dpd.db"
 
 # Canonical Document Source URLs
 URL_SUTTACENTRAL_BODHI_SUJATO = "https://discourse.suttacentral.net/t/pali-glossary-for-bhikkhus-bodhi-and-sujato/12008"
 URL_SUTTACENTRAL_BRAHMALI_VINAYA = "https://suttacentral.net/edition/pli-tv-vi/en/brahmali/appendix-glossary"
 URL_BSWA_WORD_OF_THE_BUDDHA = "https://bswa.org/teaching/the-word-of-the-buddha-book/"
 URL_SUTTACENTRAL_TIPITAKA_CANON = "https://suttacentral.net/pitaka/sutta"
+URL_DPD_PROJECT = "https://github.com/digitalpalidictionary/dpd-db"
 
 # Upstream download manifest for offline source preservation & verification
 UPSTREAM_SOURCE_FILES: Dict[str, str] = {
@@ -830,9 +832,333 @@ get_authoritative_ebt_compounds = load_authoritative_ebt_compounds
 get_standard_phrase_rules = load_standard_phrase_rules
 
 
-def build_buddhism_lexicon_db(force_fetch: bool = False) -> None:
+def parse_dpd_dictionary(
+    dpd_path: Path,
+    existing_plains: Set[str],
+) -> Tuple[List[Dict], Dict[str, Dict], str, str]:
+    """
+    Deterministically extracts EBT-weighted Pāḷi headwords, proper names, and full
+    Tipiṭaka sutta entries from a local Digital Pāḷi Dictionary SQLite database (`dpd.db`).
+    Strictly opens `dpd.db` read-only and skips gracefully if not downloaded locally.
+
+    Returns `(new_entries, existing_enrichments, doc_markdown, dpd_version)`.
+    """
+    if not dpd_path.exists():
+        logger.info(
+            "Local DPD database not found at %s; skipping DPD enrichment "
+            "(download dpd.db.tar.xz from %s/releases and extract dpd.db into databases/sources/ to enable).",
+            dpd_path,
+            URL_DPD_PROJECT,
+        )
+        return [], {}, "", ""
+
+    from deeper_dhamma.postprocess import COMMON_ENGLISH_PROTECTED_WORDS
+
+    conn = sqlite3.connect(f"file:{dpd_path.as_posix()}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        ver_row = conn.execute(
+            "SELECT value FROM db_info WHERE key = 'dpd_release_version' LIMIT 1;"
+        ).fetchone()
+        dpd_version = str(ver_row["value"]).strip() if ver_row and ver_row["value"] else "local"
+
+        # Build English-collision filter so everyday English words are never added as bare Pali stems
+        english_filter: Set[str] = set(COMMON_ENGLISH_PROTECTED_WORDS)
+        for (lk,) in conn.execute("SELECT lookup_key FROM lookup WHERE epd != '' AND epd IS NOT NULL;"):
+            if lk and re.fullmatch(r"[a-z]{4,}", lk):
+                english_filter.add(lk)
+        english_filter.difference_update(existing_plains)
+        english_filter.difference_update({
+            "buddha", "dhamma", "sangha", "nibbana", "kamma", "sutta",
+            "bhikkhu", "jhana", "samadhi", "vipassana", "metta", "dukkha",
+            "anicca", "anatta", "panna", "sati", "theravada",
+        })
+
+        # Layer 1: Existing Term Metadata Enrichment (fill-if-empty meanings & diacritics)
+        existing_enrichments: Dict[str, Dict] = {}
+        existing_senses: Dict[str, List[str]] = {}
+        existing_lits: Dict[str, str] = {}
+        existing_diacs: Dict[str, str] = {}
+
+        for r in conn.execute(
+            """
+            SELECT lemma_1, meaning_1, meaning_lit
+            FROM dpd_headwords
+            WHERE meaning_1 != ''
+            ORDER BY ebt_count DESC, id ASC;
+            """
+        ):
+            stem = re.sub(r"\s+\d+(?:\.\d+)?$", "", (r["lemma_1"] or "")).strip("-")
+            plain = strip_diacritics(stem)
+            if not plain or plain not in existing_plains:
+                continue
+            if plain not in existing_diacs and stem:
+                existing_diacs[plain] = stem
+            m1 = re.sub(r"\s+", " ", (r["meaning_1"] or "")).strip()
+            if m1:
+                senses = existing_senses.setdefault(plain, [])
+                if m1 not in senses and len(senses) < 2:
+                    senses.append(m1)
+            mlit = re.sub(r"\s+", " ", (r["meaning_lit"] or "")).strip()
+            if mlit and plain not in existing_lits:
+                existing_lits[plain] = mlit
+
+        for plain in set(existing_senses.keys()) | set(existing_diacs.keys()):
+            senses = existing_senses.get(plain, [])
+            desc = " | ".join(senses)
+            mlit = existing_lits.get(plain, "")
+            if mlit and mlit.lower() not in desc.lower() and len(desc) + len(mlit) < 220:
+                desc = f"{desc} (lit. {mlit})" if desc else f"lit. {mlit}"
+            existing_enrichments[plain] = {
+                "pali_diacritic": existing_diacs.get(plain, ""),
+                "english_description": desc,
+            }
+
+        # Layer 2: Full Tipitaka Sutta Catalog (sutta_info)
+        ordinal_only_prefixes = {
+            "pathama", "dutiya", "tatiya", "catuttha", "pancama",
+            "chattha", "sattama", "atthama", "navama", "dasama",
+            "ekadasama", "dvadasama",
+        }
+        prominence_rank_map = {"high": 3, "medium": 2, "low": 1}
+        collection_rank_map = {"DN": 8, "MN": 7, "KHP": 6, "SNP": 5, "SN": 4, "AN": 3, "UD": 2, "ITI": 1}
+
+        sutta_groups: Dict[str, List[Dict]] = {}
+        for r in conn.execute(
+            """
+            SELECT book_code, dpd_code, dpd_sutta, dpd_sutta_var,
+                   sc_code, sc_sutta, sc_eng_sutta, sc_blurb, dv_prominence
+            FROM sutta_info
+            WHERE dpd_code NOT LIKE '%-%' AND sc_code != '';
+            """
+        ):
+            raw_title = (r["sc_sutta"] or r["dpd_sutta"] or "").strip()
+            if not raw_title:
+                continue
+            spaced_dia, plain, variants = _format_canonical_text_title(raw_title)
+            if not plain.endswith(" sutta"):
+                continue
+            compact = plain.replace(" ", "")
+            if len(compact) < 8 or plain in existing_plains or compact in existing_plains:
+                continue
+            prefix_only = plain[: -len(" sutta")].strip()
+            if prefix_only in ordinal_only_prefixes:
+                continue
+
+            var_list = list(variants)
+            if r["dpd_sutta_var"]:
+                for vp in str(r["dpd_sutta_var"]).split(";"):
+                    vp_clean = strip_diacritics(vp)
+                    if vp_clean and vp_clean != plain and vp_clean not in var_list:
+                        var_list.append(vp_clean)
+                    vp_compact = vp_clean.replace(" ", "")
+                    if vp_compact and vp_compact != plain and vp_compact not in var_list:
+                        var_list.append(vp_compact)
+
+            sutta_groups.setdefault(plain, []).append({
+                "book_code": (r["book_code"] or "").strip().upper(),
+                "sc_code": (r["sc_code"] or "").strip(),
+                "spaced_dia": spaced_dia,
+                "plain": plain,
+                "eng_title": (r["sc_eng_sutta"] or "").strip(),
+                "blurb": re.sub(r"\s+", " ", (r["sc_blurb"] or "")).strip(),
+                "prom_rank": prominence_rank_map.get((r["dv_prominence"] or "").strip().lower(), 0),
+                "coll_rank": collection_rank_map.get((r["book_code"] or "").strip().upper(), 0),
+                "variants": var_list,
+            })
+
+        new_entries: List[Dict] = []
+        sutta_plains_added: Set[str] = set()
+        doc_table_rows: List[str] = []
+
+        for plain in sorted(sutta_groups.keys()):
+            cands = sorted(
+                sutta_groups[plain],
+                key=lambda x: (-x["prom_rank"], -(1 if x["blurb"] else 0), -x["coll_rank"], x["sc_code"]),
+            )
+            primary = cands[0]
+            alt_codes: List[str] = []
+            merged_variants: List[str] = []
+            for c in cands:
+                if c["sc_code"] != primary["sc_code"] and c["sc_code"] not in alt_codes and len(alt_codes) < 4:
+                    alt_codes.append(c["sc_code"])
+                for v in c["variants"]:
+                    if v not in merged_variants and v != plain:
+                        merged_variants.append(v)
+
+            sc_code = primary["sc_code"]
+            spaced_dia = primary["spaced_dia"]
+            eng_title = primary["eng_title"]
+            blurb = primary["blurb"]
+
+            if blurb:
+                desc = f"{sc_code} — {spaced_dia}: {blurb}"
+            elif eng_title:
+                desc = f"{sc_code} — {spaced_dia} ({eng_title})"
+            else:
+                desc = f"{sc_code} — {spaced_dia}"
+            if alt_codes:
+                desc += f" (Also: {', '.join(alt_codes)})"
+
+            kw_parts = [plain, spaced_dia, sc_code.lower()]
+            if eng_title:
+                kw_parts.append(eng_title)
+            kw_parts.extend(c.lower() for c in alt_codes)
+
+            new_entries.append({
+                "pali_diacritic": spaced_dia,
+                "pali_plain": plain,
+                "category": "sutta_canon",
+                "translation_bodhi": None,
+                "translation_sujato": eng_title or None,
+                "translation_brahm": None,
+                "translation_brahmali": None,
+                "english_description": desc,
+                "context_keywords": ", ".join(dict.fromkeys(k for k in kw_parts if k)),
+                "phonetic_variants": merged_variants,
+                "source": "dpd:sutta_info",
+                "source_url": f"https://suttacentral.net/{sc_code.lower()}",
+            })
+            sutta_plains_added.add(plain)
+            sutta_plains_added.add(plain.replace(" ", ""))
+            doc_table_rows.append(
+                f"<tr><td><strong>{html.escape(spaced_dia)}</strong></td>"
+                f"<td>Sutta ({html.escape(sc_code)})</td>"
+                f"<td>{html.escape(desc[:200])}</td></tr>"
+            )
+
+        # Layer 3: Canonical EBT Pali Headwords & Proper Names (dpd_headwords)
+        skip_pos = ("letter", "prefix", "suffix", "sandhi", "pron", "card", "ordin", "cs", "idiom", "abbrev")
+        hw_groups: Dict[str, Dict] = {}
+
+        for r in conn.execute(
+            """
+            SELECT lemma_1, lemma_2, pos, meaning_1, meaning_lit, ebt_count
+            FROM dpd_headwords
+            WHERE meaning_1 != ''
+              AND pos NOT IN ('letter', 'prefix', 'suffix', 'sandhi', 'pron', 'card', 'ordin', 'cs', 'idiom', 'abbrev')
+              AND (
+                  ebt_count >= 100
+                  OR (ebt_count >= 25 AND (meaning_1 LIKE 'name of %' OR meaning_1 LIKE 'family name%'))
+              )
+            ORDER BY ebt_count DESC, id ASC;
+            """
+        ):
+            # Strictly derive canonical stem from lemma_1 (never lemma_2 which has -o/-am endings)
+            stem = re.sub(r"\s+\d+(?:\.\d+)?$", "", (r["lemma_1"] or "")).strip("-")
+            plain = strip_diacritics(stem)
+            if not re.fullmatch(r"[a-z]{5,}", plain):
+                continue
+            if plain in english_filter or plain in existing_plains or plain in sutta_plains_added:
+                continue
+
+            m1 = re.sub(r"\s+", " ", (r["meaning_1"] or "")).strip()
+            mlit = re.sub(r"\s+", " ", (r["meaning_lit"] or "")).strip()
+            pos_val = (r["pos"] or "").strip()
+
+            grp = hw_groups.get(plain)
+            if grp is None:
+                grp = {
+                    "diacritic": stem,
+                    "plain": plain,
+                    "pos": pos_val,
+                    "meanings": [],
+                    "meaning_lit": "",
+                    "variants": [],
+                    "ebt_count": int(r["ebt_count"] or 0),
+                }
+                hw_groups[plain] = grp
+
+            if m1 and m1 not in grp["meanings"] and len(grp["meanings"]) < 3:
+                grp["meanings"].append(m1)
+            if mlit and not grp["meaning_lit"]:
+                grp["meaning_lit"] = mlit
+
+            lem2_stem = re.sub(r"\s+\d+(?:\.\d+)?$", "", (r["lemma_2"] or "")).strip("-")
+            lem2_plain = strip_diacritics(lem2_stem)
+            if (
+                re.fullmatch(r"[a-z]{5,}", lem2_plain)
+                and lem2_plain != plain
+                and lem2_plain not in english_filter
+                and lem2_plain not in existing_plains
+                and lem2_plain not in sutta_plains_added
+                and lem2_plain not in grp["variants"]
+            ):
+                grp["variants"].append(lem2_plain)
+
+        headword_count = 0
+        for plain in sorted(hw_groups.keys()):
+            grp = hw_groups[plain]
+            desc = " | ".join(grp["meanings"])
+            if grp["meaning_lit"] and grp["meaning_lit"].lower() not in desc.lower() and len(desc) + len(grp["meaning_lit"]) < 220:
+                desc = f"{desc} (lit. {grp['meaning_lit']})" if desc else f"lit. {grp['meaning_lit']}"
+
+            new_entries.append({
+                "pali_diacritic": grp["diacritic"],
+                "pali_plain": plain,
+                "category": "sutta_canon",
+                "translation_bodhi": None,
+                "translation_sujato": None,
+                "translation_brahm": None,
+                "translation_brahmali": None,
+                "english_description": desc,
+                "context_keywords": f"{plain}, {grp['diacritic']}, {grp['pos']}".strip(", "),
+                "phonetic_variants": grp["variants"],
+                "source": "dpd:headwords",
+                "source_url": URL_DPD_PROJECT,
+            })
+            headword_count += 1
+            doc_table_rows.append(
+                f"<tr><td><strong>{html.escape(grp['diacritic'])}</strong></td>"
+                f"<td>{html.escape(grp['pos'] or 'headword')}</td>"
+                f"<td>{html.escape(desc[:200])}</td></tr>"
+            )
+
+        doc_markdown = f"""# Digital Pāḷi Dictionary (DPD) — EBT Headwords &amp; Tipiṭaka Suttas
+**Authors:** Ven. Bodhirasa &amp; DPD Contributors  
+**License:** CC BY-NC-SA 4.0  
+**Release Version:** {html.escape(dpd_version)}  
+**Canonical Source URL:** {URL_DPD_PROJECT}  
+
+<p class="doc-intro-lead">Compiled locally from the Digital Pāḷi Dictionary (<code>dpd.db</code> {html.escape(dpd_version)}), adding {len(sutta_plains_added) // 2} Tipiṭaka sutta entries across SN, AN, and KN alongside {headword_count} high-frequency Early Buddhist Text headwords and proper names, plus fill-if-empty enrichment across {len(existing_enrichments)} existing terms.</p>
+
+<div class="doc-table-container">
+<table class="doc-rendered-table" id="doc-active-table">
+<thead>
+<tr>
+<th>Pāli Term</th>
+<th>Type / Code</th>
+<th>DPD Meaning / Description</th>
+</tr>
+</thead>
+<tbody>
+{chr(10).join(doc_table_rows)}
+</tbody>
+</table>
+</div>
+"""
+        logger.info(
+            "Parsed DPD (%s): %d sutta entries, %d EBT headwords, %d existing-term enrichments.",
+            dpd_version,
+            len(sutta_plains_added) // 2,
+            headword_count,
+            len(existing_enrichments),
+        )
+        return new_entries, existing_enrichments, doc_markdown, dpd_version
+    finally:
+        conn.close()
+
+
+def build_buddhism_lexicon_db(
+    force_fetch: bool = False,
+    dpd_db_path: Optional[Path] = None,
+    db_path: Optional[Path] = None,
+) -> None:
     """Builds and populates the master SQLite lexicon database from `databases/sources/`."""
     fetch_missing_sources(force=force_fetch)
+
+    target_db = Path(db_path) if db_path else DB_PATH
+    target_dpd = Path(dpd_db_path) if dpd_db_path is not None else DPD_DB_PATH
 
     # Parse all canonical source groups deterministically from local files
     file_sc_glossary = SOURCES_DIR / "suttacentral_bodhi_sujato_glossary.json"
@@ -851,14 +1177,22 @@ def build_buddhism_lexicon_db(force_fetch: bool = False) -> None:
     )
     ebt_entries = load_authoritative_ebt_compounds()
 
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    if DB_PATH.exists():
+    existing_plains: Set[str] = {
+        e["pali_plain"]
+        for layer in (sc_entries, brahmali_entries, bswa_entries, canon_entries, ebt_entries)
+        for e in layer
+        if e.get("pali_plain")
+    }
+    dpd_entries, dpd_enrichments, doc5_md, dpd_version = parse_dpd_dictionary(target_dpd, existing_plains)
+
+    target_db.parent.mkdir(parents=True, exist_ok=True)
+    if target_db.exists():
         try:
-            DB_PATH.unlink()
+            target_db.unlink()
         except PermissionError:
             pass
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(target_db)
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
     conn.execute("PRAGMA foreign_keys=OFF;")
@@ -1029,6 +1363,25 @@ def build_buddhism_lexicon_db(force_fetch: bool = False) -> None:
             d["text"],
         ))
 
+    if dpd_entries or dpd_enrichments:
+        dpd_md_bytes = doc5_md.encode("utf-8")
+        dpd_compressed = zlib.compress(dpd_md_bytes, level=9)
+        dpd_sha256 = hashlib.sha256(dpd_md_bytes).hexdigest()
+        doc_rows.append((
+            URL_DPD_PROJECT,
+            "",
+            "Digital Pāḷi Dictionary (DPD) — EBT Headwords & Tipiṭaka Suttas",
+            "Ven. Bodhirasa & DPD Contributors (CC BY-NC-SA 4.0)",
+            "Digital Pāḷi Dictionary",
+            dpd_version or "local",
+            "text/markdown",
+            len(dpd_md_bytes),
+            len(dpd_compressed),
+            dpd_sha256,
+            dpd_compressed,
+            doc5_md,
+        ))
+
     conn.executemany("""
         INSERT INTO source_documents (
             url, mirror_url, title, author, publisher, retrieved_date,
@@ -1093,6 +1446,23 @@ def build_buddhism_lexicon_db(force_fetch: bool = False) -> None:
     for e in ebt_entries:
         _merge_entry(e, URL_SUTTACENTRAL_BODHI_SUJATO)
 
+    # Layer 1 DPD fill-if-empty enrichment on existing curated terms (preserving teacher glosses & URLs)
+    if dpd_enrichments:
+        for key, target in all_terms.items():
+            enrich = dpd_enrichments.get(key)
+            if not enrich:
+                continue
+            if enrich.get("pali_diacritic") and (
+                not target.get("pali_diacritic") or target["pali_diacritic"] == target["pali_plain"]
+            ):
+                target["pali_diacritic"] = enrich["pali_diacritic"]
+            if enrich.get("english_description") and not target.get("english_description"):
+                target["english_description"] = enrich["english_description"]
+
+    # Layer 2 & 3 DPD new sutta and EBT headword entries
+    for e in dpd_entries:
+        _merge_entry(e, URL_DPD_PROJECT)
+
     term_rows = []
     for term in sorted(all_terms.values(), key=lambda x: x["pali_plain"]):
         doc_url = term.get("_doc_url", URL_SUTTACENTRAL_BODHI_SUJATO)
@@ -1139,7 +1509,7 @@ def build_buddhism_lexicon_db(force_fetch: bool = False) -> None:
         f"[✓] Created master Buddhism Lexicon DB with {len(term_rows)} terms, "
         f"{len(rules)} phrase rules, and {len(doc_rows)} source documents at:"
     )
-    logger.info(f"    {DB_PATH} ({DB_PATH.stat().st_size:,} bytes)")
+    logger.info(f"    {target_db} ({target_db.stat().st_size:,} bytes)")
 
 
 if __name__ == "__main__":

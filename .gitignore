@@ -47,6 +47,10 @@ Thumbs.db
 !databases/buddhism_lexicon.db
 !databases/authoritative_ebt_compounds.db
 !databases/sources/*
+databases/sources/dpd.db
+databases/sources/dpd.db-shm
+databases/sources/dpd.db-wal
+databases/sources/dpd.db.tar.xz
 
 # Static web build distribution
 dist/

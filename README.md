@@ -30,15 +30,16 @@ In accordance with the monastic Vinaya and the living Buddhist tradition of gene
   - Candidate-aware hysteresis and isolated turn smoothing (`_smooth_isolated_turns`) to eliminate false third-party teacher flips on solo talks while preserving genuine secondary speakers (such as archival tape narrators and audience Q&A).
   - Word-level conversational pause change-point detection: splits multi-speaker exchanges grouped by ASR at natural speech pauses ($\ge 0.45\text{s}$) while preserving pristine Whisper text on un-split turns and adhering word punctuation tokens.
 - **Buddhist Reference Terminology Editor & Canonical Authority Documents**:
-  - 2,482 canonical Pali entries & multi-word phrases covering doctrinal concepts, Tipiṭaka text titles, and Vinaya monastic law across Theravada traditions.
-  - Non-destructive context-aware phrase disambiguation (using non-consuming lookaheads for multi-word misrecognitions like `vassa`, `jhana`, `nimitta`, `yoniso manasikara`, `noble eightfold path`, and `patimokkha`).
+  - 6,167 canonical Pali entries & multi-word phrases covering doctrinal concepts, Tipiṭaka text titles, and Vinaya monastic law across Theravada traditions (with local `dpd.db` enrichment; 2,482 curated baseline if built without `dpd.db`).
+  - Non-destructive context-aware phrase disambiguation (using non-consuming lookaheads for multi-word misrecognitions like `vassa`, `jhana`, `nimitta`, `yoniso manasikara`, `noble eightfold path`, and `patimokkha`), backed by modular, reversible `DpdPhoneticPolicy` and `DpdValidVocabularyGuard` ([dpd_guard.py](file:///c:/dev/deeper_dhamma/deeper_dhamma/dpd_guard.py)) protecting valid Pāḷi forms and monastic names during post-processing, plus a live CLI progress bar with ETA on `python main.py postprocess --run`.
   - Automated word-timing array synchronization (`_sync_word_timings`) maintaining 1:1 parity with binary synchronization BLOBs (`words/<id>.bin`) when multi-word misrecognitions are merged into canonical tokens.
-  - Deterministically compiled from pristine local upstream sources (`databases/sources/`) with authentic external links (`source_url`) and mirrored offline verification copies (`dist/sources/`).
-  - Four bitstream-verified offline authority reference texts stored with SHA-256 integrity hashes:
+  - Deterministically compiled from pristine local upstream sources (`databases/sources/`) with authentic external links (`source_url`) and mirrored offline verification copies (`dist/sources/`, excluding local-only `dpd.db*`).
+  - Five bitstream-verified offline authority reference texts stored with SHA-256 integrity hashes:
     1. *Bodhi & Sujato Glossary* (1,052 terms comparative concordance table)
     2. *Brahmali Vinaya Piṭaka* (1,309 terms monastic law table)
     3. *Ajahn Brahm Meditation & Dhamma Glossary* (55 terms extracted from *The Word of the Buddha*, BSWA 2024 PDF)
     4. *SuttaCentral Tipiṭaka Canon* (216 canonical basket/nikāya names and DN/MN sutta titles)
+    5. *Digital Pāḷi Dictionary (DPD)* (`v0.4.20261124`, CC BY-NC-SA 4.0; `+2,356` SN/AN/KN Tipiṭaka suttas and `+1,329` canonical EBT headwords & proper names compiled locally when `databases/sources/dpd.db` is present, skipped gracefully otherwise)
   - Greedy multi-word phrase highlighting and phrase-level audio seeking (`Majjhima Nikāya`, `Sabbāsava Sutta`, `yoniso manasikara`, etc.) in the live Lexicon Companion.
   - Canonical dictionary normalization in standard Latin Pali (`jhana`, `samadhi`, `anatta`, `Bodhinyana`, `Rains Retreat`).
   - Inlines structured audit changelogs into episode metadata.
@@ -186,6 +187,7 @@ deeper_dhamma/
 │   ├── asr.py                  # faster-whisper turbo / large-v3 ASR
 │   ├── aligner.py              # Speaker assignment & monologue fast-path
 │   ├── postprocess.py          # Modular ASR post-processor (stutter dedup, collocations, phonetic)
+│   ├── dpd_guard.py            # Modular, reversible DPD phonetic policy & valid-Pali guard
 │   ├── lexicon.py              # BuddhismLexiconDatabase interface & FTS5 search
 │   ├── terminology.py          # Context-aware Buddhist lexicon normalizer & audit tracking
 │   ├── self_correction.py      # Dual-pass prompt steering & anti-drift guardrail engine
@@ -214,6 +216,7 @@ deeper_dhamma/
 │   ├── test_pipeline_integrity.py # Voiceprint scoring, turn smoothing, Pali terminology
 │   ├── test_transcription_progress.py # Progress bar, CPU prefetch lookahead, prepare_audio
 │   ├── test_lexicon_view.py    # BuddhismLexiconDatabase, core/all pagination, FTS5
+│   ├── test_dpd_guard.py       # Reversible DPD phonetic policy & valid-Pali vocabulary guard
 │   ├── test_audio_cdn_sync.py  # Bitstream parity with Podbean CDN streams
 │   ├── test_downloader_parity.py # ID3 preservation, parity audit, and archive log management
 │   ├── test_sync_repair.py     # Remote parity audit and corrupt file repair

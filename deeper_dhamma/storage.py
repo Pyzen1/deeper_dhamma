@@ -9,7 +9,7 @@ import json
 import logging
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 from deeper_dhamma.config import ARCHIVE_DIR, PIPELINE_DB_PATH, TRANSCRIPTS_DB_PATH
 
@@ -1201,6 +1201,7 @@ class TranscriptDatabase:
         episode_ids: Optional[List[str]] = None,
         year: Optional[int] = None,
         dry_run: bool = False,
+        progress_callback: Optional[Callable[[int, int, str, int], None]] = None,
     ) -> Dict[str, Any]:
         """
         Re-runs multi-stage ASR post-processing across already-transcribed episodes in the
@@ -1246,6 +1247,7 @@ class TranscriptDatabase:
                 params,
             ).fetchall()
 
+        total_episodes = len(ep_rows)
         episodes_scanned = 0
         episodes_updated = 0
         segments_modified = 0
@@ -1267,6 +1269,8 @@ class TranscriptDatabase:
                     ).fetchall()
                 ]
             if not db_segs:
+                if progress_callback is not None:
+                    progress_callback(episodes_scanned, total_episodes, ep_id, episodes_updated)
                 continue
 
             old_blob = self.get_episode_words(ep_id)
@@ -1372,6 +1376,9 @@ class TranscriptDatabase:
                         self.save_episode_words(ep_id, new_blob)
                         self.clear_error(ep_id, resolution="reprocessed_postprocess", operation="word_sync")
                         self.clear_error(ep_id, resolution="reprocessed_postprocess", operation="audit")
+
+            if progress_callback is not None:
+                progress_callback(episodes_scanned, total_episodes, ep_id, episodes_updated)
 
         return {
             "episodes_scanned": episodes_scanned,

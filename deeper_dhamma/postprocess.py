@@ -12,12 +12,17 @@ Preserves `raw_text` on every segment so post-processing is non-destructive and
 idempotently repeatable from the pristine ASR baseline.
 """
 
-import difflib
 import logging
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
+from deeper_dhamma.dpd_guard import (
+    DpdPhoneticPolicy,
+    DpdValidVocabularyGuard,
+    filter_dpd_context_keywords,
+    select_best_phonetic_candidate,
+)
 from deeper_dhamma.lexicon import BuddhismLexiconDatabase, strip_diacritics
 from deeper_dhamma.terminology import TerminologyEditor
 
@@ -28,7 +33,7 @@ logger = logging.getLogger("postprocess")
 VALID_ENGLISH_REDUPLICATIONS = frozenset({
     "very", "many", "had", "that", "so", "no", "yes", "ha", "haha",
     "bye", "one", "long", "far", "step", "day", "little", "more",
-    "knock", "blah", "tut", "tsk", "now", "there", "well",
+    "knock", "blah", "tut", "tsk", "now", "there", "well", "sadhu",
 })
 
 # High-frequency everyday English words that must never be replaced by single-word
@@ -43,6 +48,14 @@ COMMON_ENGLISH_PROTECTED_WORDS = frozenset({
     "sorry", "worry", "early", "carry", "marry", "party", "comma", "common",
     "person", "people", "father", "mother", "sister", "brother", "little",
     "middle", "simple", "single", "normal", "mental", "nature", "future",
+    "wanna", "gonna", "gotta", "kinda", "sorta", "diana",
+})
+
+# Monastic / teacher names & titles that must never be rewritten into Pāḷi dictionary words
+PROTECTED_MONASTIC_NAMES = frozenset({
+    "brahm", "sujato", "brahmali", "bodhi", "chah", "sumedho",
+    "amaro", "pasanno", "sucitto", "thanissaro", "analayo", "kimbila",
+    "bhante", "ayya", "ajahn", "sayadaw", "luang",
 })
 
 # High-PMI spoken collocations & homophone anchors where British/Australian
@@ -418,11 +431,16 @@ class TranscriptPostProcessor:
         lexicon_db_path: Optional[Path | str] = None,
         terminology_editor: Optional[TerminologyEditor] = None,
         confidence_threshold: float = 0.72,
+        dpd_policy: Optional[DpdPhoneticPolicy] = None,
+        dpd_guard: Optional[DpdValidVocabularyGuard] = None,
     ):
         self.terminology_editor = terminology_editor or TerminologyEditor(lexicon_db_path)
         self.lexicon_db: BuddhismLexiconDatabase = self.terminology_editor.lexicon_db
         self.confidence_threshold = confidence_threshold
+        self.dpd_policy = dpd_policy or DpdPhoneticPolicy()
+        self.dpd_guard = dpd_guard or DpdValidVocabularyGuard(enabled=self.dpd_policy.enable_dpd_phonetic)
         self._phonetic_index: Optional[Dict[str, List[Dict]]] = None
+        self._known_pali_plains: Set[str] = set()
 
     def _ensure_phonetic_index(self) -> Dict[str, List[Dict]]:
         """Builds an in-memory phonetic skeleton index over canonical Pali terms with context keywords."""
@@ -437,17 +455,31 @@ class TranscriptPostProcessor:
         }
         try:
             with self.lexicon_db.connection() as conn:
+                known_rows = conn.execute(
+                    "SELECT pali_plain FROM v_terms WHERE pali_plain NOT LIKE '% %';"
+                ).fetchall()
+                self._known_pali_plains = {
+                    (kr["pali_plain"] or "").strip().lower()
+                    for kr in known_rows
+                    if (kr["pali_plain"] or "").strip()
+                }
                 rows = conn.execute(
                     """
                     SELECT pali_plain, category, context_keywords,
                            translation_brahm, translation_sujato, translation_bodhi,
-                           translation_brahmali, english_description
+                           translation_brahmali, english_description, source
                     FROM v_terms
                     WHERE LENGTH(pali_plain) >= 5 AND pali_plain NOT LIKE '% %';
                     """
                 ).fetchall()
             for r in rows:
                 plain = r["pali_plain"]
+                is_dpd = (r["source"] or "").startswith("dpd:")
+                if is_dpd and (
+                    not self.dpd_policy.enable_dpd_phonetic
+                    or len(plain) < self.dpd_policy.dpd_min_length
+                ):
+                    continue
                 skel = phonetic_skeleton(plain)
                 if len(skel) < 4:
                     continue
@@ -461,12 +493,18 @@ class TranscriptPostProcessor:
                     for w_match in re.findall(r"[a-zA-Z]{4,}", val.lower()):
                         if w_match not in stop_words and w_match != plain:
                             kw_set.add(w_match)
+                keywords = (
+                    filter_dpd_context_keywords(kw_set, self.dpd_policy)
+                    if is_dpd
+                    else sorted(kw_set)
+                )
                 entry = {
                     "pali_plain": plain,
                     "skeleton": skel,
                     "category": r["category"] or "pali_term",
-                    "context_keywords": sorted(kw_set),
+                    "context_keywords": keywords,
                     "explanation": r["english_description"] or f"Canonical Pali term '{plain}'",
+                    "is_dpd": is_dpd,
                 }
                 index.setdefault(skel, []).append(entry)
         except Exception as e:
@@ -557,7 +595,12 @@ class TranscriptPostProcessor:
                 continue  # Locked: high-confidence word
 
             clean_tok = clean_word_token(tok)
-            if len(clean_tok) < 5 or clean_tok in COMMON_ENGLISH_PROTECTED_WORDS:
+            if (
+                len(clean_tok) < 5
+                or clean_tok in COMMON_ENGLISH_PROTECTED_WORDS
+                or clean_tok in PROTECTED_MONASTIC_NAMES
+                or clean_tok in self._known_pali_plains
+            ):
                 continue
 
             skel = phonetic_skeleton(clean_tok)
@@ -565,40 +608,37 @@ class TranscriptPostProcessor:
             if not candidates:
                 continue
 
-            for cand in candidates:
-                target = cand["pali_plain"]
-                if clean_tok == target:
-                    break
-                # Require at least one context keyword match in surrounding speech
-                kws = cand["context_keywords"]
-                matched_kw = next((kw for kw in kws if kw and kw in ctx_lower), None)
-                if not matched_kw:
-                    continue
+            best = select_best_phonetic_candidate(
+                clean_tok,
+                candidates,
+                ctx_lower,
+                self.dpd_policy,
+                dpd_guard=self.dpd_guard,
+            )
+            if best is None:
+                continue
 
-                # Check character similarity isn't an unrelated English word
-                ratio = difflib.SequenceMatcher(None, clean_tok, target).ratio()
-                if ratio < 0.75:
-                    continue
+            cand, matched_kw, _ratio = best
+            target = cand["pali_plain"]
 
-                # Preserve leading/trailing punctuation
-                lead_m = re.match(r"^[^\w']+", tok)
-                trail_m = re.search(r"[^\w']+$", tok)
-                lead = lead_m.group(0) if lead_m else ""
-                trail = trail_m.group(0) if trail_m else ""
-                rep_tok = f"{lead}{target}{trail}"
+            # Preserve leading/trailing punctuation
+            lead_m = re.match(r"^[^\w']+", tok)
+            trail_m = re.search(r"[^\w']+$", tok)
+            lead = lead_m.group(0) if lead_m else ""
+            trail = trail_m.group(0) if trail_m else ""
+            rep_tok = f"{lead}{target}{trail}"
 
-                new_tokens[idx] = rep_tok
-                has_space = str(w_obj.get("word", "")).startswith(" ")
-                new_words[idx]["word"] = f" {rep_tok}" if has_space else rep_tok
-                changes.append({
-                    "original": tok,
-                    "replacement": rep_tok,
-                    "category": cand["category"],
-                    "explanation": cand["explanation"],
-                    "rationale": f"Low ASR confidence (prob={prob:.2f} < {self.confidence_threshold}) + phonetic skeleton '{skel}' + context keyword '{matched_kw}'",
-                    "count": 1,
-                })
-                break
+            new_tokens[idx] = rep_tok
+            has_space = str(w_obj.get("word", "")).startswith(" ")
+            new_words[idx]["word"] = f" {rep_tok}" if has_space else rep_tok
+            changes.append({
+                "original": tok,
+                "replacement": rep_tok,
+                "category": cand["category"],
+                "explanation": cand["explanation"],
+                "rationale": f"Low ASR confidence (prob={prob:.2f} < {self.confidence_threshold}) + phonetic skeleton '{skel}' + context keyword '{matched_kw}'",
+                "count": 1,
+            })
 
         return " ".join(new_tokens), new_words, changes
 

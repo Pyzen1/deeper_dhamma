@@ -55,18 +55,19 @@ While consolidating these files under a single `databases/` folder makes discove
 ## Database Overview & Schemas
 
 ### 1. `buddhism_lexicon.db` & `databases/sources/`
-* **File:** `databases/buddhism_lexicon.db` (~1.25 MB)
-* **Local Upstream Archive:** `databases/sources/` (mirrored into `dist/sources/` during `python main.py web --build`)
+* **File:** `databases/buddhism_lexicon.db` (~4.0 MB with DPD enrichment; ~1.25 MB baseline)
+* **Local Upstream Archive:** `databases/sources/` (mirrored into `dist/sources/` during `python main.py web --build`, excluding local-only `dpd.db*`)
 * **Status:** Tracked in Git
 * **Python Interface:** `deeper_dhamma.lexicon.BuddhismLexiconDatabase`, `deeper_dhamma.terminology.TerminologyEditor`, `deeper_dhamma.build_lexicon`
 * **Key Tables:**
-  * `terms`: 2,482 doctrinal, canonical text/sutta, & monastic Vinaya entries with diacritics, plain Romanization, categories, foreign key `source_document_id`, per-item `source_url`, and teacher translation columns (`translation_bodhi`, `translation_sujato`, `translation_brahm`, `translation_brahmali`). Zero terms are hardcoded in Python; all entries are deterministically parsed from `databases/sources/` and `databases/authoritative_ebt_compounds.db` (enforcing strict architectural separation of code, source material, and data).
+  * `terms`: 6,167 doctrinal, canonical text/sutta, & monastic Vinaya entries when local `databases/sources/dpd.db` is present (gracefully falls back to the 2,482 curated baseline if absent) with diacritics, plain Romanization, categories, foreign key `source_document_id`, per-item `source_url`, and teacher translation columns (`translation_bodhi`, `translation_sujato`, `translation_brahm`, `translation_brahmali`). Zero terms are hardcoded in Python; all entries are deterministically parsed from `databases/sources/` and `databases/authoritative_ebt_compounds.db` (enforcing strict architectural separation of code, source material, and data).
   * `phrase_rules`: Contextual phonetic correction rules that intercept Whisper ASR misrecognitions (loaded from `databases/authoritative_ebt_compounds.db`).
-  * `source_documents`: 4 canonical offline authority reference documents with local mirror path (`mirror_url`), raw content (`content_text`), zlib compression (`content_compressed`), and SHA-256 integrity hashes of the pristine source files:
+  * `source_documents`: 5 canonical offline authority reference documents when `dpd.db` is present (4 baseline otherwise) with local mirror path (`mirror_url`), raw content (`content_text`), zlib compression (`content_compressed`), and SHA-256 integrity hashes of the pristine source files:
     1. **Pali Glossary for Bhikkhus Bodhi and Sujato** (1,063 terms comparative concordance table; local source: `sources/suttacentral_bodhi_sujato_glossary.json`; canonical URL: `https://discourse.suttacentral.net/t/pali-glossary-for-bhikkhus-bodhi-and-sujato/12008`).
     2. **SuttaCentral Vinaya Piṭaka: Monastic Law of the Theravāda School** by Bhikkhu Brahmali (1,302 unique terms monastic law table; local source: `sources/suttacentral_brahmali_vinaya_glossary.html`; canonical URL: `https://suttacentral.net/edition/pli-tv-vi/en/brahmali/appendix-glossary`).
     3. **The Word of the Buddha: BSWA Glossary & Canonical Translations** by Ajahn Brahm (55 terms & canonical book titles parsed from `sources/bswa_word_of_the_buddha_2024.pdf`; canonical URL: `https://bswa.org/teaching/the-word-of-the-buddha-book/`).
     4. **SuttaCentral Tipiṭaka: Canonical Nikāyas & Discourses (DN & MN)** by Bhikkhu Sujato & Bhikkhu Bodhi (219 Piṭaka, Nikāya, and DN/MN sutta titles parsed from `sources/suttacentral_super_name_root.json`, `sources/suttacentral_super_name_en_sujato.json`, `sources/suttacentral_suttaplex_dn.json`, and `sources/suttacentral_suttaplex_mn.json`; canonical URL: `https://suttacentral.net/pitaka/sutta`).
+    5. **Digital Pāḷi Dictionary (DPD) — EBT Headwords & Tipiṭaka Suttas** by Ven. Bodhirasa & DPD Contributors (`v0.4.20261124`, CC BY-NC-SA 4.0; `+2,356` SN/AN/KN Tipiṭaka suttas and `+1,329` EBT headwords/proper names parsed from local-only `databases/sources/dpd.db`, excluded from Git and `dist/sources/`, `mirror_url = ""`; canonical URL: `https://github.com/digitalpalidictionary/dpd-db`).
   * `v_terms`: SQL view joining `terms` with `source_documents` (`COALESCE(t.source_url, s.url) AS source_url`, `s.mirror_url AS source_mirror_url`) for zero-overhead client retrieval.
   * `fts_terms`: SQLite FTS5 virtual table for sub-millisecond full-text lexical search.
 

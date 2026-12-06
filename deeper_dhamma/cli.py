@@ -758,8 +758,10 @@ def cmd_postprocess(args):
             args.subparser.print_help()
         return
 
+    import sys
     import time
     from deeper_dhamma.postprocess import TranscriptPostProcessor
+    from deeper_dhamma.status import make_progress_bar
 
     db = TranscriptDatabase(db_path=getattr(args, "db", TRANSCRIPTS_DB_PATH))
     processor = TranscriptPostProcessor()
@@ -773,11 +775,50 @@ def cmd_postprocess(args):
     print("=" * 75)
 
     t0 = time.perf_counter()
+    is_tty = bool(sys.stdout.isatty())
+    progress_state = {"last_emit": 0.0, "last_bucket": -1}
+
+    def _format_eta(seconds: float) -> str:
+        secs = max(0, int(round(seconds)))
+        mins, rem = divmod(secs, 60)
+        return f"{mins}m {rem:02d}s" if mins > 0 else f"{rem}s"
+
+    def _on_progress(scanned: int, total: int, ep_id: str, updated: int) -> None:
+        if total <= 0:
+            return
+        now = time.monotonic()
+        elapsed_so_far = time.perf_counter() - t0
+        if scanned > 0 and elapsed_so_far > 0.2 and scanned < total:
+            rate = scanned / elapsed_so_far
+            eta_str = _format_eta((total - scanned) / rate) if rate > 0 else "--"
+        elif scanned >= total:
+            eta_str = "0s"
+        else:
+            eta_str = "--"
+
+        bar = make_progress_bar(scanned, total, width=20)
+        line = f"[*] {bar} | {scanned:,}/{total:,} | updated: {updated:,} | ETA: {eta_str} | {ep_id}"
+
+        if is_tty:
+            if scanned != 1 and scanned < total and (now - progress_state["last_emit"]) < 0.08:
+                return
+            progress_state["last_emit"] = now
+            sys.stdout.write(f"\r{line:<96}")
+            if scanned >= total:
+                sys.stdout.write("\n")
+            sys.stdout.flush()
+        else:
+            bucket = int((scanned * 10) // total)
+            if scanned >= total or bucket > progress_state["last_bucket"]:
+                progress_state["last_bucket"] = bucket
+                print(line, flush=True)
+
     summary = db.reprocess_episodes(
         postprocessor=processor,
         episode_ids=ep_ids,
         year=year,
         dry_run=dry_run,
+        progress_callback=_on_progress,
     )
     elapsed = time.perf_counter() - t0
 
