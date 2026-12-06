@@ -40,7 +40,7 @@ from deeper_dhamma.config import (
     TRANSCRIPTS_DB_PATH,
 )
 from deeper_dhamma.audio import discover_audio_files
-from deeper_dhamma.storage import TranscriptDatabase
+from deeper_dhamma.storage import TranscriptDatabase, format_export_filename
 
 
 def cmd_sync(args):
@@ -144,7 +144,7 @@ def cmd_voiceprints(args):
 def cmd_transcribe(args):
     """Transcribes audio talks and indexes them into SQLite."""
     from deeper_dhamma.pipeline import TranscriptionPipeline
-    from deeper_dhamma.storage import TranscriptDatabase
+    from deeper_dhamma.storage import TranscriptDatabase, format_export_filename
 
     archive_dir = Path(args.archive_dir)
     tdb = TranscriptDatabase()
@@ -380,7 +380,8 @@ def cmd_export(args):
         print(f"\n[*] Total episodes in database: {len(episodes)}")
         for ep in episodes:
             mins = int(ep['duration_sec'] // 60)
-            print(f"  [{ep['date']}] {ep['id']} ({mins}m) - {ep['primary_display']}")
+            ver = max(1, int(ep.get('transcript_version') or 1))
+            print(f"  [{ep['date']}] {ep['id']} (v{ver}, {mins}m) - {ep['primary_display']}")
         return
 
     # Single episode export
@@ -403,9 +404,9 @@ def cmd_export(args):
         if args.output_dir:
             out_dir = Path(args.output_dir)
             out_dir.mkdir(parents=True, exist_ok=True)
-            out_file = out_dir / f"{args.id}{ext}"
+            out_file = out_dir / format_export_filename(ep["id"], ep.get("transcript_version"), ext)
             out_file.write_text(content, encoding="utf-8")
-            print(f"[✓] Exported {args.id} -> {out_file}")
+            print(f"[✓] Exported {ep['id']} -> {out_file}")
         else:
             print(content)
         return
@@ -433,7 +434,7 @@ def cmd_export(args):
                 content = json.dumps(db.generate_json(ep_id), indent=2, ensure_ascii=False)
                 ext = ".json"
 
-            out_file = out_dir / f"{ep_id}{ext}"
+            out_file = out_dir / format_export_filename(ep_id, ep.get("transcript_version"), ext)
             out_file.write_text(content, encoding="utf-8")
 
         print(f"[✓] Batch export complete: {len(episodes)} files written to {out_dir}")

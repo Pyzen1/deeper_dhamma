@@ -154,10 +154,11 @@
   overflow: hidden;
 }
 
-/* Dropdown on cards should align left or stay inside container */
+/* Dropdown on cards and left-aligned transcript toolbar should align left */
 .episode-footer .download-dropdown-menu,
 .result-actions .download-dropdown-menu,
-.bookmark-actions-bar .download-dropdown-menu {
+.bookmark-actions-bar .download-dropdown-menu,
+.toolbar-actions-group .download-dropdown-menu {
   left: 0;
   right: auto;
 }

@@ -4,6 +4,7 @@ Unified SQLite Canonical Storage & On-Demand Format Exporter.
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import hashlib
 import json
 import logging
 import sqlite3
@@ -58,6 +59,43 @@ def format_timestamp_vtt(seconds: float) -> str:
     mins, rem_ms = divmod(rem_ms, 60_000)
     secs, ms = divmod(rem_ms, 1000)
     return f"{hrs:02d}:{mins:02d}:{secs:02d}.{ms:03d}"
+
+
+def compute_transcript_sha256(segments: List[Dict]) -> str:
+    """Computes a deterministic SHA-256 digest over transcript segment content."""
+    normalized = [
+        [
+            round(float(seg.get("start_sec", seg.get("start", 0.0))), 3),
+            round(float(seg.get("end_sec", seg.get("end", 0.0))), 3),
+            str(seg.get("speaker_slug", seg.get("speaker", "unknown"))).strip(),
+            str(seg.get("speaker_display", seg.get("speaker", "Unknown"))).strip(),
+            str(seg.get("text", "")).strip(),
+        ]
+        for seg in (segments or [])
+    ]
+    payload = json.dumps(normalized, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def format_transcript_version_label(data: Dict) -> str:
+    """Formats a human-readable transcript version string with date and short hash."""
+    ver = max(1, int(data.get("transcript_version") or 1))
+    updated_raw = str(data.get("transcript_updated_at") or data.get("created_at") or "").strip()
+    updated_date = updated_raw[:10] if len(updated_raw) >= 10 else ""
+    short_hash = str(data.get("content_sha256") or "").strip()[:8]
+    parts = []
+    if updated_date:
+        parts.append(f"updated {updated_date}")
+    if short_hash:
+        parts.append(f"sha256:{short_hash}")
+    return f"v{ver} ({', '.join(parts)})" if parts else f"v{ver}"
+
+
+def format_export_filename(episode_id: str, transcript_version: Optional[int], ext: str) -> str:
+    """Builds a version-tagged export filename such as '<id>_v1.md'."""
+    ver = max(1, int(transcript_version or 1))
+    clean_ext = ext if ext.startswith(".") else f".{ext}"
+    return f"{episode_id}_v{ver}{clean_ext}"
 
 
 class PipelineStateDatabase:
@@ -748,6 +786,9 @@ class TranscriptDatabase:
                     is_multi_speaker INTEGER DEFAULT 0,
                     speaker_shares TEXT,
                     terminology_changelog TEXT,
+                    transcript_version INTEGER NOT NULL DEFAULT 1,
+                    transcript_updated_at TEXT,
+                    content_sha256 TEXT,
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP
                 );
 
@@ -886,7 +927,72 @@ class TranscriptDatabase:
                 """
             )
 
+        with self._get_connection() as conn:
+            with conn:
+                existing_cols = {
+                    r[1] for r in conn.execute("PRAGMA table_info(episodes);").fetchall()
+                }
+                if "transcript_version" not in existing_cols:
+                    conn.execute(
+                        "ALTER TABLE episodes ADD COLUMN transcript_version INTEGER NOT NULL DEFAULT 1;"
+                    )
+                if "transcript_updated_at" not in existing_cols:
+                    conn.execute(
+                        "ALTER TABLE episodes ADD COLUMN transcript_updated_at TEXT;"
+                    )
+                if "content_sha256" not in existing_cols:
+                    conn.execute(
+                        "ALTER TABLE episodes ADD COLUMN content_sha256 TEXT;"
+                    )
+                self._backfill_transcript_versions(conn)
+
         self.seed_teachers()
+
+    def _backfill_transcript_versions(self, conn: sqlite3.Connection) -> None:
+        """Backfills content SHA-256 and version metadata for existing transcribed episodes."""
+        pending = conn.execute(
+            """
+            SELECT id, transcript_version, transcript_updated_at, created_at
+            FROM episodes
+            WHERE is_transcribed = 1
+              AND (content_sha256 IS NULL OR content_sha256 = '');
+            """
+        ).fetchall()
+        if not pending:
+            return
+
+        updates = []
+        for row in pending:
+            ep_id = row["id"]
+            segs = conn.execute(
+                """
+                SELECT start_sec, end_sec, speaker_slug, speaker_display, text
+                FROM speech_segments
+                WHERE episode_id = ?
+                ORDER BY turn_index ASC;
+                """,
+                (ep_id,),
+            ).fetchall()
+            sha = compute_transcript_sha256([dict(s) for s in segs])
+            ver = max(1, int(row["transcript_version"] or 1))
+            updated_at = (
+                row["transcript_updated_at"]
+                or row["created_at"]
+                or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            )
+            updates.append((ver, updated_at, sha, ep_id))
+
+        if updates:
+            conn.executemany(
+                """
+                UPDATE episodes
+                SET transcript_version = ?,
+                    transcript_updated_at = ?,
+                    content_sha256 = ?
+                WHERE id = ?;
+                """,
+                updates,
+            )
 
     def save_episode(
         self,
@@ -917,17 +1023,53 @@ class TranscriptDatabase:
         is_multi = 1 if episode_metadata.get("is_multi_speaker", False) else 0
 
         filepath = episode_metadata.get("filepath", "")
+        new_hash = compute_transcript_sha256(attributed_segments)
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         with self._get_connection() as conn:
             with conn:
+                existing = conn.execute(
+                    """
+                    SELECT is_transcribed, transcript_version, transcript_updated_at, content_sha256
+                    FROM episodes
+                    WHERE id = ?;
+                    """,
+                    (ep_id,),
+                ).fetchone()
+
+                if not existing or not existing["is_transcribed"]:
+                    next_ver = 1
+                    next_updated_at = now_iso
+                else:
+                    old_ver = max(1, int(existing["transcript_version"] or 1))
+                    old_hash = existing["content_sha256"]
+                    if not old_hash:
+                        old_segs = conn.execute(
+                            """
+                            SELECT start_sec, end_sec, speaker_slug, speaker_display, text
+                            FROM speech_segments
+                            WHERE episode_id = ?
+                            ORDER BY turn_index ASC;
+                            """,
+                            (ep_id,),
+                        ).fetchall()
+                        old_hash = compute_transcript_sha256([dict(s) for s in old_segs])
+                    if new_hash != old_hash:
+                        next_ver = old_ver + 1
+                        next_updated_at = now_iso
+                    else:
+                        next_ver = old_ver
+                        next_updated_at = existing["transcript_updated_at"] or now_iso
+
                 conn.execute(
                     """
                     INSERT INTO episodes (
                         id, title, date, year, primary_teacher, primary_display,
                         identified_teachers, is_transcribed,
                         media_url, permalink, duration_sec, is_multi_speaker,
-                        speaker_shares, terminology_changelog
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+                        speaker_shares, terminology_changelog,
+                        transcript_version, transcript_updated_at, content_sha256
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         title = excluded.title,
                         date = excluded.date,
@@ -941,13 +1083,17 @@ class TranscriptDatabase:
                         duration_sec = excluded.duration_sec,
                         is_multi_speaker = excluded.is_multi_speaker,
                         speaker_shares = excluded.speaker_shares,
-                        terminology_changelog = excluded.terminology_changelog;
+                        terminology_changelog = excluded.terminology_changelog,
+                        transcript_version = excluded.transcript_version,
+                        transcript_updated_at = excluded.transcript_updated_at,
+                        content_sha256 = excluded.content_sha256;
                     """,
                     (
                         ep_id, title, date_display, year_int, primary_slug, primary_display,
                         primary_display,
                         media_url, permalink, duration_sec, is_multi,
                         shares_json, changelog_json,
+                        next_ver, next_updated_at, new_hash,
                     ),
                 )
 
@@ -1094,7 +1240,9 @@ class TranscriptDatabase:
         where_sql = " AND ".join(where_clauses)
         with self._get_connection() as conn:
             ep_rows = conn.execute(
-                f"SELECT id, title, year, terminology_changelog FROM episodes WHERE {where_sql} ORDER BY date ASC, id ASC;",
+                f"SELECT id, title, year, terminology_changelog, transcript_version, "
+                f"transcript_updated_at, content_sha256 "
+                f"FROM episodes WHERE {where_sql} ORDER BY date ASC, id ASC;",
                 params,
             ).fetchall()
 
@@ -1149,6 +1297,7 @@ class TranscriptDatabase:
 
             ep_seg_mods = 0
             updates_to_apply = []
+            updated_segs = []
             for db_s, proc_s in zip(db_segs, processed_segs):
                 new_txt = (proc_s.get("text") or "").strip()
                 old_txt = (db_s.get("text") or "").strip()
@@ -1157,6 +1306,15 @@ class TranscriptDatabase:
                 if new_txt != old_txt or new_st != old_st:
                     ep_seg_mods += 1
                     updates_to_apply.append((new_txt, new_st, db_s["id"]))
+                updated_segs.append(
+                    {
+                        "start_sec": new_st,
+                        "end_sec": db_s["end_sec"],
+                        "speaker_slug": db_s["speaker_slug"],
+                        "speaker_display": db_s["speaker_display"],
+                        "text": new_txt,
+                    }
+                )
 
             all_words = [w for seg in processed_segs for w in (seg.get("words") or [])]
             new_blob = None
@@ -1170,6 +1328,14 @@ class TranscriptDatabase:
             new_changelog_str = json.dumps(changelog, ensure_ascii=False)
             changelog_changed = new_changelog_str != old_changelog_str
 
+            old_hash = ep_row["content_sha256"] or compute_transcript_sha256(db_segs)
+            new_hash = compute_transcript_sha256(updated_segs)
+            old_ver = max(1, int(ep_row["transcript_version"] or 1))
+            content_changed = new_hash != old_hash
+            next_ver = old_ver + 1 if content_changed else old_ver
+            now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            next_updated_at = now_iso if content_changed else (ep_row["transcript_updated_at"] or now_iso)
+
             if ep_seg_mods > 0 or changelog_changed or blob_changed:
                 episodes_updated += 1
                 segments_modified += ep_seg_mods
@@ -1178,6 +1344,8 @@ class TranscriptDatabase:
                     "title": ep_title,
                     "segments_modified": ep_seg_mods,
                     "changelog": changelog,
+                    "transcript_version": next_ver,
+                    "version_bumped": content_changed,
                 })
 
                 if not dry_run:
@@ -1189,8 +1357,15 @@ class TranscriptDatabase:
                                     updates_to_apply,
                                 )
                             conn.execute(
-                                "UPDATE episodes SET terminology_changelog = ? WHERE id = ?;",
-                                (new_changelog_str, ep_id),
+                                """
+                                UPDATE episodes
+                                SET terminology_changelog = ?,
+                                    transcript_version = ?,
+                                    transcript_updated_at = ?,
+                                    content_sha256 = ?
+                                WHERE id = ?;
+                                """,
+                                (new_changelog_str, next_ver, next_updated_at, new_hash, ep_id),
                             )
 
                     if new_blob is not None:
@@ -2398,8 +2573,11 @@ class TranscriptDatabase:
         stream_link = f"[Stream on Podbean]({data['media_url']})" if data.get("media_url") else "N/A"
         duration_fmt = format_timestamp_hhmmss(data["duration_sec"])
 
+        version_label = format_transcript_version_label(data)
         lines = [
             f"# {data['title']}",
+            f"- **Episode ID**: {data['id']}",
+            f"- **Transcript Version**: {version_label}",
             f"- **Date**: {data['date']}",
             f"- **Primary Teacher**: {data['primary_display']}",
             f"- **Audio Stream**: {stream_link}",
@@ -2430,9 +2608,12 @@ class TranscriptDatabase:
         if not data:
             raise ValueError(f"Episode '{episode_id}' not found in database.")
 
+        version_label = format_transcript_version_label(data)
         vtt_lines = [
             "WEBVTT",
             f"NOTE Title: {data['title']}",
+            f"NOTE Episode-ID: {data['id']}",
+            f"NOTE Transcript-Version: {version_label}",
             f"NOTE Speaker: {data['primary_display']}",
             f"NOTE Date: {data['date']}",
             "",
@@ -2458,4 +2639,5 @@ class TranscriptDatabase:
         data = self.get_episode(episode_id)
         if not data:
             raise ValueError(f"Episode '{episode_id}' not found in database.")
+        data.pop("words_blob", None)
         return data

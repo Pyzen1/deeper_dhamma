@@ -91,7 +91,7 @@ While consolidating these files under a single `databases/` folder makes discove
 * **Status:** Ignored by Git (pure domain warehouse)
 * **Python Interface:** `deeper_dhamma.storage.TranscriptDatabase`
 * **Key Tables:**
-  * `episodes`: High-level talk metadata (`id`, `title`, `date`, `year`, `primary_teacher`, `primary_display`, `identified_teachers`, `media_url`, `duration_sec`, `is_transcribed`, `is_multi_speaker`, `speaker_shares_json`, `terminology_changes_json`). Contains zero local filesystem paths or operational error logs.
+  * `episodes`: High-level talk metadata (`id`, `title`, `date`, `year`, `primary_teacher`, `primary_display`, `identified_teachers`, `media_url`, `permalink`, `duration_sec`, `is_transcribed`, `is_multi_speaker`, `speaker_shares`, `terminology_changelog`, `transcript_version`, `transcript_updated_at`, `content_sha256`). Version numbers increment automatically only when normalized segment content changes. Contains zero local filesystem paths or operational error logs.
   * `speech_segments`: Granular timestamped dialogue turns (`id`, `episode_id`, `start_sec`, `end_sec`, `speaker_slug`, `speaker_display`, `text`).
   * `transcripts_fts`: SQLite FTS5 external content table with synchronization triggers on `speech_segments` enabling sub-5ms full-text search.
 

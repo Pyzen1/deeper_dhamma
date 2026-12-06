@@ -79,8 +79,10 @@ In accordance with the monastic Vinaya and the living Buddhist tradition of gene
     - Sleek compact two-column card layout (<110px height, >50% space savings) with pinned left reorder rail, large finger-friendly touch targets (`min-height: 36px`), and immediate talk playback/download action strip.
     - Decoupled generic `CardPhysics` engine: ▲ / ▼ arrow buttons trigger simultaneous physical card exchange glide animations; pointer/touch drag-and-drop leaves an in-place ghost card while dragging a full-opacity elevated clone (with 240ms touch long-press support), guided by a glowing placement indicator line, and resolving with a multi-card FLIP drop animation that physically opens space and glides into position.
   - 1-click "Share Talk" and "Share Moment" (🔗) copy-to-clipboard buttons with toast feedback.
-- **Lossless On-Demand Format Generation**:
-  - Generates Markdown (`.md`), WebVTT (`.vtt`), or JSON (`.json`) on the fly directly from SQLite.
+- **Lossless On-Demand Format Generation & Content-Driven Transcript Versioning**:
+  - Generates Markdown (`.md`), Plain Text (`.txt`), SubRip (`.srt`), WebVTT (`.vtt`), or JSON (`.json`) on the fly directly from SQLite.
+  - Tracks per-episode `transcript_version` (`v1`, `v2`, …), `transcript_updated_at`, and `content_sha256` across normalized segment content—incrementing only when a talk's transcript text or timings actually change.
+  - Stamps `Episode ID` and `Transcript Version` metadata into exported headers, writes version-tagged filenames (`<id>_v<N>.<ext>` via CLI; `<yyyy-mm-dd>_<slug>_transcript_v<N>.<ext>` via Web UI), displays a version badge (`#drawer-version-tag`) in the transcript viewer, and includes a `manifest.json` inventory inside bulk `.zip` archive downloads.
 
 ## Unified CLI Commands
 

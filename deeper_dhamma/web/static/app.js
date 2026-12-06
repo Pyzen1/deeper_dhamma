@@ -343,6 +343,7 @@
     btnToggleToolbarActions: document.getElementById('btn-toggle-toolbar-actions'),
     drawerTitle: document.getElementById('drawer-episode-title'),
     drawerDateTag: document.getElementById('drawer-date-tag'),
+    drawerVersionTag: document.getElementById('drawer-version-tag'),
     drawerMetaInfo: document.getElementById('drawer-meta-info'),
     drawerPodbeanLink: document.getElementById('drawer-podbean-link'),
     drawerShareBtn: document.getElementById('drawer-share-btn'),
@@ -1634,6 +1635,23 @@
 
       if (els.drawerTitle) els.drawerTitle.textContent = ep.title;
       if (els.drawerDateTag) els.drawerDateTag.textContent = ep.date || `Year ${ep.year}`;
+      if (els.drawerVersionTag) {
+        const hasTranscript = Boolean(ep.is_transcribed) || (Array.isArray(ep.segments) && ep.segments.length > 0);
+        if (hasTranscript) {
+          const verNum = Math.max(1, Number(ep.transcript_version) || 1);
+          const updRaw = String(ep.transcript_updated_at || ep.created_at || '').trim();
+          const updDate = updRaw.length >= 10 ? updRaw.slice(0, 10) : '';
+          const shortSha = String(ep.content_sha256 || '').trim().slice(0, 8);
+          els.drawerVersionTag.textContent = updDate ? `v${verNum} · ${updDate}` : `v${verNum}`;
+          const titleParts = [`Transcript v${verNum}`];
+          if (updDate) titleParts.push(`Updated ${updDate}`);
+          if (shortSha) titleParts.push(`SHA-256 ${shortSha}`);
+          els.drawerVersionTag.title = titleParts.join(' • ');
+          els.drawerVersionTag.hidden = false;
+        } else {
+          els.drawerVersionTag.hidden = true;
+        }
+      }
       const durMin = Math.round((ep.duration_sec || 0) / 60);
       if (els.drawerMetaInfo) {
         els.drawerMetaInfo.innerHTML = `

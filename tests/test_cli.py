@@ -496,3 +496,47 @@ def test_cli_web_build_static_routing_and_execution(tmp_path):
     with patch("deeper_dhamma.export_web.export_static_site") as mock_export:
         main(["web", "--build", "--build-static", "--output-dir", str(tmp_path)])
         mock_export.assert_called_once_with(output_dir=str(tmp_path))
+
+
+def test_cli_export_writes_versioned_filenames_and_headers(tmp_path):
+    """Verifies `cmd_export` writes `<id>_v<N>.<ext>` files with version metadata."""
+    import json
+    from deeper_dhamma.storage import TranscriptDatabase
+
+    db_path = tmp_path / "transcripts.db"
+    pipe_path = tmp_path / "pipeline.db"
+    tdb = TranscriptDatabase(db_path=db_path, pipeline_db_path=pipe_path)
+    meta = {
+        "id": "pb55555",
+        "title": "Breath Meditation",
+        "upload_date": "20261205",
+        "primary_teacher": "ajahn_brahm",
+        "primary_display": "Ajahn Brahm",
+    }
+    segs_v1 = [{"start": 0.0, "end": 3.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Be peaceful."}]
+    tdb.save_episode(meta, segs_v1, duration_sec=30.0, year="2026", filename_stem="pb55555")
+    tdb.save_episode_words("pb55555", b"BLOB")
+
+    out_dir = tmp_path / "exports"
+    for fmt in ("md", "vtt", "json"):
+        main(["export", "--id", "pb55555", "--format", fmt, "--output-dir", str(out_dir), "--db", str(db_path)])
+
+    md_file = out_dir / "pb55555_v1.md"
+    vtt_file = out_dir / "pb55555_v1.vtt"
+    json_file = out_dir / "pb55555_v1.json"
+    assert md_file.exists()
+    assert vtt_file.exists()
+    assert json_file.exists()
+    assert "- **Transcript Version**: v1" in md_file.read_text(encoding="utf-8")
+    assert "NOTE Transcript-Version: v1" in vtt_file.read_text(encoding="utf-8")
+    exported_json = json.loads(json_file.read_text(encoding="utf-8"))
+    assert exported_json["transcript_version"] == 1
+
+    # Updating transcript content bumps to v2 and batch export writes pb55555_v2.md
+    segs_v2 = [{"start": 0.0, "end": 3.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Be very peaceful."}]
+    tdb.save_episode(meta, segs_v2, duration_sec=30.0, year="2026", filename_stem="pb55555")
+
+    batch_dir = tmp_path / "batch_exports"
+    main(["export", "--all", "--format", "md", "--output-dir", str(batch_dir), "--db", str(db_path)])
+    assert (batch_dir / "pb55555_v2.md").exists()
+    assert "- **Transcript Version**: v2" in (batch_dir / "pb55555_v2.md").read_text(encoding="utf-8")

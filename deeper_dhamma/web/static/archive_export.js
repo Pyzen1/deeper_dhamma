@@ -198,11 +198,28 @@
         .substring(0, 60);
     },
 
+    getVersionNumber(ep) {
+      const n = Number(ep && ep.transcript_version);
+      return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+    },
+
+    getVersionLabel(ep) {
+      const ver = this.getVersionNumber(ep);
+      const updatedRaw = String((ep && (ep.transcript_updated_at || ep.created_at)) || '').trim();
+      const updatedDate = updatedRaw.length >= 10 ? updatedRaw.slice(0, 10) : '';
+      const shortHash = String((ep && ep.content_sha256) || '').trim().slice(0, 8);
+      const parts = [];
+      if (updatedDate) parts.push(`updated ${updatedDate}`);
+      if (shortHash) parts.push(`sha256:${shortHash}`);
+      return parts.length > 0 ? `v${ver} (${parts.join(', ')})` : `v${ver}`;
+    },
+
     getFilename(ep, ext) {
       const dateStr = ep.date || (ep.year ? `${ep.year}-01-01` : '2023-01-01');
       const cleanDate = dateStr.includes('-') ? dateStr : `${dateStr}-01-01`;
       const slug = this.sanitizeSlug(ep.title || ep.id);
-      return `${cleanDate}_${slug}_transcript.${ext}`;
+      const ver = this.getVersionNumber(ep);
+      return `${cleanDate}_${slug}_transcript_v${ver}.${ext}`;
     },
 
     toMarkdown(ep) {
@@ -213,6 +230,8 @@
 
       const lines = [
         `# ${ep.title}`,
+        `- **Episode ID**: ${ep.id || 'Unknown'}`,
+        `- **Transcript Version**: ${this.getVersionLabel(ep)}`,
         `- **Date**: ${ep.date || ep.year || 'Unknown'}`,
         `- **Primary Teacher**: ${teacher}`,
         `- **Audio Stream**: ${streamLink}`,
@@ -241,6 +260,8 @@
 
       const lines = [
         `Title: ${ep.title}`,
+        `Episode ID: ${ep.id || 'Unknown'}`,
+        `Transcript Version: ${this.getVersionLabel(ep)}`,
         `Date: ${ep.date || ep.year || 'Unknown'}`,
         `Teacher: ${teacher}`,
         `Duration: ${durHms}`,
@@ -286,6 +307,8 @@
       const lines = [
         'WEBVTT',
         `NOTE Title: ${ep.title}`,
+        `NOTE Episode-ID: ${ep.id || ''}`,
+        `NOTE Transcript-Version: ${this.getVersionLabel(ep)}`,
         `NOTE Speaker: ${teacher}`,
         `NOTE Date: ${ep.date || ep.year || ''}`,
         'NOTE Unofficial transcript from deeperdhamma.com (not affiliated with or endorsed by the BSWA). Audio (c) BSWA — https://bswa.org/teachings/',
@@ -305,7 +328,10 @@
     },
 
     toJson(ep) {
-      return JSON.stringify(ep, null, 2);
+      const clean = { ...(ep || {}) };
+      delete clean.words_blob;
+      clean.transcript_version = this.getVersionNumber(ep);
+      return JSON.stringify(clean, null, 2);
     },
 
     triggerDownload(filename, mimeType, content) {
@@ -397,6 +423,7 @@
     }
 
     const zip = new SimpleZipWriter();
+    const manifestEntries = [];
     let processedCount = 0;
 
     for (let i = 0; i < episodesList.length; i++) {
@@ -433,6 +460,16 @@
 
         const filename = TranscriptExporter.getFilename(ep, format);
         zip.addFile(filename, content);
+        manifestEntries.push({
+          id: ep.id || epId,
+          title: ep.title || '',
+          date: ep.date || '',
+          primary_teacher: ep.primary_display || ep.teacher || ep.primary_teacher || '',
+          transcript_version: TranscriptExporter.getVersionNumber(ep),
+          transcript_updated_at: ep.transcript_updated_at || null,
+          content_sha256: ep.content_sha256 || null,
+          filename,
+        });
         processedCount++;
       }
 
@@ -451,6 +488,20 @@
       alert('None of the selected episodes have transcripts available yet.');
       return;
     }
+
+    zip.addFile(
+      'manifest.json',
+      JSON.stringify(
+        {
+          generated_at: new Date().toISOString(),
+          format,
+          count: manifestEntries.length,
+          episodes: manifestEntries,
+        },
+        null,
+        2
+      )
+    );
 
     if (els.archiveModalCurrentItem) {
       els.archiveModalCurrentItem.textContent = 'Finalizing compressed ZIP file...';

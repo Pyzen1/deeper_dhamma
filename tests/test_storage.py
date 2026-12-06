@@ -583,3 +583,126 @@ def test_sync_talk_series_multi_factor_and_incremental(tmp_path: Path):
     assert rains["teacher_slug"] == "multiple"
     assert rains["available_parts"] == 2
     assert rains["expected_parts"] == 12
+
+
+def test_transcript_versioning_lifecycle_and_exports(tmp_path: Path):
+    """
+    Verifies content-driven transcript_version, content_sha256, transcript_updated_at,
+    idempotent re-save/reprocess, legacy schema migration + backfill, and export headers.
+    """
+    import sqlite3
+
+    # 1. Legacy database without version columns gets migrated & backfilled on init
+    legacy_db = tmp_path / "legacy_transcripts.db"
+    conn = sqlite3.connect(legacy_db)
+    conn.executescript(
+        """
+        CREATE TABLE episodes (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            date TEXT,
+            year INTEGER,
+            primary_teacher TEXT,
+            primary_display TEXT,
+            identified_teachers TEXT,
+            is_transcribed INTEGER DEFAULT 0,
+            media_url TEXT,
+            permalink TEXT,
+            duration_sec REAL NOT NULL,
+            is_multi_speaker INTEGER DEFAULT 0,
+            speaker_shares TEXT,
+            terminology_changelog TEXT,
+            created_at TEXT DEFAULT '2026-01-15 10:00:00'
+        );
+        CREATE TABLE speech_segments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            episode_id TEXT NOT NULL,
+            turn_index INTEGER NOT NULL,
+            start_sec REAL NOT NULL,
+            end_sec REAL NOT NULL,
+            speaker_slug TEXT NOT NULL,
+            speaker_display TEXT NOT NULL,
+            text TEXT NOT NULL
+        );
+        INSERT INTO episodes (id, title, date, year, primary_teacher, primary_display, is_transcribed, duration_sec)
+        VALUES ('pb_legacy', 'Legacy Talk', '2026-01-15', 2026, 'ajahn_brahm', 'Ajahn Brahm', 1, 60.0);
+        INSERT INTO speech_segments (episode_id, turn_index, start_sec, end_sec, speaker_slug, speaker_display, text)
+        VALUES ('pb_legacy', 0, 0.0, 5.0, 'ajahn_brahm', 'Ajahn Brahm', 'Welcome everyone.');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    tdb = TranscriptDatabase(db_path=legacy_db, pipeline_db_path=tmp_path / "pipe.db")
+    legacy_ep = tdb.get_episode("pb_legacy")
+    assert legacy_ep["transcript_version"] == 1
+    assert len(legacy_ep["content_sha256"]) == 64
+    assert legacy_ep["transcript_updated_at"] == "2026-01-15 10:00:00"
+
+    # 2. Fresh save starts at v1; identical re-save keeps v1; content change bumps to v2
+    meta = {
+        "id": "pb_ver_01",
+        "title": "The Four Jhanas",
+        "upload_date": "20261201",
+        "primary_teacher": "ajahn_brahm",
+        "primary_display": "Ajahn Brahm",
+    }
+    segs_v1 = [
+        {"start": 0.0, "end": 4.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Let go into janna."}
+    ]
+    tdb.save_episode(meta, segs_v1, duration_sec=60.0, year="2026", filename_stem="pb_ver_01")
+    ep1 = tdb.get_episode("pb_ver_01")
+    assert ep1["transcript_version"] == 1
+    hash1 = ep1["content_sha256"]
+    assert len(hash1) == 64
+
+    # Re-saving identical transcript content must NOT bump version
+    tdb.save_episode(meta, segs_v1, duration_sec=60.0, year="2026", filename_stem="pb_ver_01")
+    ep1_repeat = tdb.get_episode("pb_ver_01")
+    assert ep1_repeat["transcript_version"] == 1
+    assert ep1_repeat["content_sha256"] == hash1
+
+    # Saving modified content bumps version to v2
+    segs_v2 = [
+        {"start": 0.0, "end": 4.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Let go into jhana."}
+    ]
+    tdb.save_episode(meta, segs_v2, duration_sec=60.0, year="2026", filename_stem="pb_ver_01")
+    ep2 = tdb.get_episode("pb_ver_01")
+    assert ep2["transcript_version"] == 2
+    assert ep2["content_sha256"] != hash1
+
+    # 3. reprocess_episodes bumps version only when post-processing changes text
+    segs_reproc = [
+        {"start": 0.0, "end": 4.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Overcoming sloth and twelver in meditation."}
+    ]
+    tdb.save_episode(
+        {**meta, "id": "pb_ver_02"},
+        segs_reproc,
+        duration_sec=60.0,
+        year="2026",
+        filename_stem="pb_ver_02",
+    )
+    reproc1 = tdb.reprocess_episodes(episode_ids=["pb_ver_02"], dry_run=False)
+    assert reproc1["episodes_updated"] == 1
+    assert reproc1["details"][0]["transcript_version"] == 2
+    assert reproc1["details"][0]["version_bumped"] is True
+    assert tdb.get_episode("pb_ver_02")["transcript_version"] == 2
+
+    # Second reprocess run is idempotent -> version remains v2
+    reproc2 = tdb.reprocess_episodes(episode_ids=["pb_ver_02"], dry_run=False)
+    assert reproc2["episodes_updated"] == 0
+    assert tdb.get_episode("pb_ver_02")["transcript_version"] == 2
+
+    # 4. Markdown, WebVTT, and JSON include version metadata (and JSON omits binary words_blob)
+    tdb.save_episode_words("pb_ver_01", b"WORDS_BLOB")
+    md = tdb.generate_markdown("pb_ver_01")
+    assert "- **Episode ID**: pb_ver_01" in md
+    assert f"- **Transcript Version**: v2 (updated {ep2['transcript_updated_at'][:10]}, sha256:{ep2['content_sha256'][:8]})" in md
+
+    vtt = tdb.generate_webvtt("pb_ver_01")
+    assert "NOTE Episode-ID: pb_ver_01" in vtt
+    assert f"NOTE Transcript-Version: v2 (updated {ep2['transcript_updated_at'][:10]}, sha256:{ep2['content_sha256'][:8]})" in vtt
+
+    js = tdb.generate_json("pb_ver_01")
+    assert js["transcript_version"] == 2
+    assert "words_blob" not in js

@@ -325,19 +325,29 @@ function rebuildEpisodesMetaCache() {
     rows = queryAllOn(
       db,
       `SELECT id, title, date, year, primary_teacher, primary_display, identified_teachers,
-              media_url, permalink, duration_sec, is_transcribed, talks_shard, words_shard
+              media_url, permalink, duration_sec, is_transcribed, talks_shard, words_shard,
+              transcript_version, transcript_updated_at, content_sha256
        FROM episodes;`
     );
   } catch (_) {
-    // Legacy monolithic DB lacks talks_shard / words_shard columns
     try {
       rows = queryAllOn(
         db,
         `SELECT id, title, date, year, primary_teacher, primary_display, identified_teachers,
-                media_url, permalink, duration_sec, is_transcribed
+                media_url, permalink, duration_sec, is_transcribed, talks_shard, words_shard
          FROM episodes;`
       );
-    } catch (_) {}
+    } catch (_2) {
+      // Legacy monolithic DB lacks talks_shard / words_shard columns
+      try {
+        rows = queryAllOn(
+          db,
+          `SELECT id, title, date, year, primary_teacher, primary_display, identified_teachers,
+                  media_url, permalink, duration_sec, is_transcribed
+           FROM episodes;`
+        );
+      } catch (_3) {}
+    }
   }
 
   for (let i = 0; i < rows.length; i++) {
@@ -1024,6 +1034,9 @@ function formatEpisodeRowForClient(ep) {
     permalink: ep.permalink,
     duration_sec: ep.duration_sec,
     is_transcribed: ep.is_transcribed,
+    transcript_version: ep.transcript_version || 1,
+    transcript_updated_at: ep.transcript_updated_at || null,
+    content_sha256: ep.content_sha256 || null,
   };
 }
 
@@ -1505,12 +1518,23 @@ function handleGetEpisodesByIds(ids) {
   }
   const uniqueIds = Array.from(new Set(ids));
   const placeholders = uniqueIds.map(() => '?').join(',');
-  const rows = queryAll(`
-    SELECT id, title, date, year, primary_teacher, primary_display AS teacher, 
-           identified_teachers, media_url, permalink, duration_sec, is_transcribed 
-    FROM episodes 
-    WHERE id IN (${placeholders});
-  `, uniqueIds);
+  let rows = [];
+  try {
+    rows = queryAll(`
+      SELECT id, title, date, year, primary_teacher, primary_display AS teacher,
+             identified_teachers, media_url, permalink, duration_sec, is_transcribed,
+             transcript_version, transcript_updated_at, content_sha256
+      FROM episodes
+      WHERE id IN (${placeholders});
+    `, uniqueIds);
+  } catch (_) {
+    rows = queryAll(`
+      SELECT id, title, date, year, primary_teacher, primary_display AS teacher, 
+             identified_teachers, media_url, permalink, duration_sec, is_transcribed 
+      FROM episodes 
+      WHERE id IN (${placeholders});
+    `, uniqueIds);
+  }
   const map = new Map(rows.map(r => [r.id, r]));
   return ids.map(id => map.get(id)).filter(Boolean);
 }

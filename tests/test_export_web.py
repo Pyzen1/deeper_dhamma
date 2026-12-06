@@ -3565,3 +3565,95 @@ def test_unofficial_bswa_disclaimer_and_subtitle():
     assert "https://bswa.org/teachings/" in export_js
 
 
+def test_web_transcript_versioning_in_core_db_ui_and_exporter(tmp_path: Path):
+    """
+    Verifies core.db preserves transcript_version/content_sha256/transcript_updated_at,
+    index.html/app.js expose #drawer-version-tag, and archive_export.js stamps
+    versioned filenames, headers, and ZIP manifest.json.
+    """
+    import gzip
+    import sqlite3
+    from deeper_dhamma.config import PROJECT_ROOT
+    from deeper_dhamma.export_web import compile_sharded_static_databases
+    from deeper_dhamma.storage import TranscriptDatabase
+
+    db_path = tmp_path / "transcripts.db"
+    tdb = TranscriptDatabase(db_path=db_path, pipeline_db_path=tmp_path / "pipe.db")
+    meta = {
+        "id": "pb88888",
+        "title": "Mindfulness of Breathing",
+        "upload_date": "20261120",
+        "primary_teacher": "ajahn_brahm",
+        "primary_display": "Ajahn Brahm",
+    }
+    tdb.save_episode(
+        meta,
+        [{"start": 0.0, "end": 4.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Breathe in mindfully."}],
+        duration_sec=120.0,
+        year="2026",
+        filename_stem="pb88888",
+    )
+    tdb.save_episode(
+        meta,
+        [{"start": 0.0, "end": 4.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Breathe in with awareness."}],
+        duration_sec=120.0,
+        year="2026",
+        filename_stem="pb88888",
+    )
+
+    out_dir = tmp_path / "dist_out"
+    res = compile_sharded_static_databases(
+        output_dir=out_dir,
+        version_int=123456,
+        num_talks_shards=1,
+        num_words_shards=1,
+        transcripts_db_path=db_path,
+        show_progress=False,
+    )
+    core_p = tmp_path / "core_check.db"
+    core_p.write_bytes(gzip.decompress((out_dir / res["manifest"]["core"]["file"]).read_bytes()))
+    c_conn = sqlite3.connect(core_p)
+    try:
+        row = c_conn.execute(
+            "SELECT transcript_version, transcript_updated_at, content_sha256 FROM episodes WHERE id = 'pb88888';"
+        ).fetchone()
+        assert row is not None
+        assert row[0] == 2
+        assert row[1]
+        assert len(row[2]) == 64
+    finally:
+        c_conn.close()
+
+    web_dir = PROJECT_ROOT / "deeper_dhamma" / "web"
+    html_text = (web_dir / "views" / "index.html").read_text(encoding="utf-8")
+    app_js = (web_dir / "static" / "app.js").read_text(encoding="utf-8")
+    worker_js = (web_dir / "static" / "db_worker.js").read_text(encoding="utf-8")
+    export_js = (web_dir / "static" / "archive_export.js").read_text(encoding="utf-8")
+
+    assert 'id="drawer-version-tag"' in html_text
+    assert "drawerVersionTag" in app_js
+    assert "transcript_version" in worker_js
+    assert "_transcript_v${ver}.${ext}" in export_js
+    assert "manifest.json" in export_js
+    assert "- **Transcript Version**: ${this.getVersionLabel(ep)}" in export_js
+    assert "NOTE Transcript-Version: ${this.getVersionLabel(ep)}" in export_js
+
+
+def test_transcript_toolbar_download_dropdown_left_aligned():
+    """Ensures the Download Transcript dropdown inside .toolbar-actions-group opens rightward (left: 0)."""
+    import re
+    from deeper_dhamma.config import DIST_DIR, PROJECT_ROOT
+
+    src_css = (PROJECT_ROOT / "deeper_dhamma" / "web" / "static" / "style_transcript.css").read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"\.toolbar-actions-group\s+\.download-dropdown-menu\s*\{[^}]*left:\s*0;[^}]*right:\s*auto;",
+        re.DOTALL,
+    )
+    assert pattern.search(src_css), "Expected .toolbar-actions-group .download-dropdown-menu { left: 0; right: auto; }"
+
+    dist_css_path = DIST_DIR / "static" / "style_transcript.css"
+    if dist_css_path.exists():
+        dist_css = dist_css_path.read_text(encoding="utf-8")
+        assert pattern.search(dist_css), "Expected updated rule in dist/static/style_transcript.css"
+
+
