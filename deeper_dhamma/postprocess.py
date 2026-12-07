@@ -24,6 +24,7 @@ from deeper_dhamma.dpd_guard import (
     filter_dpd_context_keywords,
     select_best_phonetic_candidate,
 )
+from deeper_dhamma.formula_matcher import NikayaTitleCorrector, PaliFormulaMatcher
 from deeper_dhamma.lexicon import BuddhismLexiconDatabase, strip_diacritics
 from deeper_dhamma.terminology import TerminologyEditor
 
@@ -105,64 +106,15 @@ COLLOCATION_RULES: List[Dict] = [
     },
     {
         "pattern": re.compile(
-            r"\bnamo\s+(?:t+h?[au]?[ts]+a|d+h?a[ts]+a|utt?as+a)\s+bhagavat[ao]\s+"
-            r"a[rl][ae]?hat[ao]\s+(?:s[au]m+a[hm]?\s+)?(?:s[au]m+a?m?h?\s+)?"
-            r"(?:s[au]m+a?m?)?b[auo][dt]+h?a[st]?s+a\b",
+            r"(?<!\bmountain\s)(?<!\bshooting\s)(?<!\bgolf\s)(?<!\bdriving\s)"
+            r"(?<!\bprice\s)(?<!\blong\s)(?<!\bshort\s)"
+            r"\b(?:range|reigns?|reins|vains|veins|rayns|vanes)\s+(retreats?)\b",
             re.IGNORECASE,
         ),
-        "replacement": "Namo tassa bhagavato arahato sammasambuddhassa",
-        "category": "pali_chanting",
-        "explanation": "Canonical Pali opening homage (Namo tassa bhagavato arahato sammasambuddhassa)",
-        "context_requirement": None,
-    },
-    {
-        "pattern": re.compile(
-            r"\b(?:madj[iu]ma|maj[iu]ma|majjuma|machima|maggima)(?=\s+(?:nik[aā]ya|\d+)\b)",
-            re.IGNORECASE,
-        ),
-        "replacement": "Majjhima",
-        "category": "sutta_canon",
-        "explanation": "Canonical Pali Nikaya title ('Majjhima')",
-        "context_requirement": None,
-    },
-    {
-        "pattern": re.compile(
-            r"\b(?:sangyut+a|sanyut+a|samyuta)(?=\s+(?:nik[aā]ya|\d+)\b)",
-            re.IGNORECASE,
-        ),
-        "replacement": "Samyutta",
-        "category": "sutta_canon",
-        "explanation": "Canonical Pali Nikaya title ('Samyutta')",
-        "context_requirement": None,
-    },
-    {
-        "pattern": re.compile(
-            r"\b(?:angutara|anguttar)(?=\s+(?:nik[aā]ya|\d+)\b)",
-            re.IGNORECASE,
-        ),
-        "replacement": "Anguttara",
-        "category": "sutta_canon",
-        "explanation": "Canonical Pali Nikaya title ('Anguttara')",
-        "context_requirement": None,
-    },
-    {
-        "pattern": re.compile(
-            r"\b(?:diga|deega)(?=\s+(?:nik[aā]ya|\d+)\b)",
-            re.IGNORECASE,
-        ),
-        "replacement": "Digha",
-        "category": "sutta_canon",
-        "explanation": "Canonical Pali Nikaya title ('Digha')",
-        "context_requirement": None,
-    },
-    {
-        "pattern": re.compile(
-            r"\b(?:kudaka|kuddaka)(?=\s+nik[aā]ya\b)",
-            re.IGNORECASE,
-        ),
-        "replacement": "Khuddaka",
-        "category": "sutta_canon",
-        "explanation": "Canonical Pali Nikaya title ('Khuddaka')",
+        "replacement_fn": lambda m: "Rains Retreats" if m.group(1).lower().endswith("s") else "Rains Retreat",
+        "canonical_label": "Rains Retreat",
+        "category": "vinaya",
+        "explanation": "Monastic Rains Retreat (Vassa) acoustic misrecognition",
         "context_requirement": None,
     },
 ]
@@ -498,6 +450,8 @@ class TranscriptPostProcessor:
         dpd_policy: Optional[DpdPhoneticPolicy] = None,
         dpd_guard: Optional[DpdValidVocabularyGuard] = None,
         sutta_corrector: Optional[DpdSuttaCitationCorrector] = None,
+        formula_matcher: Optional[PaliFormulaMatcher] = None,
+        nikaya_corrector: Optional[NikayaTitleCorrector] = None,
     ):
         self.terminology_editor = terminology_editor or TerminologyEditor(lexicon_db_path)
         self.lexicon_db: BuddhismLexiconDatabase = self.terminology_editor.lexicon_db
@@ -508,6 +462,8 @@ class TranscriptPostProcessor:
             lexicon_db_path=self.lexicon_db.db_path,
             enabled=self.dpd_policy.enable_sutta_citation_correction,
         )
+        self.formula_matcher = formula_matcher or PaliFormulaMatcher()
+        self.nikaya_corrector = nikaya_corrector or NikayaTitleCorrector()
         self._phonetic_index: Optional[Dict[str, List[Dict]]] = None
         self._known_pali_plains: Set[str] = set()
 
@@ -587,10 +543,34 @@ class TranscriptPostProcessor:
         text: str,
         surrounding_context: str = "",
     ) -> Tuple[str, List[Dict]]:
-        """Applies high-PMI spoken collocation & homophone anchor corrections."""
+        """Applies phonetic chanting formulas, Nikāya anchors, and high-PMI collocation rules."""
         cleaned = text
         changes: Dict[str, Dict] = {}
-        context_window = f"{surrounding_context} {text}".strip()
+
+        def _merge_changes(change_list: List[Dict]) -> None:
+            for ch in change_list:
+                key = f"{ch['original']} -> {ch['replacement']}"
+                if key not in changes:
+                    changes[key] = {
+                        "original": ch["original"],
+                        "replacement": ch["replacement"],
+                        "category": ch["category"],
+                        "explanation": ch.get("explanation", ""),
+                        "rationale": ch.get("rationale", ""),
+                        "count": 0,
+                    }
+                changes[key]["count"] += ch.get("count", 1)
+
+        cleaned, formula_changes = self.formula_matcher.correct_text(
+            cleaned,
+            surrounding_context=surrounding_context,
+        )
+        _merge_changes(formula_changes)
+
+        cleaned, nikaya_changes = self.nikaya_corrector.correct_text(cleaned)
+        _merge_changes(nikaya_changes)
+
+        context_window = f"{surrounding_context} {cleaned}".strip()
 
         for rule in COLLOCATION_RULES:
             pattern: re.Pattern = rule["pattern"]

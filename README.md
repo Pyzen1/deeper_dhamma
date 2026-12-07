@@ -31,7 +31,7 @@ In accordance with the monastic Vinaya and the living Buddhist tradition of gene
   - Word-level conversational pause change-point detection: splits multi-speaker exchanges grouped by ASR at natural speech pauses ($\ge 0.45\text{s}$) while preserving pristine Whisper text on un-split turns and adhering word punctuation tokens.
 - **Buddhist Reference Terminology Editor & Canonical Authority Documents**:
   - 6,167 canonical Pali entries & multi-word phrases covering doctrinal concepts, Tipiṭaka text titles, and Vinaya monastic law across Theravada traditions (with local `dpd.db` enrichment; 2,482 curated baseline if built without `dpd.db`).
-  - Non-destructive context-aware phrase disambiguation (using non-consuming lookaheads for multi-word misrecognitions like `vassa`, `jhana`, `nimitta`, `yoniso manasikara`, `noble eightfold path`, and `patimokkha`), deterministic Pāḷi opening homage (*Namakkāra*) & Nikāya collection anchors, and sutta-number-anchored title correction (`DpdSuttaCitationCorrector`), backed by modular, reversible `DpdPhoneticPolicy` and `DpdValidVocabularyGuard` ([dpd_guard.py](file:///c:/dev/deeper_dhamma/deeper_dhamma/dpd_guard.py)) protecting valid Pāḷi forms and monastic names during post-processing, plus a live CLI progress bar with ETA on `python main.py postprocess --run`.
+  - Non-destructive context-aware phrase disambiguation (using non-consuming lookaheads for multi-word misrecognitions like `vassa`, `jhana`, `nimitta`, `yoniso manasikara`, `noble eightfold path`, `patimokkha`, and `Rains Retreat`), generalized articulatory accent-folding Pāḷi formula & Nikāya title matching (`PaliFormulaMatcher` handling British/Australian and Thai-forest pronunciation shifts such as `l`/`r`, final `-ng`/`-m`, voicing/aspiration, and split/fused tokens across *Namakkāra*, *Buddham Dhammam Sangham namassami*, *Ratanattayam namassami*, and Triple Refuge chants, plus `NikayaTitleCorrector` in [formula_matcher.py](deeper_dhamma/formula_matcher.py)), and sutta-number-anchored title correction (`DpdSuttaCitationCorrector`), backed by modular, reversible `DpdPhoneticPolicy` and `DpdValidVocabularyGuard` ([dpd_guard.py](deeper_dhamma/dpd_guard.py)) protecting valid Pāḷi forms and monastic names during post-processing, plus a live CLI progress bar with ETA on `python main.py postprocess --run`.
   - Automated word-timing array synchronization (`_sync_word_timings`) maintaining 1:1 parity with binary synchronization BLOBs (`words/<id>.bin`) when multi-word misrecognitions are merged into canonical tokens.
   - Deterministically compiled from pristine local upstream sources (`databases/sources/`) with authentic external links (`source_url`) and mirrored offline verification copies (`dist/sources/`, excluding local-only `dpd.db*`).
   - Five bitstream-verified offline authority reference texts stored with SHA-256 integrity hashes:
@@ -156,7 +156,7 @@ python main.py web -r --port 8080       # Custom port or output directory
 python main.py serve --run              # Serve static bundle on http://127.0.0.1:34266
 python main.py serve -r --port 34266    # Custom port (requires -r/--run to start)
 
-# 13. Run Full Verification & Unit Test Suite (214 tests)
+# 13. Run Full Verification & Unit Test Suite (272 tests)
 python -m pytest tests -p no:cov        # Execute all unit and integration tests
 pytest --cov=deeper_dhamma              # Generate full code coverage report
 ```
@@ -187,6 +187,7 @@ deeper_dhamma/
 │   ├── asr.py                  # faster-whisper turbo / large-v3 ASR
 │   ├── aligner.py              # Speaker assignment & monologue fast-path
 │   ├── postprocess.py          # Modular ASR post-processor (stutter dedup, collocations, phonetic)
+│   ├── formula_matcher.py      # Articulatory accent-folding Pali chant & Nikaya title matcher
 │   ├── dpd_guard.py            # Modular, reversible DPD phonetic policy & valid-Pali guard
 │   ├── lexicon.py              # BuddhismLexiconDatabase interface & FTS5 search
 │   ├── terminology.py          # Context-aware Buddhist lexicon normalizer & audit tracking
@@ -201,7 +202,7 @@ deeper_dhamma/
 │   └── web/                    # Frontend assets, views & Web Worker
 │       ├── static/             # CSS, app.js, word_sync.js, db_client.js, db_worker.js, sqlite3.wasm
 │       └── views/              # Static HTML template (index.html)
-├── tests/                      # Comprehensive Unit & Integration Test Suite (251 tests)
+├── tests/                      # Comprehensive Unit & Integration Test Suite (272 tests)
 │   ├── test_cli.py             # CLI parser, "One Obvious Way" flags, subcommands dispatch
 │   ├── test_audit.py           # Ghost files, temp fragments, html error pages, archive cleanup
 │   ├── test_benchmark.py       # Precision, recall, F1, and sequence-aligned WER evaluation
@@ -217,6 +218,7 @@ deeper_dhamma/
 │   ├── test_transcription_progress.py # Progress bar, CPU prefetch lookahead, prepare_audio
 │   ├── test_lexicon_view.py    # BuddhismLexiconDatabase, core/all pagination, FTS5
 │   ├── test_dpd_guard.py       # Reversible DPD phonetic policy & valid-Pali vocabulary guard
+│   ├── test_formula_matcher.py # Accent-folding Pali formula, Nikaya & Rains Retreat tests
 │   ├── test_audio_cdn_sync.py  # Bitstream parity with Podbean CDN streams
 │   ├── test_downloader_parity.py # ID3 preservation, parity audit, and archive log management
 │   ├── test_sync_repair.py     # Remote parity audit and corrupt file repair
