@@ -1201,6 +1201,61 @@
    Archive Notes View (#notes-view)
    ========================================================================== */
 
+.notes-section-nav {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.55rem;
+  background: rgba(12, 18, 30, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.notes-nav-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.4rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.notes-nav-pill:hover,
+.notes-nav-pill:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.notes-nav-pill:focus-visible {
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.45);
+}
+
+.notes-nav-pill.is-active {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fbbf24;
+}
+
+#notes-view .about-section {
+  scroll-margin-top: 4.5rem;
+}
+
 .notes-inline-link-row {
   margin-top: 0.25rem;
   display: flex;
@@ -1282,6 +1337,24 @@
 }
 
 @media (max-width: 680px) {
+  .notes-section-nav {
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.38rem 0.45rem;
+  }
+  .notes-nav-label {
+    display: none;
+  }
+  .notes-nav-pill {
+    min-width: 42px;
+    min-height: 36px;
+    padding: 0.4rem 0.65rem;
+    justify-content: center;
+  }
+  .notes-nav-icon {
+    font-size: 1.05rem;
+    line-height: 1;
+  }
   .notes-diagram-svg--desktop {
     display: none;
   }

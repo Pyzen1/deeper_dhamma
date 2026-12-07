@@ -1108,6 +1108,67 @@
     if (els.btnAboutArchiveNotes) {
       els.btnAboutArchiveNotes.addEventListener('click', () => switchTab('notes-view'));
     }
+
+    const notesNav = document.getElementById('notes-section-nav');
+    const mainContentEl = document.getElementById('main-content');
+    if (notesNav && els.notesView) {
+      const notesPills = Array.from(notesNav.querySelectorAll('.notes-nav-pill[data-notes-target]'));
+      const notesSections = Array.from(els.notesView.querySelectorAll('.about-section[id]'));
+      const setActiveNotesPill = (targetId) => {
+        let matched = null;
+        notesPills.forEach((pill) => {
+          const isMatch = pill.dataset.notesTarget === targetId;
+          pill.classList.toggle('is-active', isMatch);
+          if (isMatch) {
+            pill.setAttribute('aria-current', 'true');
+            matched = pill;
+          } else {
+            pill.removeAttribute('aria-current');
+          }
+        });
+        if (matched && notesNav.scrollWidth > notesNav.clientWidth) {
+          matched.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+        }
+      };
+
+      notesNav.addEventListener('click', (e) => {
+        const pill = e.target.closest('.notes-nav-pill[data-notes-target]');
+        if (!pill) return;
+        const targetId = pill.dataset.notesTarget;
+        const targetEl = document.getElementById(targetId);
+        if (!targetEl) return;
+        setActiveNotesPill(targetId);
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+
+      if (mainContentEl && notesSections.length > 0) {
+        let scrollRaf = 0;
+        const syncNotesPillOnScroll = () => {
+          scrollRaf = 0;
+          if (!els.notesView.classList.contains('active')) return;
+          if (mainContentEl.scrollTop + mainContentEl.clientHeight >= mainContentEl.scrollHeight - 24) {
+            setActiveNotesPill(notesSections[notesSections.length - 1].id);
+            return;
+          }
+          const mainTop = mainContentEl.getBoundingClientRect().top;
+          const navHeight = notesNav.getBoundingClientRect().height || 0;
+          const threshold = mainTop + navHeight + 28;
+          let activeId = notesSections[0].id;
+          for (const sec of notesSections) {
+            if (sec.getBoundingClientRect().top <= threshold) {
+              activeId = sec.id;
+            }
+          }
+          setActiveNotesPill(activeId);
+        };
+        mainContentEl.addEventListener('scroll', () => {
+          if (!scrollRaf && els.notesView.classList.contains('active')) {
+            scrollRaf = window.requestAnimationFrame(syncNotesPillOnScroll);
+          }
+        }, { passive: true });
+      }
+    }
+
     if (els.tabTranscriptBtn) {
       els.tabTranscriptBtn.addEventListener('click', () => switchTab('transcript-view'));
     }

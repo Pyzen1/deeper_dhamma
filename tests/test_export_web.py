@@ -1451,10 +1451,16 @@ def test_archive_notes_view_and_transcribed_only_ui_cleanup():
     assert 'data-tab="notes-view"' in index_html
     assert 'id="notes-view"' in index_html
     assert 'id="btn-about-archive-notes"' in index_html
+    assert 'id="notes-section-nav"' in index_html
+    for sec_id in ("notes-sec-catalog", "notes-sec-audio", "notes-sec-transcripts", "notes-sec-pali"):
+        assert f'id="{sec_id}"' in index_html
+    assert "notes-section-nav" in app_js
     assert "tabNotesBtn: document.getElementById('tab-notes-btn')" in app_js
     assert "notesView: document.getElementById('notes-view')" in app_js
     assert "case 'notes':" in app_js
     assert "'notes-view': 'notes'" in app_js
+    assert ".notes-section-nav" in style_css
+    assert ".notes-nav-label" in style_css
     assert ".notes-table" in style_css
     assert ".notes-diagram-card" in style_css
     assert ".notes-diagram-svg" in style_css
@@ -1465,6 +1471,7 @@ def test_archive_notes_view_and_transcribed_only_ui_cleanup():
     assert "notes-ascii-diagram" not in notes_html
     assert "notes-diagram-svg--desktop" in notes_html
     assert "notes-diagram-svg--mobile" in notes_html
+    assert 'class="notes-nav-label"' in notes_html
     assert "<svg" in notes_html
     for forbidden in (
         "pipeline_state.db",
@@ -1493,6 +1500,12 @@ def test_archive_notes_view_and_transcribed_only_ui_cleanup():
         "2016 March | 02. Weekend Meditation Retreat",
         "raw speech segments are preserved",
         "no spoken segments",
+        "Pāḷi Pronunciation",
+        "sang-khang",
+        "bhagawato",
+        "alahato",
+        "Cullavagga",
+        "sakāya niruttiyā",
     ):
         assert token in notes_html, f"Missing '{token}' in Archive Notes view"
 

@@ -1597,8 +1597,27 @@
             </div>
           </div>
 
+          <nav class="notes-section-nav" id="notes-section-nav" aria-label="Notes sections">
+            <button type="button" class="notes-nav-pill is-active" data-notes-target="notes-sec-catalog" aria-current="true" aria-label="Catalog" title="Catalog">
+              <span class="notes-nav-icon" aria-hidden="true">🗂️</span>
+              <span class="notes-nav-label">Catalog</span>
+            </button>
+            <button type="button" class="notes-nav-pill" data-notes-target="notes-sec-audio" aria-label="Audio Preservation" title="Audio Preservation">
+              <span class="notes-nav-icon" aria-hidden="true">🎧</span>
+              <span class="notes-nav-label">Audio Preservation</span>
+            </button>
+            <button type="button" class="notes-nav-pill" data-notes-target="notes-sec-transcripts" aria-label="Transcripts &amp; Speakers" title="Transcripts &amp; Speakers">
+              <span class="notes-nav-icon" aria-hidden="true">⚙️</span>
+              <span class="notes-nav-label">Transcripts &amp; Speakers</span>
+            </button>
+            <button type="button" class="notes-nav-pill" data-notes-target="notes-sec-pali" aria-label="Pāḷi Pronunciation" title="Pāḷi Pronunciation">
+              <span class="notes-nav-icon" aria-hidden="true">🗣️</span>
+              <span class="notes-nav-label">Pāḷi Pronunciation</span>
+            </button>
+          </nav>
+
           <!-- Section 1: Catalog Reconciliation -->
-          <section class="about-section">
+          <section class="about-section" id="notes-sec-catalog">
             <div class="about-section-header">
               <span class="about-section-icon">🗂️</span>
               <div>
@@ -1849,7 +1868,7 @@
           </section>
 
           <!-- Section 2: How Audio Recordings Are Preserved -->
-          <section class="about-section">
+          <section class="about-section" id="notes-sec-audio">
             <div class="about-section-header">
               <span class="about-section-icon">🎧</span>
               <div>
@@ -1906,7 +1925,7 @@
           </section>
 
           <!-- Section 3: How Transcripts & Speakers Are Prepared -->
-          <section class="about-section">
+          <section class="about-section" id="notes-sec-transcripts">
             <div class="about-section-header">
               <span class="about-section-icon">⚙️</span>
               <div>
@@ -1958,8 +1977,67 @@
                   <li>✓ Raw segments preserved for non-destructive updates</li>
                   <li>✓ Cleans repeated speech stumbles &amp; splits compound words</li>
                   <li>✓ Context-checked Pali spelling matched to 2,482 glossary terms</li>
+                  <li>✓ Normalizes regional Pāḷi chanting accents to standard spelling</li>
                 </ul>
               </div>
+            </div>
+          </section>
+
+          <!-- Section 4: Pāḷi Pronunciation & Chanting in Transcripts -->
+          <section class="about-section" id="notes-sec-pali">
+            <div class="about-section-header">
+              <span class="about-section-icon">🗣️</span>
+              <div>
+                <h3 class="about-section-title">Pāḷi Pronunciation &amp; Chanting in Transcripts</h3>
+                <p class="about-section-subtitle">Why spoken monastic chanting can sound different from the standardized Pāḷi spelling</p>
+              </div>
+            </div>
+            <div class="about-card about-prose-card">
+              <p>
+                When listening to opening chants by Ajahn Brahm or other monastics trained in Thailand (such as at Wat Nong Pah Pong under Ajahn Chah), you may hear <em>sangkhang</em>, <em>bhagawato</em>, or <em>alahato</em> while reading <code>Sangham</code>, <code>bhagavato</code>, and <code>arahato</code> in the transcript. Because Pāḷi has no native alphabet of its own, each Theravāda country wrote the scriptures in its own script (Sinhala, Burmese, Thai, Khmer, Lao, and later Roman script) and pronounced those letters according to local phonology. Centuries of Thai sound shifts devoiced older voiced consonants (<code>b/bh</code> → <code>ph</code>, <code>d/dh</code> → <code>th</code>, <code>g/gh</code> → <code>kh</code>), turned final <code>-ṃ</code> into <code>-ng</code>, and rendered <code>v</code> as <code>w</code>—even though the spelling itself remained faithful to Pāḷi:
+              </p>
+
+              <div class="notes-table-wrap">
+                <table class="notes-table">
+                  <thead>
+                    <tr>
+                      <th>Canonical Pāḷi</th>
+                      <th>Thai Forest Sound</th>
+                      <th>Why It Sounds That Way</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>Sangham</strong> (<em>Saṅghaṃ</em>)</td>
+                      <td class="notes-count-cell"><em>sang-khang</em></td>
+                      <td>In Thai Pāḷi, voiced aspirates (<code>gh</code>, <code>dh</code>, <code>bh</code>) are pronounced as voiceless aspirates (<code>kh</code>, <code>th</code>, <code>ph</code>), and final <code>-ṃ</code> (<em>niggahīta</em>) is pronounced <code>-ng</code>.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Buddham</strong> / <strong>Dhammam</strong></td>
+                      <td class="notes-count-cell"><em>phut-thang</em> / <em>tham-mang</em></td>
+                      <td>Follows the same Thai consonant shift (<code>b/bh</code> → <code>ph</code>, <code>dh</code> → <code>th</code>, <code>-ṃ</code> → <code>-ng</code>). Adding <em>Buddham Dhammam Sangham namassami</em> after <em>Namo tassa</em> is a traditional Thai Forest opening homage before a talk.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Bhagavato</strong></td>
+                      <td class="notes-count-cell"><em>bhagawato</em></td>
+                      <td>The Pāḷi letter <code>v</code> is traditionally pronounced as a soft <code>w</code> across Thai and many other classical Pāḷi lineages (also heard in <em>wipassana</em> and <em>winaya</em>).</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Arahato</strong></td>
+                      <td class="notes-count-cell"><em>alahato</em></td>
+                      <td>In everyday Thai—especially in Northeast Thailand (Isan), where Wat Pah Pong is located—<code>r</code> commonly merges into <code>l</code>.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <p>
+                <strong>Is there a &ldquo;correct&rdquo; pronunciation?</strong> Linguistically, reconstructed classical Pāḷi follows ancient Indian pronunciation—distinguishing four-way stop contrasts (<code>k/kh/g/gh</code>, <code>t/th/d/dh</code>, <code>p/ph/b/bh</code>), vowel length, and doubled consonants—with modern Indian and Sri Lankan pronunciations closest to that baseline, while Burmese and Thai follow their own regional lineages. In living Theravāda practice, no single regional accent is enforced: in the Vinaya (<em>Cullavagga</em> 5.33), the Buddha declined to mandate formal Vedic recitation and allowed monastics to learn the teachings in their own dialect (<em>sakāya niruttiyā</em>).
+              </p>
+
+              <p>
+                <strong>Normalizing chanting back to standard Romanized Pāḷi keeps search and study consistent across all teachers while letting listeners hear each monastic&rsquo;s authentic lineage in the audio.</strong>
+              </p>
             </div>
           </section>
         </div>
