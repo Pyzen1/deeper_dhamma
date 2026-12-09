@@ -21,7 +21,7 @@ In accordance with the monastic Vinaya and the living Buddhist tradition of gene
   - Float16 on NVIDIA CUDA (RTX 5070 Ti, 16 GB GDDR7) running **single-worker sequential transcription (`model="turbo"`, `batch_size=1` by default)** with the full 32-layer `large-v3` Audio Encoder + 4-layer distilled Text Decoder (8x less GDDR7 decoder weight traffic per token, achieving **63x–99x real-time** speed and outperforming `large-v3` on gold-standard WER when paired with `TranscriptPostProcessor`; see [docs/design/asr_architecture_benchmarks_2026-11-13.md](docs/design/asr_architecture_benchmarks_2026-11-13.md) for the Parakeet-TDT ONNX CPU/GPU & hybrid cascade comparison).
   - **1-Slot Lookahead CPU Prefetch Pipeline & Ryzen 7 9800X3D Tuning (`cpu_threads=8`)**: Overlaps Talk $N+1$'s CPU-bound 16 kHz audio decoding, Silero VAD speech chunk detection, 128-bin log-Mel spectrogram STFT (`Transcriber.prepare_audio`), and VBR1 seek table scanning (`TranscriptionPipeline.prefetch_file`) in a background thread while the GPU is executing Talk $N$'s ASR pass, eliminating the ~7.7s inter-talk CPU stall with 100% bit-for-bit output parity.
   - In-memory waveform caching for zero-disk acoustic profiling and speaker attribution.
-  - Teacher-specific prompt steering with dynamic Pali lexicon conditioning.
+  - Teacher-specific persistent prompt steering with scoped monastic profiles and title-enriched Pāḷi lexicon conditioning (`--prompt-mode persistent` default, reversible via `--prompt-mode initial_only`), plus optional Stage 2a suspect-span `large-v3` Pass 2 refinement (`--refine-spans`); see [docs/design/asr_pali_accuracy_roadmap_2026-12-07.md](docs/design/asr_pali_accuracy_roadmap_2026-12-07.md).
   - Live interactive CLI progress bar (`TranscriptionProgressBar`) reporting real-time factor (RTF), percentage, elapsed/total audio time, ETA, turn count, and recognized speech snippets.
 - **Era-Tagged Voiceprint Gallery & Continuous Diarization (`speechbrain/spkrec-ecapa-voxceleb`)**:
   - 192-d ECAPA-TDNN embeddings cataloging monastics across eras (`1997_2003`, `2004_2014`, `2015_2026`) with historical recording year detection (`extract_recording_year`) to handle backfilled audio uploads.
@@ -97,9 +97,17 @@ python main.py search "hindrances OR obstacles"
 python main.py transcribe --file archive/2001/standalone/2001-08-15_the_five_hindrances_ajahn_brahm_15_august_2001.mp3
 python main.py transcribe --year 2001 --limit 5
 python main.py transcribe --all                 # Transcribe all pending archive talks (MP3 & M4A)
+python main.py transcribe --id pb10484679 --refine-spans  # Stage 2a suspect-span large-v3 Pass 2 refinement
+python main.py transcribe --id pb10484679 --prompt-mode initial_only  # Roll back to legacy window-0 prompt
 python main.py transcribe --check-updates     # Explicitly check Hugging Face for model updates
 
-# 2b. Re-Run Non-Destructive ASR Post-Processing on Stored Database Transcripts
+# 2b. Surgically Refine Suspect Audio Windows In-Place (large-v3 Pass 2)
+python main.py refine --run --dry-run          # Preview suspect windows & GPU ETA (CPU-only, read-only)
+python main.py refine --run --residual-only    # Refine talks with known residual Pali distortion markers first
+python main.py refine --run --sutta-only       # Refine sutta-titled talks (skips already-refined episodes)
+python main.py refine --run --id pb5847689     # Surgical Pass 2 refinement on a single talk
+
+# 2c. Re-Run Non-Destructive ASR Post-Processing on Stored Database Transcripts
 python main.py postprocess --run --dry-run    # Preview stutter dedup, collocations, and lexicon updates
 python main.py postprocess --run              # Apply non-destructive post-processing across stored talks
 python main.py postprocess -r --year 2006     # Re-process talks for a specific year or --id pbXXXX
@@ -129,7 +137,8 @@ python main.py curate archive/1997/1997_9_day_retreat/1997-05-23_...mp3 --durati
 python main.py curate --approve 1997-05-23_1997_9_day_retreat_day_01_part_2_the_method_for_jhana_ajahn_brahmavamso
 
 # 7. Evaluate Accuracy against Gold-Standard Transcripts
-python main.py benchmark --duration 300
+python main.py benchmark --run --duration 300
+python main.py benchmark --run --duration 300 --refine-spans
 
 # 8. Sanity Test
 python main.py test --run
@@ -185,6 +194,9 @@ deeper_dhamma/
 │   ├── voiceprints.py          # SQLite voiceprints vector gallery
 │   ├── profiler.py             # Acoustic clustering & multi-speaker profiling
 │   ├── asr.py                  # faster-whisper turbo / large-v3 ASR
+│   ├── prompt_policy.py        # Modular persistent per-window & title-enriched prompt policy
+│   ├── span_refine.py          # Opt-in Stage 2a suspect-span large-v3 Pass 2 refiner
+│   ├── refine.py               # Surgical in-place archive Pass 2 refiner (episode_raw_asr -> DB)
 │   ├── aligner.py              # Speaker assignment & monologue fast-path
 │   ├── postprocess.py          # Modular ASR post-processor (stutter dedup, collocations, phonetic)
 │   ├── formula_matcher.py      # Articulatory accent-folding Pali chant & Nikaya title matcher
@@ -224,6 +236,9 @@ deeper_dhamma/
 │   ├── test_sync_repair.py     # Remote parity audit and corrupt file repair
 │   ├── test_stream_seek_calibration.py # VBR1 seek trailer generation & in-memory Xing patching
 │   ├── test_cross_browser_word_sync.py # Headless Firefox & Chrome real-time audio sync parity
+│   ├── test_prompt_policy.py   # Stage 1b persistent hotwords, sutta regex & scoped teacher tests
+│   ├── test_span_refine.py     # Stage 2a triage, context prompts, bounded propagation & splicing tests
+│   ├── test_refine.py          # Surgical archive refine dry-run, in-place commit & provenance tests
 │   └── test_browser_fuzzy_search.py # Multi-word fuzzy search, Damerau-Levenshtein, V8 tests
 ├── docs/
 │   ├── design/                 # Pipeline architecture & ASR benchmark specifications

@@ -244,3 +244,65 @@ def test_cli_batch_transcribe_cpu_prefetch_lookahead(tmp_path):
     assert received_prefetched[1] == prefetched_payload
 
 
+def test_cli_batch_transcribe_displays_batch_progress_bar(tmp_path, capsys):
+    """Verifies that batch transcription prints overall batch progress bar unless --no-progress is set."""
+    import argparse
+    from deeper_dhamma.cli import _format_batch_progress, cmd_transcribe
+
+    formatted = _format_batch_progress(1, 4, 10.0)
+    assert "Batch: [" in formatted
+    assert "25.0% (1/4)" in formatted
+    assert "ETA: 00:30" in formatted
+
+    f1 = tmp_path / "talk_01.mp3"
+    f2 = tmp_path / "talk_02.mp3"
+    f1.write_bytes(b"ID3" + b"\x00" * 1024)
+    f2.write_bytes(b"ID3" + b"\x00" * 1024)
+
+    mock_tdb = MagicMock()
+    mock_tdb.has_episode.return_value = False
+
+    mock_pipeline = MagicMock()
+    mock_pipeline.prefetch_file.return_value = {"audio_path": str(f2.resolve()), "max_duration_sec": 60.0}
+    mock_pipeline.process_file.side_effect = lambda **kwargs: {
+        "status": "ok",
+        "elapsed_sec": 1.0,
+        "episode_id": Path(kwargs["audio_path"]).stem,
+        "turns_count": 3,
+    }
+
+    def _run_with_no_progress(no_progress: bool) -> str:
+        args = argparse.Namespace(
+            archive_dir=str(tmp_path),
+            id=None,
+            file=None,
+            year=None,
+            series=None,
+            all=True,
+            limit=None,
+            force=False,
+            max_duration=60.0,
+            device="cuda:0",
+            model_size="large-v3",
+            batch_size=1,
+            check_updates=False,
+            no_progress=no_progress,
+            retry_errors=False,
+        )
+        with (
+            patch("deeper_dhamma.storage.TranscriptDatabase", return_value=mock_tdb),
+            patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline),
+            patch("deeper_dhamma.export_web.export_static_site"),
+        ):
+            cmd_transcribe(args)
+        return capsys.readouterr().out
+
+    out_with_progress = _run_with_no_progress(False)
+    assert "Batch: [" in out_with_progress
+    assert "(1/2)" in out_with_progress
+    assert "(2/2)" in out_with_progress
+
+    out_no_progress = _run_with_no_progress(True)
+    assert "Batch: [" not in out_no_progress
+
+

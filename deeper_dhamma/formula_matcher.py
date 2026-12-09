@@ -13,15 +13,22 @@ from __future__ import annotations
 import bisect
 from dataclasses import dataclass
 import difflib
+from pathlib import Path
 import re
+import sqlite3
 from typing import Dict, FrozenSet, List, Optional, Pattern, Sequence, Tuple
 
+from deeper_dhamma.config import TRANSCRIPTS_DB_PATH
+from deeper_dhamma.dpd_guard import DpdValidVocabularyGuard
 from deeper_dhamma.lexicon import strip_diacritics
 
 _NON_ALPHA_RE = re.compile(r"[^a-z]+")
 _SENT_BREAK_RE = re.compile(r"[.?!]$")
 _TRAILING_PUNCT_RE = re.compile(r"[.,;:!?]+$")
-_CHANT_CONTEXT_RE = re.compile(r"\b(?:namo\w*|gacc?ham\w*)\b", re.IGNORECASE)
+_CHANT_CONTEXT_RE = re.compile(
+    r"\b(?:namo\w*|namas+am\w*|namami|nama[ht]?[,\s]+sami|\w*(?:gacc?h?am|gajam|kacc?h?am|gacam)\w*)\b",
+    re.IGNORECASE,
+)
 
 # Ordered articulatory equivalence replacements for British/Thai-accented Pāḷi.
 # CRITICAL: ("ng", "n") must run BEFORE ("g", "k") so Thai final -ng folds to -n/-m.
@@ -118,8 +125,15 @@ _NAMO_ANCHOR = re.compile(
     r"\b(?:namo\w*|bhagav\w*|bagav\w*|sam+a.?samb\w*|sambut\w*)\b",
     re.IGNORECASE,
 )
-_NAMASSAMI_ANCHOR = re.compile(r"\bnamas+am\w*\b|\bnamas+a\b", re.IGNORECASE)
-_GACCHAMI_ANCHOR = re.compile(r"\bgacc?ham\w*\b", re.IGNORECASE)
+_NAMASSAMI_ANCHOR = re.compile(
+    r"\b(?:namas+am\w*|namas+a|namastam\w*|namatsa\w*|nama[ht]?[,\s]+sami)\b|\b\w*(?:namat|damat)sami\b",
+    re.IGNORECASE,
+)
+_NAMAMI_ANCHOR = re.compile(r"\b\w*namami\b", re.IGNORECASE)
+_GACCHAMI_ANCHOR = re.compile(
+    r"\b\w*(?:gacc?h?am|gajam|kacc?h?am|gacam)\w*\b",
+    re.IGNORECASE,
+)
 
 DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
     PaliFormulaSpec(
@@ -149,6 +163,32 @@ DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
         tail_min_sim=0.78,
     ),
     PaliFormulaSpec(
+        canonical="Dhammam namassami",
+        category="pali_chanting",
+        explanation="Canonical Dhamma homage (Dhammam namassami)",
+        anchor_pattern=_NAMASSAMI_ANCHOR,
+        head_tokens=("dhammam", "dhamma"),
+        tail_tokens=("namassami",),
+        min_psim=0.86,
+        min_rsim=0.68,
+        ctx_psim=0.82,
+        ctx_rsim=0.60,
+        tail_min_sim=0.78,
+    ),
+    PaliFormulaSpec(
+        canonical="Sangham namami",
+        category="pali_chanting",
+        explanation="Canonical Sangha homage (Sangham namami)",
+        anchor_pattern=_NAMAMI_ANCHOR,
+        head_tokens=("sangham", "sangha"),
+        tail_tokens=("namami",),
+        min_psim=0.86,
+        min_rsim=0.68,
+        ctx_psim=0.82,
+        ctx_rsim=0.62,
+        tail_min_sim=0.78,
+    ),
+    PaliFormulaSpec(
         canonical="Ratanattayam namassami",
         category="pali_chanting",
         explanation="Canonical Triple Gem homage (Ratanattayam namassami)",
@@ -167,7 +207,7 @@ DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
         explanation="Canonical Triple Refuge chant (Dutiyampi Buddham saranam gacchami)",
         anchor_pattern=_GACCHAMI_ANCHOR,
         head_tokens=("dutiyampi", "duti"),
-        tail_tokens=("gacchami",),
+        tail_tokens=("gacchami", "acchami"),
         min_psim=0.85,
         min_rsim=0.72,
         ctx_psim=0.80,
@@ -180,7 +220,7 @@ DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
         explanation="Canonical Triple Refuge chant (Dutiyampi Dhammam saranam gacchami)",
         anchor_pattern=_GACCHAMI_ANCHOR,
         head_tokens=("dutiyampi", "duti"),
-        tail_tokens=("gacchami",),
+        tail_tokens=("gacchami", "acchami"),
         min_psim=0.85,
         min_rsim=0.72,
         ctx_psim=0.80,
@@ -193,7 +233,7 @@ DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
         explanation="Canonical Triple Refuge chant (Dutiyampi Sangham saranam gacchami)",
         anchor_pattern=_GACCHAMI_ANCHOR,
         head_tokens=("dutiyampi", "duti"),
-        tail_tokens=("gacchami",),
+        tail_tokens=("gacchami", "acchami"),
         min_psim=0.85,
         min_rsim=0.72,
         ctx_psim=0.80,
@@ -206,7 +246,7 @@ DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
         explanation="Canonical Triple Refuge chant (Tatiyampi Buddham saranam gacchami)",
         anchor_pattern=_GACCHAMI_ANCHOR,
         head_tokens=("tatiyampi", "tati"),
-        tail_tokens=("gacchami",),
+        tail_tokens=("gacchami", "acchami"),
         min_psim=0.85,
         min_rsim=0.72,
         ctx_psim=0.80,
@@ -219,7 +259,7 @@ DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
         explanation="Canonical Triple Refuge chant (Tatiyampi Dhammam saranam gacchami)",
         anchor_pattern=_GACCHAMI_ANCHOR,
         head_tokens=("tatiyampi", "tati"),
-        tail_tokens=("gacchami",),
+        tail_tokens=("gacchami", "acchami"),
         min_psim=0.85,
         min_rsim=0.72,
         ctx_psim=0.80,
@@ -232,7 +272,7 @@ DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
         explanation="Canonical Triple Refuge chant (Tatiyampi Sangham saranam gacchami)",
         anchor_pattern=_GACCHAMI_ANCHOR,
         head_tokens=("tatiyampi", "tati"),
-        tail_tokens=("gacchami",),
+        tail_tokens=("gacchami", "acchami"),
         min_psim=0.85,
         min_rsim=0.72,
         ctx_psim=0.80,
@@ -245,7 +285,7 @@ DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
         explanation="Canonical Triple Refuge chant (Buddham saranam gacchami)",
         anchor_pattern=_GACCHAMI_ANCHOR,
         head_tokens=("buddham", "buddha"),
-        tail_tokens=("gacchami",),
+        tail_tokens=("gacchami", "acchami"),
         min_psim=0.86,
         min_rsim=0.72,
         ctx_psim=0.80,
@@ -258,7 +298,7 @@ DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
         explanation="Canonical Triple Refuge chant (Dhammam saranam gacchami)",
         anchor_pattern=_GACCHAMI_ANCHOR,
         head_tokens=("dhammam", "dhamma"),
-        tail_tokens=("gacchami",),
+        tail_tokens=("gacchami", "acchami"),
         min_psim=0.86,
         min_rsim=0.72,
         ctx_psim=0.80,
@@ -271,7 +311,7 @@ DEFAULT_PALI_FORMULAS: Tuple[PaliFormulaSpec, ...] = (
         explanation="Canonical Triple Refuge chant (Sangham saranam gacchami)",
         anchor_pattern=_GACCHAMI_ANCHOR,
         head_tokens=("sangham", "sangha"),
-        tail_tokens=("gacchami",),
+        tail_tokens=("gacchami", "acchami"),
         min_psim=0.86,
         min_rsim=0.72,
         ctx_psim=0.80,
@@ -301,7 +341,7 @@ def _matches_head(tok_key: str, head_keys: Tuple[str, ...]) -> Tuple[bool, bool]
     for ek in head_keys:
         if tok_key.startswith(ek) or (ek.startswith(tok_key) and len(tok_key) >= 3):
             return True, False
-        if difflib.SequenceMatcher(None, tok_key[: len(ek) + 2], ek).ratio() >= 0.72:
+        if tok_key[0] == ek[0] and difflib.SequenceMatcher(None, tok_key[: len(ek) + 2], ek).ratio() >= 0.72:
             return True, False
     for ek in head_keys:
         if len(ek) >= 4 and tok_key.startswith(ek[1:]):
@@ -628,6 +668,367 @@ class NikayaTitleCorrector:
                     "category": "sutta_canon",
                     "explanation": f"Canonical Pali Nikaya title ('{name}')",
                     "rationale": f"Phonetic Nikaya anchor before '{follow}' (psim={psim:.2f}, rsim={rsim:.2f})",
+                    "count": 0,
+                }
+            changes[key]["count"] += 1
+
+        if last_end == 0:
+            return text, []
+
+        out_parts.append(text[last_end:])
+        return "".join(out_parts), list(changes.values())
+
+
+_MONASTIC_TITLE_VARIANTS: Dict[str, Tuple[str, ...]] = {
+    "Ajahn": (
+        "ajahn", "ajan", "achan", "achim", "achin", "ajam", "arjan", "arjun",
+        "acha", "archon", "adjan", "ajin", "ajarn", "ajaan", "ajhan", "ajon", "ajrim",
+    ),
+    "Bhante": ("bhante", "bante", "bonte", "banti", "bhanti", "bhanta"),
+    "Ayya": ("ayya", "aya"),
+    "Venerable": ("venerable",),
+    "Bhikkhu": ("bhikkhu", "bhikku", "bikku", "bhiku"),
+    "Bhikkhuni": ("bhikkhuni", "bhikkuni", "bikkuni"),
+}
+
+_VARIANT_TO_CANON_TITLE: Dict[str, str] = {
+    variant: canon_title
+    for canon_title, variants in _MONASTIC_TITLE_VARIANTS.items()
+    for variant in variants
+}
+
+DEFAULT_MONASTIC_NAMES: Tuple[str, ...] = (
+    # BSWA / Bodhinyana / Dhammasara roster
+    "Brahm", "Brahmali", "Sujato", "Chah", "Hasapanna", "Vayama",
+    "Appicchato", "Chandako", "Cunda", "Dhammasiha", "Dhiravamso",
+    "Kassapa", "Khemavaro", "Mudito", "Mudu", "Nissarano", "Pasada",
+    "Sangharatana", "Santutthi", "Karunika", "Seri", "Visuddhi",
+    "Akaliko", "Gunaratana", "Ananda", "Bodhidhaja", "Buddharakkhita",
+    "Cittapalo", "Ekaggata", "Jhanarato", "Jhayako", "Munissara",
+    "Nibbuto", "Nitho", "Radha", "Sunyo", "Upasama",
+    # Thai Forest / Theravada elders & canonical Pali monastics
+    "Sumedho", "Amaro", "Pasanno", "Sucitto", "Thanissaro", "Analayo",
+    "Bodhi", "Jagaro", "Jhanadhammo", "Buddhadasa", "Mun", "Liam",
+    "Ganha", "Khema", "Sundara", "Candasiri", "Jayasaro", "Viradhammo",
+    "Kalyano", "Sona", "Punnadhammo", "Tate", "Khao", "Dune", "Anan",
+    "Suchart", "Sariputta", "Mahamoggallana", "Mahakassapa", "Mahakaccana",
+    "Anuruddha", "Rahula", "Kimbila", "Nandiya", "Nanda", "Canda",
+    "Ratthapala", "Bharadvaja", "Kundadhana", "Samiddhi", "Upali", "Vangisa",
+    "Malunkyaputta", "Sivali", "Bakkula", "Dhammadinna", "Uppalavanna",
+)
+
+_MONASTIC_PROTECTED_NON_REWRITE: FrozenSet[str] = frozenset({
+    "sir", "sirs", "one", "ones", "bhikkhu", "bhikkhuni", "ajahn", "bhante", "ayya",
+    "mosquito", "donut", "doughnut", "api", "appi", "singh", "maha", "chief", "pali",
+    "buddha", "dhamma", "sangha", "sutta", "suttas", "vinaya", "nikaya", "samyutta",
+    "sangyuta", "sanghita", "vagga", "patimokkha", "siddhartha", "siddhattha",
+    "lee", "geoff", "nick", "paul", "john", "mark", "peter", "david", "james",
+    "sam", "tim", "tom", "bob", "ben", "dan", "max", "vicky", "chandler", "chi",
+    "yana", "mian", "ram", "man", "chant", "brode", "arah", "chama",
+    "brother", "sister", "master", "teacher", "monk", "nun", "friend", "friends",
+    "father", "mother", "king", "queen", "lord", "lady", "good", "great", "old",
+    "new", "young", "senior", "junior", "head", "first", "second", "third", "last",
+    "next", "other", "same", "own", "true", "real", "here", "there", "now", "then",
+    "just", "also", "very", "too", "so", "no", "yes", "not", "all", "some", "any",
+    "every", "each", "both", "many", "most", "said", "says", "told", "asked",
+    "went", "came", "gave", "made", "know", "think", "want", "like", "love",
+    "need", "help", "please", "thank", "thanks", "time", "way", "day", "night",
+    "year", "life", "mind", "heart", "body", "meditation", "retreat", "monastery",
+    "temple", "being", "person", "people", "question", "answer", "story", "talk",
+})
+
+_DPD_MONASTIC_CONFUSABLES: FrozenSet[str] = frozenset({"brahma", "sujata", "sunya"})
+
+_AYYA_ONLY_FUZZY_NAMES: FrozenSet[str] = frozenset({
+    "khema", "dhammadinna", "uppalavanna", "visuddhi", "karunika", "seri",
+})
+
+_NON_BHANTE_FUZZY_NAMES: FrozenSet[str] = frozenset({
+    "sundara", "candasiri", "hasapanna", "vayama", "khema",
+    "dhammadinna", "uppalavanna", "visuddhi", "karunika", "seri",
+})
+
+_MONASTIC_PHONETIC_REPLACEMENTS: Tuple[Tuple[str, str], ...] = (
+    ("ng", "n"),
+    ("ny", "n"),
+    ("iy", "i"),
+    ("tsh", "c"),
+    ("tch", "c"),
+    ("bh", "b"),
+    ("ph", "b"),
+    ("p", "b"),
+    ("dh", "d"),
+    ("th", "d"),
+    ("t", "d"),
+    ("kh", "k"),
+    ("gh", "k"),
+    ("g", "k"),
+    ("dj", "c"),
+    ("jh", "c"),
+    ("ch", "c"),
+    ("j", "c"),
+    ("sh", "s"),
+    ("ts", "s"),
+    ("z", "s"),
+    ("l", "r"),
+    ("v", "w"),
+    ("h", ""),
+)
+
+_MONASTIC_PAIR_RE: Pattern[str] = re.compile(
+    r"\b("
+    + "|".join(sorted(_VARIANT_TO_CANON_TITLE.keys(), key=len, reverse=True))
+    + r")\s+([A-Za-zāīūṭḍṇṅñḷṃṁ]{3,22})('s|’s)?\b",
+    re.IGNORECASE,
+)
+
+
+def _monastic_initial_class(plain: str) -> str:
+    """Strict word-initial articulatory class (keeps l != r and m != n)."""
+    if not plain:
+        return ""
+    if plain.startswith(("bh", "ph", "b", "p")):
+        return "b"
+    if plain.startswith(("dh", "th", "d", "t")):
+        return "d"
+    if plain.startswith(("kh", "gh", "k", "g", "q")):
+        return "k"
+    if plain.startswith(("ch", "jh", "dj", "c", "j", "sh", "s", "z")):
+        return "cs"
+    if plain.startswith(("v", "w")):
+        return "w"
+    if plain.startswith(("y", "i", "e", "a", "o", "u")):
+        return "v"
+    return plain[0]
+
+
+def _monastic_phonetic_key(plain: str) -> str:
+    """
+    Articulatory key for monastic names: keeps word-initial consonant class, `m`/`n`,
+    and medial `y` distinct while folding aspiration/voicing/liquids (`l`/`r`) and `ny` -> `n`.
+    """
+    w = plain_alpha(plain)
+    if not w:
+        return ""
+    init = _monastic_initial_class(w)
+    for src, dst in _MONASTIC_PHONETIC_REPLACEMENTS:
+        w = w.replace(src, dst)
+    out: List[str] = []
+    for ch in w:
+        if ch in "aeiou":
+            if not out or out[-1] != "a":
+                out.append("a")
+        else:
+            if not out or out[-1] != ch:
+                out.append(ch)
+    if not out:
+        return init
+    return init + "".join(out[1:])
+
+
+def _monastic_flap_key(plain: str) -> str:
+    """Flap-tolerant key folding non-initial `d`/`dh` to `r` for rapid-speech confusions."""
+    k = _monastic_phonetic_key(plain)
+    if len(k) <= 2:
+        return k
+    tail = k[1:].replace("d", "r")
+    out: List[str] = [k[0]]
+    for ch in tail:
+        if ch != out[-1]:
+            out.append(ch)
+    return "".join(out)
+
+
+class MonasticNameCorrector:
+    """
+    Generalized two-slot articulatory phonetic corrector for monastic title + name pairs
+    (e.g. `Achim Bhamadhi` -> `Ajahn Brahmali`, `Ajahn Brown` -> `Ajahn Brahm`).
+    """
+
+    def __init__(
+        self,
+        canonical_names: Optional[Sequence[str]] = None,
+        transcripts_db_path: Optional[Path | str] = TRANSCRIPTS_DB_PATH,
+        dpd_guard: Optional[DpdValidVocabularyGuard] = None,
+        enabled: bool = True,
+    ):
+        self.enabled = enabled
+        self.transcripts_db_path = Path(transcripts_db_path) if transcripts_db_path is not None else None
+        self.dpd_guard = dpd_guard if dpd_guard is not None else DpdValidVocabularyGuard(enabled=True)
+
+        names: List[str] = list(canonical_names) if canonical_names is not None else list(DEFAULT_MONASTIC_NAMES)
+        if canonical_names is None and self.transcripts_db_path is not None and self.transcripts_db_path.exists():
+            conn: Optional[sqlite3.Connection] = None
+            try:
+                conn = sqlite3.connect(f"file:{self.transcripts_db_path.as_posix()}?mode=ro", uri=True)
+                for (display_name,) in conn.execute(
+                    "SELECT display_name FROM teachers WHERE default_role = 'monastic_primary';"
+                ):
+                    parts = str(display_name or "").strip().split()
+                    if len(parts) == 2 and parts[0].lower() in _VARIANT_TO_CANON_TITLE:
+                        surname = parts[1].strip()
+                        if len(surname) >= 3 and surname.isalpha():
+                            names.append(surname)
+            except Exception:
+                pass
+            finally:
+                if conn is not None:
+                    conn.close()
+
+        unique_names = sorted(set(names))
+        self._canon_by_lower: Dict[str, str] = {n.lower(): n for n in unique_names}
+        self._name_specs: Tuple[Tuple[str, str, str, str, str], ...] = tuple(
+            (
+                n,
+                n.lower(),
+                _monastic_initial_class(n.lower()),
+                _monastic_phonetic_key(n.lower()),
+                _monastic_flap_key(n.lower()),
+            )
+            for n in unique_names
+        )
+
+    def _match_name(
+        self,
+        name_plain: str,
+        title_is_canon: bool,
+        raw_name: str,
+        canon_title: str,
+    ) -> Optional[Tuple[str, float, float, float, str]]:
+        if name_plain in self._canon_by_lower:
+            return (self._canon_by_lower[name_plain], 1.0, 1.0, 1.0, "exact")
+        if name_plain in _MONASTIC_PROTECTED_NON_REWRITE:
+            return None
+        if name_plain.endswith("s") and name_plain[:-1] in self._canon_by_lower:
+            return None
+        if (
+            self.dpd_guard is not None
+            and self.dpd_guard.is_valid_pali(name_plain)
+            and name_plain not in _DPD_MONASTIC_CONFUSABLES
+        ):
+            return None
+        if not title_is_canon and not raw_name[0].isupper():
+            return None
+
+        t_init = _monastic_initial_class(name_plain)
+        t_mkey = _monastic_phonetic_key(name_plain)
+        t_fkey = _monastic_flap_key(name_plain)
+
+        scored: List[Tuple[float, str, float, float, float]] = []
+        for n, nl, n_init, n_mkey, n_fkey in self._name_specs:
+            if nl in _AYYA_ONLY_FUZZY_NAMES and canon_title not in {"Ayya", "Bhikkhuni", "Venerable"}:
+                continue
+            if nl in _NON_BHANTE_FUZZY_NAMES and canon_title in {"Bhante", "Bhikkhu"}:
+                continue
+
+            len_ratio = min(len(name_plain), len(nl)) / max(len(name_plain), len(nl))
+            if len_ratio < 0.62:
+                continue
+
+            same_init = t_init == n_init
+            is_br_drop = (
+                nl.startswith("br")
+                and name_plain.startswith("r")
+                and len(name_plain) >= 6
+                and name_plain[-4:] == nl[-4:]
+            )
+            if not same_init and not is_br_drop:
+                continue
+
+            psim = difflib.SequenceMatcher(None, t_mkey, n_mkey).ratio()
+            fsim = difflib.SequenceMatcher(None, t_fkey, n_fkey).ratio()
+            rsim = difflib.SequenceMatcher(None, name_plain, nl).ratio()
+
+            if len(nl) <= 4:
+                ok = (t_mkey == n_mkey and rsim >= 0.72) or (nl == "mudu" and name_plain == "moodoo")
+            elif len(nl) == 5:
+                ok = (
+                    (t_mkey == n_mkey and rsim >= 0.65)
+                    or (psim >= 0.88 and rsim >= 0.72)
+                    or (nl == "brahm" and name_plain in {"brahma", "pram", "brom", "bram", "brown"})
+                )
+            else:
+                same_end_vowel = (name_plain[-1] == nl[-1]) or (
+                    name_plain[-1] in "iy" and nl[-1] in "iy"
+                )
+                ok = (
+                    (t_mkey == n_mkey and rsim >= 0.57)
+                    or (psim >= 0.86 and rsim >= 0.68)
+                    or (is_br_drop and psim >= 0.85 and rsim >= 0.80)
+                    or (
+                        len(nl) >= 7
+                        and abs(len(name_plain) - len(nl)) <= 2
+                        and same_init
+                        and same_end_vowel
+                        and fsim >= 0.90
+                        and rsim >= 0.62
+                    )
+                )
+
+            if ok:
+                score = 0.45 * psim + 0.20 * fsim + 0.35 * rsim
+                scored.append((score, n, psim, fsim, rsim))
+
+        if not scored:
+            return None
+        scored.sort(key=lambda item: -item[0])
+        best = scored[0]
+        if len(scored) >= 2 and (best[0] - scored[1][0]) < 0.06:
+            return None
+        return (best[1], best[2], best[3], best[4], "fuzzy")
+
+    def correct_text(self, text: str) -> Tuple[str, List[Dict]]:
+        """Replaces misheard monastic title+name pairs in `text`."""
+        if not self.enabled or not text:
+            return text, []
+
+        out_parts: List[str] = []
+        last_end = 0
+        changes: Dict[str, Dict] = {}
+
+        for m in _MONASTIC_PAIR_RE.finditer(text):
+            raw_title = m.group(1)
+            raw_name = m.group(2)
+            poss = m.group(3) or ""
+
+            canon_title = _VARIANT_TO_CANON_TITLE.get(raw_title.lower())
+            if not canon_title:
+                continue
+            title_is_canon = raw_title.lower() == canon_title.lower()
+            name_plain = plain_alpha(raw_name)
+            if not name_plain:
+                continue
+
+            matched = self._match_name(name_plain, title_is_canon, raw_name, canon_title)
+            if matched is None:
+                continue
+
+            canon_name, psim, fsim, rsim, kind = matched
+            if title_is_canon and kind == "exact" and raw_name == canon_name:
+                continue
+
+            final_title = (
+                raw_title
+                if (title_is_canon and raw_title.islower() and canon_title == "Venerable")
+                else canon_title
+            )
+            orig = m.group(0)
+            rep = f"{final_title} {canon_name}{poss}"
+            if rep == orig:
+                continue
+
+            out_parts.append(text[last_end : m.start()])
+            out_parts.append(rep)
+            last_end = m.end()
+
+            key = f"{orig} -> {rep}"
+            if key not in changes:
+                changes[key] = {
+                    "original": orig,
+                    "replacement": rep,
+                    "category": "monastic_name",
+                    "explanation": f"Canonical monastic name ('{final_title} {canon_name}')",
+                    "rationale": f"Phonetic monastic alignment (psim={psim:.2f}, fsim={fsim:.2f}, rsim={rsim:.2f})",
                     "count": 0,
                 }
             changes[key]["count"] += 1

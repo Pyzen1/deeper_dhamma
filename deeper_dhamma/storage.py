@@ -195,7 +195,12 @@ class PipelineStateDatabase:
                 conn.execute("ALTER TABLE episode_states ADD COLUMN is_excluded INTEGER DEFAULT 0;")
             if "exclusion_reason" not in existing_cols:
                 conn.execute("ALTER TABLE episode_states ADD COLUMN exclusion_reason TEXT;")
+            if "asr_pipeline_version" not in existing_cols:
+                conn.execute("ALTER TABLE episode_states ADD COLUMN asr_pipeline_version TEXT;")
+            if "asr_metadata_json" not in existing_cols:
+                conn.execute("ALTER TABLE episode_states ADD COLUMN asr_metadata_json TEXT;")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_episode_states_excluded ON episode_states(is_excluded);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_episode_states_asr_ver ON episode_states(asr_pipeline_version);")
 
     def save_raw_asr(self, episode_uid: str, segments: List[Dict]) -> None:
         """
@@ -261,6 +266,53 @@ class PipelineStateDatabase:
                 return None
             raw_json = zlib.decompress(bytes(row["raw_segments_zlib"])).decode("utf-8")
             return json.loads(raw_json)
+
+    def set_asr_provenance(
+        self,
+        episode_uid: str,
+        pipeline_version: str,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Records the ASR pipeline version and configuration metadata for an episode."""
+        meta_json = json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True)
+        with self._get_connection() as conn:
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO episode_states (
+                        episode_uid, asr_pipeline_version, asr_metadata_json, updated_at
+                    )
+                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(episode_uid) DO UPDATE SET
+                        asr_pipeline_version = excluded.asr_pipeline_version,
+                        asr_metadata_json = excluded.asr_metadata_json,
+                        updated_at = CURRENT_TIMESTAMP;
+                    """,
+                    (episode_uid, pipeline_version, meta_json),
+                )
+
+    def get_asr_provenance(self, episode_uid: str) -> Optional[Dict[str, Any]]:
+        """Retrieves recorded ASR provenance metadata for an episode, or None if unset."""
+        with self._get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT asr_pipeline_version, asr_metadata_json
+                FROM episode_states
+                WHERE episode_uid = ?
+                LIMIT 1;
+                """,
+                (episode_uid,),
+            ).fetchone()
+            if not row or not row["asr_pipeline_version"]:
+                return None
+            try:
+                meta = json.loads(row["asr_metadata_json"] or "{}")
+            except Exception:
+                meta = {}
+            return {
+                "asr_pipeline_version": row["asr_pipeline_version"],
+                "asr_metadata": meta,
+            }
 
     def upsert_file_state(
         self,

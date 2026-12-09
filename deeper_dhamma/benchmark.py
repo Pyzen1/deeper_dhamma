@@ -13,6 +13,8 @@ from typing import Dict, List, Optional
 from deeper_dhamma.audio import discover_audio_files
 from deeper_dhamma.config import ARCHIVE_DIR, PROJECT_ROOT
 from deeper_dhamma.pipeline import TranscriptionPipeline
+from deeper_dhamma.prompt_policy import DEFAULT_PROMPT_POLICY, PromptSteeringPolicy
+from deeper_dhamma.span_refine import DEFAULT_SPAN_REFINEMENT_POLICY, SpanRefinementPolicy
 
 logger = logging.getLogger("benchmark")
 
@@ -147,6 +149,8 @@ def run_benchmarks(
     device: str = "cuda:0",
     model_size: str = "turbo",
     batch_size: int = 1,
+    prompt_policy: Optional[PromptSteeringPolicy] = None,
+    span_refinement_policy: Optional[SpanRefinementPolicy] = None,
 ) -> None:
     """
     Runs evaluation against all active, verified gold-standard reference transcripts
@@ -178,6 +182,8 @@ def run_benchmarks(
             device=device,
             model_size=model_size,
             batch_size=batch_size,
+            prompt_policy=prompt_policy or DEFAULT_PROMPT_POLICY,
+            span_refinement_policy=span_refinement_policy or DEFAULT_SPAN_REFINEMENT_POLICY,
         )
 
         for item in pairs:

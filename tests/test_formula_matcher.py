@@ -7,6 +7,7 @@ import pytest
 
 from deeper_dhamma.config import DPD_DB_PATH
 from deeper_dhamma.formula_matcher import (
+    MonasticNameCorrector,
     NikayaTitleCorrector,
     PaliFormulaMatcher,
     formula_phonetic_key,
@@ -160,7 +161,9 @@ def test_corpus_chanting_variants_and_punctuation_preservation(raw_input: str, e
         "Namo Budaya is a lovely greeting.",
         "Namo tatsa bhagavato arahato itipiso bhagava.",
         "namo tasa, bhagavato, if you like. But let us continue.",
-        "Bhagavata Dhammo Dhammanga Namasami",
+        "The bhagavata dhammo teaching is profound.",
+        "Sangha, nama, sami",
+        "Sangha, Namassami",
     ],
 )
 def test_formula_matcher_false_positive_guards(safe_text: str):
@@ -202,3 +205,181 @@ def test_nikaya_title_corrector_disambiguation_and_guards():
         safe_out, safe_ch = corrector.correct_text(safe)
         assert safe_out == safe
         assert safe_ch == []
+
+
+def test_pb28872214_turn1_achim_bhamadhi_end_to_end():
+    """
+    Verifies pb28872214 turn 1 (1:55):
+    - 'Achim Bhamadhi,' (low-prob ASR words) -> 'Ajahn Brahmali,'
+    - Preserves trailing punctuation and 1:1 word-timing parity
+    - Idempotent under reset_from_raw=True and second apply_collocations pass
+    """
+    raw_text = "So anyhow, so people can leave. Achim Bhamadhi, you're by the door, aren't you? Are you already gone?"
+    words = [
+        {"word": " so", "start": 114.20, "end": 114.28, "prob": 0.845},
+        {"word": " anyhow,", "start": 114.28, "end": 114.40, "prob": 0.950},
+        {"word": " so", "start": 114.40, "end": 114.45, "prob": 0.950},
+        {"word": " people", "start": 114.45, "end": 114.54, "prob": 0.994},
+        {"word": " can", "start": 114.54, "end": 114.76, "prob": 0.995},
+        {"word": " leave.", "start": 114.76, "end": 114.92, "prob": 0.945},
+        {"word": " Achim", "start": 115.22, "end": 115.46, "prob": 0.709},
+        {"word": " Bhamadhi,", "start": 115.46, "end": 115.82, "prob": 0.411},
+        {"word": " you're", "start": 115.94, "end": 116.04, "prob": 0.992},
+        {"word": " by", "start": 116.04, "end": 116.20, "prob": 0.998},
+        {"word": " the", "start": 116.20, "end": 116.38, "prob": 0.997},
+        {"word": " door,", "start": 116.38, "end": 116.62, "prob": 0.999},
+        {"word": " aren't", "start": 116.74, "end": 116.88, "prob": 0.998},
+        {"word": " you?", "start": 116.88, "end": 117.02, "prob": 1.000},
+        {"word": " Are", "start": 118.66, "end": 119.18, "prob": 0.952},
+        {"word": " you", "start": 119.18, "end": 119.32, "prob": 1.000},
+        {"word": " already", "start": 119.32, "end": 119.60, "prob": 0.999},
+        {"word": " gone?", "start": 119.60, "end": 119.90, "prob": 1.000},
+    ]
+    segs = [{"start": 110.50, "end": 119.90, "text": raw_text, "words": words}]
+
+    pp = TranscriptPostProcessor()
+    processed, changes = pp.process_segments(segs)
+    expected = "So anyhow, so people can leave. Ajahn Brahmali, you're by the door, aren't you? Are you already gone?"
+    assert processed[0]["text"] == expected
+    assert processed[0]["raw_text"] == raw_text
+    assert len(processed[0]["words"]) == len(expected.split())
+    assert any(
+        c["category"] == "monastic_name"
+        and c["original"] == "Achim Bhamadhi"
+        and c["replacement"] == "Ajahn Brahmali"
+        for c in changes
+    )
+
+    reprocessed, changes2 = pp.process_segments(processed, reset_from_raw=True)
+    assert reprocessed[0]["text"] == expected
+    assert len(changes2) == len(changes)
+
+    no_op_text, no_op_changes = pp.apply_collocations(expected)
+    assert no_op_text == expected
+    assert no_op_changes == []
+
+
+@pytest.mark.parametrize(
+    ("raw_input", "expected"),
+    [
+        ("Achim Bhamadhi, you're by the door.", "Ajahn Brahmali, you're by the door."),
+        ("I think Acha Bhamadhi records those classes.", "I think Ajahn Brahmali records those classes."),
+        ("Ajahn Brahmari forgot something.", "Ajahn Brahmali forgot something."),
+        ("If you think you're Ajahn Bhumali.", "If you think you're Ajahn Brahmali."),
+        ("I don't always agree with Ajahn Ramali.", "I don't always agree with Ajahn Brahmali."),
+        ("Being Ajahn Brahm, being Ajahn Brahmadi.", "Being Ajahn Brahm, being Ajahn Brahmali."),
+        ("Thanks to Ajahn Brown's website.", "Thanks to Ajahn Brahm's website."),
+        ("I have to talk to Arjun Brown about this.", "I have to talk to Ajahn Brahm about this."),
+        ("Tomorrow Achim Brahm will be back.", "Tomorrow Ajahn Brahm will be back."),
+        ("With Ajahn Sumaito in Scotland.", "With Ajahn Sumedho in Scotland."),
+        ("Also Ajahn Sujata, my personal teacher.", "Also Ajahn Sujato, my personal teacher."),
+        ("My name's Bhante Sajjato.", "My name's Bhante Sujato."),
+        ("My name is Ajahn Santuti.", "My name is Ajahn Santutthi."),
+        ("Our abbot Ajahn Hasapanya.", "Our abbot Ajahn Hasapanna."),
+        ("Weekend retreat with Venerable Moodoo.", "Weekend retreat with Venerable Mudu."),
+        ("Get Venerable Sunio to fire away.", "Get Venerable Sunyo to fire away."),
+        ("As Venerable Sunya had it before.", "As Venerable Sunyo had it before."),
+        ("The Venerable Mahamogalana rose from meditation.", "The Venerable Mahamoggallana rose from meditation."),
+        ("The Venerable Rattapala seated at the root of a tree.", "The Venerable Ratthapala seated at the root of a tree."),
+        ("Approached the Venerable Samidhi.", "Approached the Venerable Samiddhi."),
+        ("When Ayya Kama walked past.", "When Ayya Khema walked past."),
+        ("Former abbot Ajahn Chakaro.", "Former abbot Ajahn Jagaro."),
+        ("Ajahn Liyam says that.", "Ajahn Liam says that."),
+        ("Myself and Bhante Bodhidatsha will go.", "Myself and Bhante Bodhidhaja will go."),
+    ],
+)
+def test_monastic_name_corrector_corpus_variants(raw_input: str, expected: str):
+    """Verifies generalized articulatory matching across real corpus title+name garblings."""
+    corrector = MonasticNameCorrector()
+    cleaned, changes = corrector.correct_text(raw_input)
+    assert cleaned == expected
+    assert len(changes) >= 1
+
+
+@pytest.mark.parametrize(
+    "safe_text",
+    [
+        "We always used to say Ajahn Mosquito.",
+        "That is my name, Ajahn Donut.",
+        "There is no Ajahn Api, there is no Ajahn Brahmali.",
+        "He was an amazing monk, Ajahn Singh Thong.",
+        "How many Ajahn Brahms does it take?",
+        "Venerable Sir we went to the monastery.",
+        "The Venerable One remained silent.",
+        "In the Bhikkhuni Samyutta, this amazing bhikkhuni.",
+        "And the Bhikkhu Sangyuta is the last one.",
+        "And the Venerable Bharadvaja became one of the Arahants.",
+        "The Venerable Kundadhana was seated.",
+        "This is Venerable Chi Kwong, born in Perth.",
+        "It was Ajahn Yana sending him off.",
+        "So like Ajahn Ram said you know.",
+        "Ajahn Mian, one of the forest monks.",
+        "Venerable Pasama was helping.",
+        "So Ajahn Chakko got the first try.",
+        "Arjun went home today.",
+        "Then the Blessed One told the venerable Ananda.",
+        "It's like Ajahn Kama. He'll come along.",
+        "As Bhante Sudhatta said earlier.",
+        "If you invited the great Venerable Chandawisudi to a meal.",
+    ],
+)
+def test_monastic_name_corrector_false_positive_guards(safe_text: str):
+    """Ensures nicknames, distinct elders, canonical Pali sutta terms, and prose are never rewritten."""
+    corrector = MonasticNameCorrector()
+    cleaned, changes = corrector.correct_text(safe_text)
+    assert cleaned == safe_text
+    assert changes == []
+
+
+@pytest.mark.parametrize(
+    "raw_chant,expected_chant",
+    [
+        (
+            "buddhang, dhammang, sangkhang, namah, sami So today we look at this sutta.",
+            "Buddham Dhammam Sangham namassami So today we look at this sutta.",
+        ),
+        (
+            "Dhatiyampi Buddhang Sarnangajami",
+            "Dutiyampi Buddham saranam gacchami",
+        ),
+        (
+            "tatyampi buddhang saranam kachami",
+            "Tatiyampi Buddham saranam gacchami",
+        ),
+        (
+            "Sanghang Saradangacami",
+            "Sangham saranam gacchami",
+        ),
+        (
+            "Swagato bhagavata dhammo Dhammang Namastami",
+            "Swagato bhagavata dhammo Dhammam namassami",
+        ),
+        (
+            "Bhagavata Dhammo Dhammanga Namasami",
+            "Bhagavata Dhammo Dhammam namassami",
+        ),
+        (
+            "Ano bhagavato savakasangho sanghang namami",
+            "Ano bhagavato savakasangho Sangham namami",
+        ),
+        (
+            "Supatipano Bhagavato Sawakasanggo Sanghangnamami",
+            "Supatipano Bhagavato Sawakasanggo Sangham namami",
+        ),
+    ],
+)
+def test_pali_formula_matcher_extended_chanting_and_homage(raw_chant: str, expected_chant: str):
+    """Verifies split namah-sami, gajami/kachami refuge, and evening homage chanting forms."""
+    matcher = PaliFormulaMatcher()
+    cleaned, changes = matcher.correct_text(raw_chant)
+    assert cleaned == expected_chant
+    assert len(changes) >= 1
+
+
+def test_pali_formula_matcher_does_not_rewrite_pali_grammar_discussion():
+    """Ensures non-chanting English/Pali discussion with Dhammang is left untouched."""
+    matcher = PaliFormulaMatcher()
+    prose = "You need Dhammang or Dhammena or something like that. So it's very hard to find things."
+    cleaned, changes = matcher.correct_text(prose)
+    assert cleaned == prose
+    assert changes == []

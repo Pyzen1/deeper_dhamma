@@ -345,46 +345,123 @@ class BuddhismLexiconDatabase:
         limit: int = 35,
     ) -> str:
         """
-        Generates a tailored comma-separated prompt string for Whisper's `initial_prompt`,
-        customizing doctrinal vocabulary to the identified speaker(s).
+        Generates a tailored comma-separated prompt string for Whisper's `initial_prompt`
+        or persistent steering, scoping monastic names and doctrinal vocabulary strictly
+        to the identified speaker(s) so solo talks do not drift toward other teachers.
         """
         if isinstance(teacher_slugs, str):
-            slugs = [teacher_slugs.lower()]
+            slugs = [teacher_slugs.lower()] if teacher_slugs.strip() else []
         elif teacher_slugs:
-            slugs = [s.lower() for s in teacher_slugs]
+            slugs = [str(s).strip().lower() for s in teacher_slugs if str(s).strip()]
         else:
             slugs = []
 
-        # Shared BSWA monastic baseline
-        terms = [
-            "Ajahn Brahm", "Ajahn Brahmali", "Bodhinyana", "Dhammaloka", "Dhammasara",
-            "Jhana Grove", "Rains Retreat", "Dhamma", "Sangha", "Buddha", "kamma", "sila", "panna",
+        shared_terms = [
+            "Bodhinyana", "Dhammaloka", "Dhammasara", "Jhana Grove",
+            "Rains Retreat", "Dhamma", "Sangha", "Buddha", "kamma", "sila", "panna",
         ]
 
-        is_brahm = any("brahm" in s and "brahmali" not in s for s in slugs) or not slugs
-        is_brahmali = any("brahmali" in s for s in slugs)
-        is_nun = any("vayama" in s or "hasapanna" in s or "nun" in s for s in slugs)
+        teacher_names: List[str] = []
+        if not slugs:
+            teacher_names.extend(["Ajahn Brahm", "Ajahn Brahmali"])
+            is_brahm = True
+            is_brahmali = False
+            is_sujato = False
+            is_nun = False
+            is_sutta_scholar = False
+            is_forest_meditation = False
+        else:
+            is_brahm = any("brahm" in s and "brahmali" not in s for s in slugs)
+            is_brahmali = any("brahmali" in s for s in slugs)
+            is_sujato = any("sujato" in s for s in slugs)
+            is_nun = any(
+                k in s for s in slugs for k in ("vayama", "hasapanna", "karunika", "ayya", "nun")
+            )
+            is_sutta_scholar = any(
+                k in s for s in slugs for k in ("sunyo", "appicchato", "appichato", "analayo", "bodhi")
+            )
+            is_forest_meditation = any(
+                k in s for s in slugs for k in ("khemavaro", "santutthi", "mudito", "jhanadhammo", "mettaji", "kusalo", "munissara")
+            )
+
+            if is_brahm:
+                teacher_names.append("Ajahn Brahm")
+            if is_brahmali:
+                teacher_names.append("Ajahn Brahmali")
+            if is_sujato:
+                teacher_names.append(
+                    "Bhante Sujato" if any("bhante" in s for s in slugs) else "Ajahn Sujato"
+                )
+
+            for s in slugs:
+                if "vayama" in s:
+                    teacher_names.append("Ayya Vayama")
+                elif "hasapanna" in s:
+                    teacher_names.append("Ajahn Hasapanna")
+                elif "karunika" in s:
+                    teacher_names.append("Ayya Karunika")
+                elif "sunyo" in s:
+                    teacher_names.append("Venerable Sunyo")
+                elif "appicchato" in s or "appichato" in s:
+                    teacher_names.append("Ajahn Appicchato")
+                elif (
+                    "unknown" not in s
+                    and "brahm" not in s
+                    and "sujato" not in s
+                ):
+                    formatted = " ".join(w.capitalize() for w in s.split("_") if w)
+                    if formatted:
+                        teacher_names.append(formatted)
+
+        terms: List[str] = teacher_names + shared_terms
 
         if is_brahm:
             terms.extend([
-                "jhana", "samadhi", "anapanasati", "nimitta", "piti", "sukha",
+                "Ajahn Chah", "jhana", "samadhi", "anapanasati", "nimitta", "piti", "sukha",
                 "ekaggata", "anatta", "anicca", "dukkha", "letting go", "stillness",
                 "kamacchanda", "byapada", "thina middha", "uddhacca kukkucca",
                 "vicikiccha", "five hindrances", "peaceful", "mindfulness", "bhavana",
+                "vitakka", "vicara", "nibbida", "Tathagata",
             ])
 
         if is_brahmali:
             terms.extend([
-                "vinaya", "patimokkha", "parajika", "sanghadisesa", "suttas",
+                "Ajahn Chah", "vinaya", "patimokkha", "parajika", "sanghadisesa", "suttas",
                 "Majjhima Nikaya", "Digha Nikaya", "Samyutta Nikaya", "Anguttara Nikaya",
                 "bhikkhu", "bhikkhuni", "Theravada", "SuttaCentral", "pali", "vassa",
                 "pavarana", "uposatha", "ariya sacca", "paticcasamuppada",
+                "vitakka", "nibbida", "sakkaya", "Tathagata",
+            ])
+
+        if is_sujato:
+            terms.extend([
+                "suttas", "SuttaCentral", "pali", "Theravada",
+                "Majjhima Nikaya", "Digha Nikaya", "Samyutta Nikaya", "Anguttara Nikaya",
+                "bhikkhu", "bhikkhuni", "Therigatha", "paticcasamuppada",
+                "Tathagata", "Sariputta", "Moggallana", "Ananda", "Vesali", "Savatthi",
             ])
 
         if is_nun:
             terms.extend([
                 "bhikkhuni", "upasika", "Dhammasara", "ordination", "Therigatha",
-                "siladhara", "garudhamma", "Ayya Vayama", "Ajahn Hasapanna",
+                "siladhara", "garudhamma", "suttas", "Tathagata",
+                "satipatthana", "samadhi", "jhana", "nibbana",
+            ])
+
+        if is_sutta_scholar:
+            terms.extend([
+                "suttas", "paticcasamuppada",
+                "Majjhima Nikaya", "Digha Nikaya", "Samyutta Nikaya", "Anguttara Nikaya",
+                "bhikkhu", "bhikkhuni", "Tathagata", "sakkaya", "vitakka", "vicara",
+                "nibbida", "khandha", "ayatana", "sankhara", "vinnana", "vedana", "sanna",
+                "nibbana", "ariya sacca",
+            ])
+
+        if is_forest_meditation:
+            terms.extend([
+                "Ajahn Chah", "jhana", "samadhi", "anapanasati", "nimitta", "piti", "sukha",
+                "sati", "satipatthana", "vipassana", "samatha", "anatta", "anicca",
+                "dukkha", "metta", "bhavana", "nibbana", "Tathagata",
             ])
 
         # Deduplicate while preserving order

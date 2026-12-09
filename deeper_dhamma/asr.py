@@ -12,6 +12,12 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 import numpy as np
 from faster_whisper import WhisperModel
 
+from deeper_dhamma.prompt_policy import (
+    DEFAULT_PROMPT_POLICY,
+    PromptSteeringPolicy,
+    resolve_whisper_prompt_kwargs,
+)
+
 logger = logging.getLogger("transcription")
 
 PALI_PROMPT = (
@@ -213,12 +219,14 @@ class Transcriber:
         batch_size: int = 1,
         cpu_threads: int = 8,
         local_files_only: bool = True,
+        prompt_policy: Optional[PromptSteeringPolicy] = None,
     ):
         self.device = device
         self.compute_type = compute_type
         self.initial_prompt = initial_prompt
         self.batch_size = batch_size
         self.cpu_threads = cpu_threads
+        self.prompt_policy = prompt_policy or DEFAULT_PROMPT_POLICY
         self._vad_lock = threading.Lock()
 
         if not local_files_only:
@@ -400,6 +408,7 @@ class Transcriber:
         show_progress: bool = True,
         progress_callback: Optional[Callable[[float, float, str], None]] = None,
         prepared_asr: Optional[Dict[str, Any]] = None,
+        prompt_policy: Optional[PromptSteeringPolicy] = None,
     ) -> List[Dict]:
         """
         Transcribes 16kHz mono float32 numpy audio.
@@ -407,14 +416,20 @@ class Transcriber:
         Displays an in-place live updating progress bar unless show_progress=False.
         """
         active_prompt = prompt or self.initial_prompt
+        active_policy = prompt_policy or self.prompt_policy
+        effective_initial_prompt, effective_hotwords = resolve_whisper_prompt_kwargs(
+            active_prompt,
+            hotwords,
+            active_policy,
+        )
         vad_params = dict(DEFAULT_VAD_PARAMS)
         if self.batched_pipeline is not None and vad_filter:
             segments_gen, _ = self.batched_pipeline.transcribe(
                 audio_16k_mono,
                 batch_size=self.batch_size,
                 language="en",
-                initial_prompt=active_prompt,
-                hotwords=hotwords,
+                initial_prompt=effective_initial_prompt,
+                hotwords=effective_hotwords,
                 vad_filter=vad_filter,
                 vad_parameters=vad_params,
                 word_timestamps=word_timestamps,
@@ -429,8 +444,8 @@ class Transcriber:
         ):
             segments_gen = self._transcribe_from_prepared(
                 prepared_asr=prepared_asr,
-                active_prompt=active_prompt,
-                hotwords=hotwords,
+                active_prompt=effective_initial_prompt,
+                hotwords=effective_hotwords,
                 word_timestamps=word_timestamps,
                 hallucination_silence_threshold=hallucination_silence_threshold,
                 condition_on_previous_text=condition_on_previous_text,
@@ -440,8 +455,8 @@ class Transcriber:
                 segments_gen, _ = self.model.transcribe(
                     audio_16k_mono,
                     language="en",
-                    initial_prompt=active_prompt,
-                    hotwords=hotwords,
+                    initial_prompt=effective_initial_prompt,
+                    hotwords=effective_hotwords,
                     vad_filter=vad_filter,
                     vad_parameters=vad_params,
                     word_timestamps=word_timestamps,

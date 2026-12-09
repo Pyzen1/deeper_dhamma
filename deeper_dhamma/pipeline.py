@@ -32,8 +32,33 @@ from deeper_dhamma.postprocess import TranscriptPostProcessor, pack_words_blob
 from deeper_dhamma.lexicon import BuddhismLexiconDatabase
 from deeper_dhamma.storage import TranscriptDatabase
 from deeper_dhamma.calibration import StreamSeekCalibrator
+from deeper_dhamma.prompt_policy import (
+    DEFAULT_PROMPT_POLICY,
+    PromptSteeringPolicy,
+    build_talk_prompt,
+)
+from deeper_dhamma.span_refine import (
+    DEFAULT_SPAN_REFINEMENT_POLICY,
+    SpanRefinementPolicy,
+    refine_suspect_spans,
+)
 
 logger = logging.getLogger("pipeline")
+
+
+def build_asr_pipeline_version(
+    model_size: str,
+    prompt_policy: PromptSteeringPolicy,
+    span_policy: SpanRefinementPolicy,
+) -> str:
+    """Builds a canonical ASR provenance tag for `pipeline_state.db`."""
+    prompt_tag = prompt_policy.mode
+    if prompt_policy.enrich_from_title:
+        prompt_tag += "+title"
+    if prompt_policy.frame_as_prose:
+        prompt_tag += "+prose"
+    refine_tag = "|refine_v1" if span_policy.enabled else ""
+    return f"{model_size}|{prompt_tag}{refine_tag}"
 
 
 class TranscriptionPipeline:
@@ -49,10 +74,22 @@ class TranscriptionPipeline:
         batch_size: int = 1,
         cpu_threads: int = 8,
         check_updates: bool = False,
+        prompt_policy: Optional[PromptSteeringPolicy] = None,
+        span_refinement_policy: Optional[SpanRefinementPolicy] = None,
+        pass2_model_size: str = "large-v3",
     ):
+        self.prompt_policy = prompt_policy or DEFAULT_PROMPT_POLICY
+        self.span_refinement_policy = span_refinement_policy or DEFAULT_SPAN_REFINEMENT_POLICY
+        self.model_size = model_size
+        self.cpu_threads = cpu_threads
+        self.check_updates = check_updates
+        self.pass2_model_size = pass2_model_size
+        self._pass2_transcriber: Optional[Transcriber] = None
         logger.info(
             f"[*] Initializing TranscriptionPipeline components "
-            f"(model={model_size}, batch_size={batch_size}, cpu_threads={cpu_threads})..."
+            f"(model={model_size}, batch_size={batch_size}, cpu_threads={cpu_threads}, "
+            f"prompt_mode={self.prompt_policy.mode}, "
+            f"refine_spans={self.span_refinement_policy.enabled})..."
         )
         self.voiceprints_db = VoiceprintDatabase(voiceprints_db_path)
         self.encoder = SpeakerEncoder(device=device, check_updates=check_updates)
@@ -63,6 +100,7 @@ class TranscriptionPipeline:
             batch_size=batch_size,
             cpu_threads=cpu_threads,
             local_files_only=not check_updates,
+            prompt_policy=self.prompt_policy,
         )
         self.aligner = SpeakerAligner(voiceprint_db=self.voiceprints_db, encoder=self.encoder)
         self.profiler = SpeakerProfiler(voiceprint_db=self.voiceprints_db, encoder=self.encoder)
@@ -92,6 +130,25 @@ class TranscriptionPipeline:
                 logger.warning(f"Could not parse catalog file: {e}")
 
         logger.info("[✓] All pipeline components loaded and ready on GPU.")
+
+    def _get_pass2_transcriber(self) -> Transcriber:
+        """Lazily loads (or reuses) the Stage 2a Pass 2 Whisper model."""
+        if self.model_size == self.pass2_model_size:
+            return self.transcriber
+        if self._pass2_transcriber is None:
+            self._pass2_transcriber = Transcriber(
+                model_size=self.pass2_model_size,
+                device="cuda",
+                compute_type="float16",
+                batch_size=1,
+                cpu_threads=self.cpu_threads,
+                local_files_only=not self.check_updates,
+                prompt_policy=PromptSteeringPolicy(
+                    mode="persistent",
+                    enrich_from_title=True,
+                ),
+            )
+        return self._pass2_transcriber
 
     def prefetch_file(
         self,
@@ -334,9 +391,17 @@ class TranscriptionPipeline:
                 "filepath": str(audio_path.resolve()),
             }
 
-            # 3. Speech-to-Text with Teacher-Specific Prompt Steering (hotwords disabled to avoid logit-bias looping)
-            talk_prompt = self.lexicon_db.get_prompt_steering_terms(teacher_slugs=active_slugs, limit=30)
-            logger.info(f"    Transcribing with faster-whisper (sequential, float16, Silero VAD, {len(active_slugs)} teacher profile(s))...")
+            # 3. Speech-to-Text with Teacher-Specific Prompt Steering
+            talk_prompt = build_talk_prompt(
+                self.lexicon_db,
+                teacher_slugs=active_slugs,
+                episode_title=ep_title,
+                policy=self.prompt_policy,
+            )
+            logger.info(
+                f"    Transcribing with faster-whisper (sequential, float16, Silero VAD, "
+                f"{len(active_slugs)} teacher profile(s), prompt_mode={self.prompt_policy.mode})..."
+            )
             if on_gpu_asr_start is not None:
                 try:
                     on_gpu_asr_start()
@@ -352,6 +417,26 @@ class TranscriptionPipeline:
                 prepared_asr=prepared_asr,
             )
             logger.info(f"    ASR complete in {time.time() - t_asr0:.2f}s ({len(asr_segments)} segments).")
+
+            if self.span_refinement_policy.enabled and asr_segments:
+                pass2_tr = self._get_pass2_transcriber()
+                asr_segments, span_stats = refine_suspect_spans(
+                    audio_16k_mono=audio_np,
+                    pass1_segments=asr_segments,
+                    pass2_transcriber=pass2_tr,
+                    lexicon_db=self.lexicon_db,
+                    teacher_slugs=active_slugs,
+                    episode_title=ep_title,
+                    policy=self.span_refinement_policy,
+                )
+                if span_stats.get("flagged_spans"):
+                    logger.info(
+                        f"    Stage 2a span refinement: {span_stats['spans_replaced']}/"
+                        f"{span_stats['flagged_spans']} suspect span(s) refined "
+                        f"({span_stats['flagged_pct']:.1f}% audio in {span_stats['pass2_elapsed_sec']:.2f}s)."
+                    )
+            else:
+                span_stats = {"enabled": False, "flagged_spans": 0, "spans_replaced": 0, "flagged_pct": 0.0}
 
             attributed: List[Dict] = []
             term_changelog: List[Dict] = []
@@ -416,6 +501,27 @@ class TranscriptionPipeline:
                 year=str(year_val),
                 filename_stem=audio_path.stem,
                 terminology_changelog=term_changelog,
+            )
+
+            # 7b. Record ASR provenance metadata in pipeline_state.db
+            prov_version = build_asr_pipeline_version(
+                self.model_size,
+                self.prompt_policy,
+                self.span_refinement_policy,
+            )
+            self.db.pipeline_db.set_asr_provenance(
+                meta["id"],
+                prov_version,
+                metadata={
+                    "model_size": self.model_size,
+                    "prompt_mode": self.prompt_policy.mode,
+                    "enrich_from_title": self.prompt_policy.enrich_from_title,
+                    "refine_spans": self.span_refinement_policy.enabled,
+                    "pass2_model_size": self.pass2_model_size if self.span_refinement_policy.enabled else None,
+                    "flagged_spans": span_stats.get("flagged_spans", 0),
+                    "spans_replaced": span_stats.get("spans_replaced", 0),
+                    "flagged_pct": span_stats.get("flagged_pct", 0.0),
+                },
             )
 
             # 8. Export Compact Word Synchronization Binary BLOB (.bin) with VBR1 seek trailer

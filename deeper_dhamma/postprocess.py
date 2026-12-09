@@ -24,7 +24,11 @@ from deeper_dhamma.dpd_guard import (
     filter_dpd_context_keywords,
     select_best_phonetic_candidate,
 )
-from deeper_dhamma.formula_matcher import NikayaTitleCorrector, PaliFormulaMatcher
+from deeper_dhamma.formula_matcher import (
+    MonasticNameCorrector,
+    NikayaTitleCorrector,
+    PaliFormulaMatcher,
+)
 from deeper_dhamma.lexicon import BuddhismLexiconDatabase, strip_diacritics
 from deeper_dhamma.terminology import TerminologyEditor
 
@@ -452,6 +456,7 @@ class TranscriptPostProcessor:
         sutta_corrector: Optional[DpdSuttaCitationCorrector] = None,
         formula_matcher: Optional[PaliFormulaMatcher] = None,
         nikaya_corrector: Optional[NikayaTitleCorrector] = None,
+        monastic_corrector: Optional[MonasticNameCorrector] = None,
     ):
         self.terminology_editor = terminology_editor or TerminologyEditor(lexicon_db_path)
         self.lexicon_db: BuddhismLexiconDatabase = self.terminology_editor.lexicon_db
@@ -464,6 +469,9 @@ class TranscriptPostProcessor:
         )
         self.formula_matcher = formula_matcher or PaliFormulaMatcher()
         self.nikaya_corrector = nikaya_corrector or NikayaTitleCorrector()
+        self.monastic_corrector = monastic_corrector or MonasticNameCorrector(
+            dpd_guard=self.dpd_guard,
+        )
         self._phonetic_index: Optional[Dict[str, List[Dict]]] = None
         self._known_pali_plains: Set[str] = set()
 
@@ -569,6 +577,9 @@ class TranscriptPostProcessor:
 
         cleaned, nikaya_changes = self.nikaya_corrector.correct_text(cleaned)
         _merge_changes(nikaya_changes)
+
+        cleaned, monastic_changes = self.monastic_corrector.correct_text(cleaned)
+        _merge_changes(monastic_changes)
 
         context_window = f"{surrounding_context} {cleaned}".strip()
 

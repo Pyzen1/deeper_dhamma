@@ -21,7 +21,9 @@ Subcommands:
 import argparse
 import json
 import logging
+import shutil
 import sys
+import time
 from pathlib import Path
 
 # Setup logging
@@ -141,6 +143,33 @@ def cmd_voiceprints(args):
     print()
 
 
+def _fmt_hms(seconds: float) -> str:
+    """Formats seconds into HH:MM:SS or MM:SS."""
+    secs_total = max(0, int(round(seconds)))
+    hrs, rem = divmod(secs_total, 3600)
+    mins, secs = divmod(rem, 60)
+    if hrs > 0:
+        return f"{hrs:02d}:{mins:02d}:{secs:02d}"
+    return f"{mins:02d}:{secs:02d}"
+
+
+def _format_batch_progress(done: int, total: int, elapsed_sec: float, width: int = 24) -> str:
+    """Formats a single-line batch progress bar with count, elapsed time, and ETA."""
+    safe_total = max(1, int(total))
+    clamped_done = min(safe_total, max(0, int(done)))
+    pct = min(100.0, max(0.0, (clamped_done / safe_total) * 100.0))
+    filled = int(round((pct / 100.0) * width))
+    bar = "=" * filled + "." * (width - filled)
+    elapsed_clamped = max(0.0, float(elapsed_sec))
+    if clamped_done >= safe_total:
+        eta_str = "00:00"
+    elif clamped_done <= 0 or elapsed_clamped <= 0.0:
+        eta_str = "--:--"
+    else:
+        eta_str = _fmt_hms((elapsed_clamped / clamped_done) * (safe_total - clamped_done))
+    return f"Batch: [{bar}] {pct:5.1f}% ({clamped_done}/{safe_total}) | Elapsed: {_fmt_hms(elapsed_clamped)} | ETA: {eta_str}"
+
+
 def cmd_transcribe(args):
     """Transcribes audio talks and indexes them into SQLite."""
     from deeper_dhamma.pipeline import TranscriptionPipeline
@@ -231,11 +260,25 @@ def cmd_transcribe(args):
         print("[✓] All target episodes have already been transcribed. Nothing to do.")
         return
 
+    from deeper_dhamma.prompt_policy import PromptSteeringPolicy
+    from deeper_dhamma.span_refine import SpanRefinementPolicy
+
+    raw_prompt_mode = getattr(args, "prompt_mode", "persistent")
+    prompt_mode = raw_prompt_mode if isinstance(raw_prompt_mode, str) else "persistent"
+    prompt_policy = PromptSteeringPolicy(
+        mode=prompt_mode,
+        enrich_from_title=(prompt_mode == "persistent"),
+    )
+    span_refinement_policy = SpanRefinementPolicy(
+        enabled=(getattr(args, "refine_spans", False) is True),
+    )
     pipeline = TranscriptionPipeline(
         device=args.device,
         model_size=getattr(args, "model_size", "turbo"),
         batch_size=getattr(args, "batch_size", 1),
         check_updates=getattr(args, "check_updates", False),
+        prompt_policy=prompt_policy,
+        span_refinement_policy=span_refinement_policy,
     )
 
     completed = 0
@@ -248,6 +291,7 @@ def cmd_transcribe(args):
     prefetch_executor = ThreadPoolExecutor(max_workers=1) if len(to_process) > 1 else None
     next_prefetch_future = None
 
+    batch_start = time.time()
     try:
         for idx, f in enumerate(to_process, 1):
             print(f"\n[{idx}/{len(to_process)}] Processing: {f.name}")
@@ -313,6 +357,9 @@ def cmd_transcribe(args):
                 failed += 1
                 logger.error(f"    [!] Error transcribing {f.name}: {e}")
                 _trigger_next_prefetch()
+
+            if show_progress and len(to_process) > 1:
+                print(f"    {_format_batch_progress(idx, len(to_process), time.time() - batch_start)}")
     finally:
         if prefetch_executor is not None:
             prefetch_executor.shutdown(wait=False, cancel_futures=True)
@@ -561,11 +608,25 @@ def cmd_lexicon(args):
 def cmd_benchmark(args):
     """Runs gold-standard benchmark evaluations."""
     from deeper_dhamma.benchmark import run_benchmarks
+    from deeper_dhamma.prompt_policy import PromptSteeringPolicy
+    from deeper_dhamma.span_refine import SpanRefinementPolicy
+
+    raw_prompt_mode = getattr(args, "prompt_mode", "persistent")
+    prompt_mode = raw_prompt_mode if isinstance(raw_prompt_mode, str) else "persistent"
+    prompt_policy = PromptSteeringPolicy(
+        mode=prompt_mode,
+        enrich_from_title=(prompt_mode == "persistent"),
+    )
+    span_refinement_policy = SpanRefinementPolicy(
+        enabled=(getattr(args, "refine_spans", False) is True),
+    )
     run_benchmarks(
         duration_sec=args.duration,
         device=args.device,
         model_size=getattr(args, "model_size", "turbo"),
         batch_size=getattr(args, "batch_size", 1),
+        prompt_policy=prompt_policy,
+        span_refinement_policy=span_refinement_policy,
     )
 
 
@@ -586,11 +647,25 @@ def cmd_test(args):
         sample_file = available[0]
 
     print(f"[*] Target audio file: {sample_file.name}")
+    from deeper_dhamma.prompt_policy import PromptSteeringPolicy
+    from deeper_dhamma.span_refine import SpanRefinementPolicy
+
+    raw_prompt_mode = getattr(args, "prompt_mode", "persistent")
+    prompt_mode = raw_prompt_mode if isinstance(raw_prompt_mode, str) else "persistent"
+    prompt_policy = PromptSteeringPolicy(
+        mode=prompt_mode,
+        enrich_from_title=(prompt_mode == "persistent"),
+    )
+    span_refinement_policy = SpanRefinementPolicy(
+        enabled=(getattr(args, "refine_spans", False) is True),
+    )
     pipeline = TranscriptionPipeline(
         device=args.device,
         model_size=getattr(args, "model_size", "turbo"),
         batch_size=getattr(args, "batch_size", 1),
         check_updates=getattr(args, "check_updates", False),
+        prompt_policy=prompt_policy,
+        span_refinement_policy=span_refinement_policy,
     )
 
     result = pipeline.process_file(
@@ -838,6 +913,188 @@ def cmd_postprocess(args):
     print("=" * 75)
 
 
+class _RefineProgressReporter:
+    """Renders live TTY and non-TTY progress updates for `main.py refine --run`."""
+
+    def __init__(self, file=None):
+        self.file = file or sys.stdout
+        self.is_tty = bool(hasattr(self.file, "isatty") and self.file.isatty())
+        self.work_start = None
+        self.last_emit = 0.0
+        self.last_bucket = -1
+        self.active_tty_line = False
+
+    def interrupt(self):
+        if self.active_tty_line:
+            self.file.write("\n")
+            self.file.flush()
+            self.active_tty_line = False
+
+    def __call__(self, event):
+        stage = event.get("stage")
+        total = int(event.get("episodes_total") or 0)
+        if stage == "init":
+            if total == 0:
+                self.file.write(
+                    "[i] No pending episodes to refine (all matching talks already stamped; use --force to re-run).\n"
+                )
+            else:
+                self.file.write(
+                    f"[*] Queued episodes: {total:,} (already-refined episodes skipped automatically)\n"
+                )
+            self.file.flush()
+            return
+
+        if total <= 0:
+            return
+
+        now = time.perf_counter()
+        if self.work_start is None:
+            self.work_start = now
+
+        now_mono = time.monotonic()
+        episodes_done = int(event.get("episodes_done") or 0)
+        ep_win_done = int(event.get("ep_win_done") or 0)
+        ep_win_total = int(event.get("ep_win_total") or 0)
+        ep_id = event.get("episode_id") or ""
+        dry_run = bool(event.get("dry_run", False))
+
+        frac_ep = float(episodes_done)
+        if stage != "episode_done" and ep_win_total > 0:
+            frac_ep += min(1.0, max(0.0, ep_win_done / ep_win_total))
+        frac_ep = min(float(total), max(0.0, frac_ep))
+        pct = (frac_ep / total) * 100.0
+        elapsed = max(0.0, now - self.work_start)
+
+        if episodes_done >= total and stage == "episode_done":
+            eta_str = "00:00"
+        elif frac_ep <= 0.05 or elapsed < 0.5:
+            eta_str = "--:--"
+        else:
+            eta_str = _fmt_hms((elapsed / frac_ep) * max(0.0, total - frac_ep))
+
+        cols = shutil.get_terminal_size((100, 24)).columns
+        bar_w = 20 if cols >= 105 else 12
+        filled = int(round((pct / 100.0) * bar_w))
+        bar = "=" * filled + "." * (bar_w - filled)
+
+        if dry_run:
+            win_flagged = int(event.get("total_windows_flagged") or 0)
+            line = (
+                f"[*] [{bar}] {pct:5.1f}% | Ep {episodes_done:,}/{total:,} | "
+                f"flagged: {win_flagged:,} win | ETA: {eta_str} | {ep_id}"
+            )
+        else:
+            ep_cur = episodes_done if stage == "episode_done" else min(total, episodes_done + 1)
+            upd = int(event.get("episodes_updated") or 0)
+            repl = int(event.get("total_windows_replaced") or 0)
+            if cols >= 105:
+                line = (
+                    f"[*] [{bar}] {pct:5.1f}% | Ep {ep_cur:,}/{total:,} (w {ep_win_done}/{ep_win_total}) | "
+                    f"upd: {upd:,} | repl: {repl:,} | ETA: {eta_str} | {ep_id}"
+                )
+            else:
+                line = f"[*] [{bar}] {pct:4.1f}% | {ep_cur}/{total} ({ep_win_done}/{ep_win_total}) | ETA {eta_str} | {ep_id}"
+
+        is_complete = (stage == "episode_done" and episodes_done >= total)
+        if self.is_tty:
+            is_first = (episodes_done == 1 and stage == "episode_done") or (stage == "episode_start" and episodes_done == 0)
+            if not is_complete and not is_first and (now_mono - self.last_emit) < 0.08:
+                return
+            self.last_emit = now_mono
+            rendered = line[: max(20, cols - 1)].ljust(max(20, cols - 1))
+            self.file.write(f"\r{rendered}")
+            self.active_tty_line = True
+            if is_complete:
+                self.file.write("\n")
+                self.active_tty_line = False
+            self.file.flush()
+        else:
+            if stage != "episode_done":
+                return
+            bucket = episodes_done if total <= 20 else int((episodes_done * 10) // total)
+            if is_complete or bucket > self.last_bucket:
+                self.last_bucket = bucket
+                self.file.write(line + "\n")
+                self.file.flush()
+
+
+def cmd_refine(args):
+    """Surgically refines suspect Pāḷi/low-confidence spans in existing archive transcripts."""
+    if not getattr(args, "run", False):
+        if hasattr(args, "subparser"):
+            args.subparser.print_help()
+        return
+
+    from deeper_dhamma.refine import refine_archive_episodes
+
+    dry_run = getattr(args, "dry_run", False)
+    mode_str = "DRY RUN (CPU Scan Only)" if dry_run else "LIVE GPU REFINEMENT"
+    print("=" * 75)
+    print(f"BSWA Deeper Dhamma: Surgical Suspect-Span Refinement ({mode_str})")
+    print("=" * 75)
+
+    reporter = _RefineProgressReporter()
+    try:
+        summary = refine_archive_episodes(
+            transcripts_db_path=getattr(args, "db", TRANSCRIPTS_DB_PATH),
+            archive_dir=getattr(args, "archive_dir", ARCHIVE_DIR),
+            episode_ids=getattr(args, "id", None),
+            year=getattr(args, "year", None),
+            sutta_only=bool(getattr(args, "sutta_only", False)),
+            residual_only=bool(getattr(args, "residual_only", False)),
+            limit=getattr(args, "limit", None),
+            dry_run=dry_run,
+            force=bool(getattr(args, "force", False)),
+            model_size=getattr(args, "model_size", "large-v3"),
+            device=getattr(args, "device", "cuda:0"),
+            event_callback=reporter,
+        )
+    except KeyboardInterrupt:
+        reporter.interrupt()
+        print("\n[!] Refinement cancelled by user (Ctrl+C). Stopped safely.")
+        print("[i] Completed episodes are already saved and stamped; re-running the same command will resume automatically.")
+        sys.exit(130)
+
+    print(f"[*] Provenance tag:           {summary['target_version']}")
+    print(f"[*] Episodes scanned:         {summary['episodes_scanned']:,}")
+    print(f"[*] Episodes with suspects:   {summary['episodes_with_suspects']:,}")
+    if not dry_run:
+        print(f"[*] Episodes updated:         {summary['episodes_updated']:,}")
+        print(f"[*] Missing audio skipped:    {summary['episodes_skipped_missing_audio']:,}")
+    print(f"[*] Flagged windows:          {summary['total_windows_flagged']:,}")
+    if not dry_run:
+        print(f"[*] Windows replaced:         {summary['total_windows_replaced']:,}")
+        rejected_n = summary.get("total_windows_rejected", 0)
+        rej_map = summary.get("rejection_reasons") or {}
+        if rejected_n > 0:
+            breakdown = ", ".join(f"{k}: {v:,}" for k, v in sorted(rej_map.items(), key=lambda kv: (-kv[1], kv[0])))
+            print(f"[*] Windows rejected:         {rejected_n:,} ({breakdown})")
+        else:
+            print(f"[*] Windows rejected:         {rejected_n:,}")
+    print(
+        f"[*] Flagged audio:            {summary['total_flagged_sec'] / 3600.0:.2f}h / "
+        f"{summary['total_audio_sec'] / 3600.0:.2f}h ({summary['flagged_pct']:.2f}%)"
+    )
+    print(f"[*] Est. Pass 2 GPU time:     ~{summary['estimated_gpu_minutes']:.1f} min")
+    print(f"[*] Elapsed wall time:        {summary['elapsed_sec']:.2f}s")
+
+    for item in summary["details"][:15]:
+        if dry_run:
+            print(
+                f"  - {item['episode_id']}: {item['flagged_windows']} window(s), "
+                f"{item['flagged_sec']:.1f}s flagged | {item['title'][:65]}"
+            )
+        else:
+            print(
+                f"  - {item['episode_id']}: {item['windows_replaced']}/{item['flagged_windows']} window(s) "
+                f"-> v{item['transcript_version']} | {item['title'][:65]}"
+            )
+    if len(summary["details"]) > 15:
+        print(f"  ... and {len(summary['details']) - 15} more episode(s).")
+    print("=" * 75)
+
+
 def cmd_serve(args):
     """Launches the in-browser static web application (redirects to web preview)."""
     if not getattr(args, "run", False):
@@ -952,6 +1209,18 @@ def main(argv=None):
     p_trans.add_argument("--retry-errors", action="store_true", help="Retry transcribing episodes with previous recorded errors")
     p_trans.add_argument("--no-progress", action="store_true", help="Disable the live updating transcription progress bar")
     p_trans.add_argument("--check-updates", action="store_true", help="Check Hugging Face Hub for newer model snapshots/checkpoints before running")
+    p_trans.add_argument(
+        "--prompt-mode",
+        choices=["persistent", "initial_only"],
+        default="persistent",
+        help="Whisper steering mode across 30s windows: 'persistent' (every window + title enrichment, default) or 'initial_only' (legacy window-0 rollback)",
+    )
+    p_trans.add_argument(
+        "--refine-spans",
+        action="store_true",
+        default=False,
+        help="Enable Stage 2a suspect-span Pass 2 refinement with large-v3 and dynamic lexicon context",
+    )
     p_trans.set_defaults(func=cmd_transcribe, subparser=p_trans)
 
     # 3b. Postprocess
@@ -985,6 +1254,33 @@ def main(argv=None):
         help="Path to SQLite transcripts database",
     )
     p_post.set_defaults(func=cmd_postprocess, subparser=p_post)
+
+    # 3c. Refine (Surgical In-Place Span Refinement)
+    p_refine = subparsers.add_parser(
+        "refine",
+        help="Surgically refine suspect Pali/low-confidence spans in existing archive transcripts",
+    )
+    p_refine.add_argument(
+        "--run", "-r",
+        action="store_true",
+        help="Execute surgical span refinement pass (required)",
+    )
+    p_refine.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Scan episode_raw_asr on CPU and report flagged windows/hours without GPU or DB writes",
+    )
+    p_refine.add_argument("--id", "-i", nargs="+", help="Specific episode ID(s) to refine (e.g. pbXXXX)")
+    p_refine.add_argument("--year", "-y", type=int, help="Filter episodes to refine by year")
+    p_refine.add_argument("--sutta-only", action="store_true", help="Restrict to Sutta / Vinaya / Nikaya talks")
+    p_refine.add_argument("--residual-only", action="store_true", help="Restrict to talks with residual distortion markers")
+    p_refine.add_argument("--limit", "-n", type=int, help="Limit number of episodes to scan/refine")
+    p_refine.add_argument("--force", action="store_true", help="Re-refine episodes even if provenance already matches")
+    p_refine.add_argument("--model-size", "-m", type=str, default="large-v3", help="Pass 2 Whisper model size (default: large-v3)")
+    p_refine.add_argument("--device", default="cuda:0", help="Compute device (default: cuda:0)")
+    p_refine.add_argument("--archive-dir", default=ARCHIVE_DIR, help="Audio archive directory")
+    p_refine.add_argument("--db", default=TRANSCRIPTS_DB_PATH, help="Path to SQLite transcripts database")
+    p_refine.set_defaults(func=cmd_refine, subparser=p_refine)
 
     # 4. Search
     p_search = subparsers.add_parser("search", help="Full-text search across transcripts")
@@ -1032,6 +1328,18 @@ def main(argv=None):
     p_bench.add_argument("--batch-size", "-b", type=int, default=1, help="Batch size for inference (default: 1)")
     p_bench.add_argument("--model-size", "-m", type=str, default="turbo", help="Whisper model size (default: turbo)")
     p_bench.add_argument("--device", default="cuda:0", help="Compute device (default: cuda:0)")
+    p_bench.add_argument(
+        "--prompt-mode",
+        choices=["persistent", "initial_only"],
+        default="persistent",
+        help="Whisper steering mode across 30s windows: 'persistent' (every window + title enrichment, default) or 'initial_only' (legacy window-0 rollback)",
+    )
+    p_bench.add_argument(
+        "--refine-spans",
+        action="store_true",
+        default=False,
+        help="Enable Stage 2a suspect-span Pass 2 refinement with large-v3 and dynamic lexicon context",
+    )
     p_bench.set_defaults(func=cmd_benchmark, subparser=p_bench)
 
     # 9. Test
