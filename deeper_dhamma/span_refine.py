@@ -341,11 +341,16 @@ _SPOKEN_BUDDHIST_TRIADS: FrozenSet[FrozenSet[str]] = frozenset({
     frozenset({"metta", "karuna", "mudita"}),
 })
 
+_CANONICAL_HOMAGE_TOKENS: FrozenSet[str] = frozenset({
+    "namo", "tassa", "bhagavato", "arahato", "sammasambuddhassa",
+})
+
 
 def _find_consecutive_ngram_repeat(words: Sequence[str]) -> Optional[Tuple[str, ...]]:
     """
     Linear-time scan for consecutive repeated n-grams over normalized lowercase words.
-    Detects 1-grams repeated >= 4 times and 2..8-grams repeated >= 3 times.
+    Detects 1-grams repeated >= 4 times and 2..8-grams repeated >= 3 times
+    (allowing up to 3x repetitions of the canonical opening homage chant).
     """
     n_words = len(words)
     if n_words < 4:
@@ -366,6 +371,13 @@ def _find_consecutive_ngram_repeat(words: Sequence[str]) -> Optional[Tuple[str, 
                 tuple(words[i + n : i + 2 * n]) == gram
                 and tuple(words[i + 2 * n : i + span]) == gram
             ):
+                if set(gram).issubset(_CANONICAL_HOMAGE_TOKENS):
+                    has_fourth = (
+                        i + 4 * n <= n_words
+                        and tuple(words[i + span : i + 4 * n]) == gram
+                    )
+                    if not has_fourth:
+                        continue
                 return gram
 
     return None

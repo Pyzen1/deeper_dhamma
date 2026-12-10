@@ -328,5 +328,42 @@ Recommended phased archive remediation order (no database mutations performed du
 2. `python main.py refine --run --sutta-only` (`~3–4h` incremental across remaining sutta talks, skipping already-stamped `surgical_refine|large-v3|v1` episodes automatically).
 3. `python main.py refine --run` (`~258.8 min` total across all `2,944` flagged episodes; safely resumable via `episode_states.asr_pipeline_version` provenance tracking).
 
+---
+
+## 9. Full-Archive Surgical Refinement Completion & Hardened Pass 2 Guardrails (`2026-12-08` – `2026-12-09`)
+
+The full-archive surgical refinement pass (`python main.py refine --run`, provenance `surgical_refine|large-v3|v1`) completed across all **2,971 / 2,971** transcribed episodes (`0` unstamped) with **41,525** speech segments updated (`62,939 / 63,480` flagged windows replaced cumulatively):
+
+```text
++---------------------------+     +------------------------------------------+     +--------------------------------+
+|  Pass 2 `large-v3` Slice  | --> |  _pass2_output_is_valid(..., prompt=...) | --> | Splice 1:1 words + VBR1 intact |
+|  (vad_filter=False, <=26s)|     |  - Prompt-glossary leakage (raw [,;])    |     |  OR                            |
++---------------------------+     |  - YouTube outro hallucinations          |     | Fall back cleanly to Pass 1    |
+                                  |  - Non-Latin script leaks                |     | + record rejection_reasons     |
+                                  |  - Repetition loops (3x Namo Tassa OK)   |     +--------------------------------+
+                                  |  - Token-retention floor (>=55%, >=10w)  |
+                                  +------------------------------------------+
+```
+
+### 9.1 Hardened Pass 2 Guardrails & Telemetry
+- **Validation Guardrails ([deeper_dhamma/span_refine.py](../../deeper_dhamma/span_refine.py)):** `_pass2_output_is_valid(..., prompt=None)` now screens every Pass 2 and propagation window against:
+  1. **Prompt-glossary leakage (`prompt_leakage`):** `_has_prompt_leakage()` splits raw `p2_text` on `[,;]` *before* `strip_diacritics()` strips punctuation, catching comma-separated prompt echoes and high novel prompt-term density dumps while preserving legitimate spoken triads (`Buddha, Dhamma, Sangha`, `sila, samadhi, panna`, `anicca, dukkha, anatta`, `metta, karuna, mudita`).
+  2. **Whisper outro hallucinations (`whisper_hallucination`):** Rejects newly introduced YouTube/caption priors (`"Thank you for watching..."`, `"Please subscribe..."`, `"comment section"`, `"amara.org"`, etc.).
+  3. **Non-Latin script leaks (`non_latin_script_leak`):** Rejects newly introduced Cyrillic/Arabic/Indic/Thai/CJK/Hangul blocks while keeping Pāḷi Latin Extended diacritics untouched.
+  4. **Repetition loops (`repetition_loop`):** Linear-time `_find_consecutive_ngram_repeat()` catches new 1-grams repeated `>= 4x` and 2..8-grams repeated `>= 3x`, while exempting up to `3x` repetitions of canonical opening homage tokens (`_CANONICAL_HOMAGE_TOKENS`: `namo tassa bhagavato arahato sammasambuddhassa`).
+  5. **Silent token truncation (`truncated_length`):** Rejects windows with Pass 1 `>= 10` tokens that drop below `max(4, int(p1_tokens * 0.55))`.
+- **Rejection-Reason Telemetry ([deeper_dhamma/refine.py](../../deeper_dhamma/refine.py), [cli.py](../../deeper_dhamma/cli.py)):** Captures per-episode `windows_rejected` / `rejection_reasons` in `asr_metadata_json` and prints run totals in `refine --run` output (**199** bad windows blocked live across the final `1,006`-episode batch: `empty_pass2: 109`, `repetition_loop: 37`, `truncated_length: 23`, `prompt_leakage: 15`, `runaway_length: 13`, `non_latin_script_leak: 1`, `whisper_hallucination: 1`).
+
+### 9.2 Automated Surgical Scrub & Full-Archive Verification
+- **Hunk-Level Regression Scrub:** Against the verbatim pre-refinement snapshot (`scratch/dist_backup_pre_refine_2026-12-08/`), automated diff-hunk repair (`scratch/repair_refined_regressions_2026-12-08.py`) reverted corrupted hunks back to pristine Pass 1 words/timestamps while preserving valid Pāḷi rescues:
+  - Pre-hardening batch (`1,965` episodes): **325** episodes repaired (`420` turns, `414` hunks reverted, `1,226` valid hunks preserved), followed by selective GPU re-refinement of `10` residual episodes (`9` updated, `67/78` windows).
+  - Final batch (`1,001` episodes): **60** episodes repaired (`71` turns, `72` hunks reverted, `249` valid hunks preserved); re-scan confirmed **0 / 1,001** remaining regressions.
+- **Full-Archive Read-Only Audit (`2,971` episodes):**
+  - `0` segment count mismatches, `0` wiped-to-empty segments, `0` timestamp inversions, `0` non-monotonic `start_sec`.
+  - `0` `words_blob` token-count mismatches, `0` lost `VBR1` trailers (`397` checked).
+  - `0` newly introduced prompt-glossary leaks, `0` Whisper YouTube hallucinations, `0` non-Latin script leaks; all 3 *Namo Tassa* opening homage rescues (`pb22420656`, `pb22660354`, `pb22853125`) preserved.
+  - Tracked residual known-error terms across all 2,971 talks dropped **77.9%** (`376 -> 83`, `-293`).
+
+
 
 

@@ -576,5 +576,21 @@ def test_pass2_output_is_valid_rejects_prompt_leak_hallucinations_truncation_and
     )
     assert ok and reason == "ok"
 
+    # Canonical 3x opening homage chant passes; 4x still rejected as repetition_loop
+    homage_line = "Namo tassa bhagavato arahato sammasambuddhassa."
+    ok, reason = _pass2_output_is_valid(
+        [{"text": "Namo tassa bhagavato arahato sammasambuddhassa. Namo tassa bhagavato arahato sammasambuddhassa. Namo tassa bhaga..."}],
+        [{"text": f"{homage_line} {homage_line} {homage_line}"}],
+        prompt=brahm_prompt,
+    )
+    assert ok and reason == "ok"
+
+    ok, reason = _pass2_output_is_valid(
+        [{"text": f"{homage_line} {homage_line} {homage_line}"}],
+        [{"text": f"{homage_line} {homage_line} {homage_line} {homage_line}"}],
+        prompt=brahm_prompt,
+    )
+    assert not ok and reason == "repetition_loop"
+
 
 

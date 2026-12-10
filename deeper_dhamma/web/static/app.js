@@ -61,8 +61,8 @@
     playingEpisode: null,
     currentMediaUrl: '',
     playbackSpeed: 1.0,
-    activeTab: 'search-view',
-    previousTab: 'search-view',
+    activeTab: 'home-view',
+    previousTab: 'home-view',
     historyDepth: 0,
     stats: null,
     teachers: {},
@@ -429,7 +429,7 @@
       const hash = window.location.hash.replace(/^#\/?/, '').trim();
       const pathname = window.location.pathname.replace(/^\/+/, '').trim();
 
-      let route = 'search';
+      let route = 'home';
       let id = null;
       const params = {};
 
@@ -463,7 +463,7 @@
           id = segments[talkIdx + 1].trim();
         } else if (segments.length > 0) {
           const last = segments[segments.length - 1];
-          if (['browse', 'lexicon', 'documents', 'search', 'bookmarks', 'about', 'notes'].includes(last)) {
+          if (['home', 'browse', 'lexicon', 'documents', 'search', 'bookmarks', 'about', 'notes'].includes(last)) {
             route = last;
           }
         }
@@ -515,6 +515,7 @@
 
       switch (route) {
         case 'home':
+        default:
           switchTab('home-view', { skipHistory: true });
           break;
 
@@ -526,7 +527,7 @@
             } : null;
             await openTranscriptDrawer(id, targetOpts, { skipHistory: true });
           } else {
-            this.navigate('search', true);
+            this.navigate('home', true);
           }
           break;
 
@@ -576,8 +577,7 @@
           switchTab('notes-view', { skipHistory: true });
           break;
 
-        case 'search':
-        default: {
+        case 'search': {
           if (typeof DD.applySearchParamsFromRoute === 'function') {
             DD.applySearchParamsFromRoute(params);
           }
@@ -842,7 +842,8 @@
         await router.handleRoute();
       } else {
         await loadBrowseCatalog();
-        window.history.replaceState({ route: '#search' }, '', '#search');
+        switchTab('home-view', { skipHistory: true });
+        window.history.replaceState({ route: '#home' }, '', '#home');
       }
 
       isAppBootComplete = true;
@@ -1239,7 +1240,7 @@
         if (state.historyDepth > 0 && window.location.hash.startsWith('#talk/')) {
           window.history.back();
         } else {
-          switchTab(state.previousTab || 'search-view');
+          switchTab(state.previousTab || 'home-view');
         }
       });
     }
@@ -1671,7 +1672,7 @@
           if (state.historyDepth > 0 && window.location.hash.startsWith('#talk/')) {
             window.history.back();
           } else {
-            switchTab(state.previousTab || 'search-view');
+            switchTab(state.previousTab || 'home-view');
           }
           return;
         }
@@ -1687,6 +1688,9 @@
       // 'Ctrl+K' or 'Cmd+K' to focus search from anywhere
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        if (state.activeTab !== 'search-view') {
+          switchTab('search-view');
+        }
         if (els.searchInput) {
           els.searchInput.focus();
           els.searchInput.select();
@@ -1700,9 +1704,14 @@
         if (state.activeTab === 'browse-view' && els.browseTitleInput) {
           els.browseTitleInput.focus();
           els.browseTitleInput.select();
-        } else if (els.searchInput) {
-          els.searchInput.focus();
-          els.searchInput.select();
+        } else {
+          if (state.activeTab !== 'search-view') {
+            switchTab('search-view');
+          }
+          if (els.searchInput) {
+            els.searchInput.focus();
+            els.searchInput.select();
+          }
         }
         return;
       }
@@ -1790,7 +1799,7 @@
         'documents-view': docRoute,
         'about-view': 'about',
         'notes-view': 'notes',
-        'transcript-view': state.currentEpisode ? `talk/${state.currentEpisode.id}` : 'search',
+        'transcript-view': state.currentEpisode ? `talk/${state.currentEpisode.id}` : 'home',
       };
       const targetRoute = tabToRouteMap[viewId];
       if (targetRoute) {
