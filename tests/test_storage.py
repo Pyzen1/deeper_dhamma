@@ -706,3 +706,192 @@ def test_transcript_versioning_lifecycle_and_exports(tmp_path: Path):
     js = tdb.generate_json("pb_ver_01")
     assert js["transcript_version"] == 2
     assert "words_blob" not in js
+
+
+def test_pipeline_state_normalized_schema_and_root_relocation(tmp_path: Path):
+    """
+    Verifies the normalized FK schema (`archive_roots` -> `archive_files` -> `episode_states`
+    -> `episode_raw_asr` / `pipeline_error_history`), file deduplication, and 1-row archive
+    root relocation.
+    """
+    pdb = PipelineStateDatabase(tmp_path / "normalized_pipe.db")
+    old_root = tmp_path / "old_archive"
+    new_root = tmp_path / "bswa_archive" / "bswa_podcast"
+
+    pdb.register_archive_root("bswa_podcast", old_root)
+    shared_path = str(old_root / "2026" / "2026-01-01_shared_talk.mp3")
+
+    pdb.upsert_file_state(
+        episode_uid="pb_dup_1",
+        title="Shared Talk A",
+        filepath=shared_path,
+        year=2026,
+        is_transcribed=1,
+    )
+    pdb.upsert_file_state(
+        episode_uid="pb_dup_2",
+        title="Shared Talk B",
+        filepath=shared_path,
+        year=2026,
+        is_transcribed=0,
+    )
+    pdb.save_raw_asr("pb_dup_1", [{"start": 0.0, "end": 1.0, "speaker": "ajahn_brahm", "text": "Hello."}])
+    pdb.record_error(
+        episode_id="pb_dup_2",
+        error_message="Decode glitch",
+        operation="audit",
+        filepath=shared_path,
+        year=2026,
+    )
+
+    with pdb._get_connection() as conn:
+        assert conn.execute("PRAGMA foreign_key_check;").fetchall() == []
+        for tbl in (
+            "archive_roots",
+            "archive_files",
+            "episode_states",
+            "episode_raw_asr",
+            "pipeline_error_history",
+        ):
+            cols_info = conn.execute(f"PRAGMA table_info({tbl});").fetchall()
+            pk_col = next(r[1] for r in cols_info if r[5] == 1)
+            assert pk_col == "id"
+
+        es_cols = {r[1] for r in conn.execute("PRAGMA table_info(episode_states);").fetchall()}
+        raw_cols = {r[1] for r in conn.execute("PRAGMA table_info(episode_raw_asr);").fetchall()}
+        peh_cols = {r[1] for r in conn.execute("PRAGMA table_info(pipeline_error_history);").fetchall()}
+        assert "filepath" not in es_cols and "filename_stem" not in es_cols
+        assert "episode_uid" not in raw_cols and "episode_state_id" in raw_cols
+        assert "episode_uid" not in peh_cols and "filepath" not in peh_cols
+
+        af_count = conn.execute("SELECT COUNT(*) FROM archive_files;").fetchone()[0]
+        assert af_count == 1, "Shared filepath must deduplicate to a single archive_files row"
+
+        af_ids = [
+            r[0]
+            for r in conn.execute(
+                "SELECT archive_file_id FROM episode_states WHERE episode_uid IN ('pb_dup_1', 'pb_dup_2');"
+            ).fetchall()
+        ]
+        assert len(set(af_ids)) == 1
+
+    # Relocate the archive root via a single-row update
+    pdb.register_archive_root("bswa_podcast", new_root)
+    expected_new_path = str(new_root / "2026" / "2026-01-01_shared_talk.mp3")
+
+    assert pdb.get_filepath("pb_dup_1") == expected_new_path
+    assert pdb.get_filepath("pb_dup_2") == expected_new_path
+    assert pdb.get_filepath_map()["pb_dup_1"] == expected_new_path
+    history = pdb.list_error_history(status="active")
+    assert len(history) == 1
+    assert history[0]["filepath"] == expected_new_path
+
+
+def test_pipeline_state_legacy_schema_migration(tmp_path: Path):
+    """
+    Verifies automatic, idempotent in-place migration of a legacy denormalized
+    `pipeline_state.db` into the normalized FK schema with zero data loss.
+    """
+    import zlib, json
+
+    legacy_db = tmp_path / "legacy_pipe.db"
+    conn = sqlite3.connect(str(legacy_db))
+    with conn:
+        conn.executescript(
+            """
+            CREATE TABLE episode_states (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                episode_uid TEXT UNIQUE NOT NULL,
+                title TEXT,
+                filepath TEXT,
+                filename_stem TEXT,
+                year INTEGER,
+                is_transcribed INTEGER DEFAULT 0,
+                is_excluded INTEGER DEFAULT 0,
+                exclusion_reason TEXT,
+                last_error TEXT,
+                last_error_at TEXT,
+                last_error_op TEXT,
+                asr_pipeline_version TEXT,
+                asr_metadata_json TEXT,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE episode_raw_asr (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                episode_uid TEXT UNIQUE NOT NULL,
+                raw_segments_zlib BLOB NOT NULL,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE pipeline_error_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                episode_uid TEXT NOT NULL,
+                filepath TEXT,
+                operation TEXT NOT NULL,
+                error_code TEXT,
+                error_message TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                resolution TEXT,
+                detected_at TEXT NOT NULL,
+                resolved_at TEXT
+            );
+            """
+        )
+        shared_fp = r"C:\bswa\archive\deeperdhamma\2012\standalone\2012-01-01_talk.mp3"
+        conn.execute(
+            """
+            INSERT INTO episode_states (
+                id, episode_uid, title, filepath, filename_stem, year, is_transcribed,
+                asr_pipeline_version, asr_metadata_json
+            ) VALUES (10, 'pb100', 'Talk A', ?, '2012-01-01_talk', 2012, 1, 'v1', '{"m":"turbo"}');
+            """,
+            (shared_fp,),
+        )
+        conn.execute(
+            """
+            INSERT INTO episode_states (
+                id, episode_uid, title, filepath, filename_stem, year, is_transcribed,
+                last_error, last_error_at, last_error_op
+            ) VALUES (11, 'pb101', 'Talk A Dup', ?, '2012-01-01_talk', 2012, 0,
+                      'Decode failed', '2026-01-02T00:00:00Z', 'transcribe');
+            """,
+            (shared_fp,),
+        )
+        blob = zlib.compress(json.dumps([{"start": 0.0, "end": 1.0, "text": "Namo"}]).encode("utf-8"))
+        conn.execute(
+            "INSERT INTO episode_raw_asr (episode_uid, raw_segments_zlib) VALUES ('pb100', ?);",
+            (sqlite3.Binary(blob),),
+        )
+        conn.execute(
+            """
+            INSERT INTO pipeline_error_history (
+                episode_uid, filepath, operation, error_message, status, detected_at
+            ) VALUES ('pb101', ?, 'transcribe', 'Decode failed', 'active', '2026-01-02T00:00:00Z');
+            """,
+            (shared_fp,),
+        )
+        conn.execute(
+            """
+            INSERT INTO pipeline_error_history (
+                episode_uid, filepath, operation, error_message, status, resolution, detected_at, resolved_at
+            ) VALUES ('pb100', ?, 'audit', 'Old glitch', 'cleared', 'fixed', '2026-01-01T00:00:00Z', '2026-01-01T01:00:00Z');
+            """,
+            (shared_fp,),
+        )
+    conn.close()
+
+    # Open with PipelineStateDatabase -> triggers automatic migration
+    pdb = PipelineStateDatabase(legacy_db)
+    # Second open must be a clean no-op
+    pdb2 = PipelineStateDatabase(legacy_db)
+
+    assert pdb2.get_filepath("pb100") == shared_fp
+    assert pdb2.get_filepath("pb101") == shared_fp
+    assert pdb2.get_raw_asr("pb100")[0]["text"] == "Namo"
+    assert pdb2.get_asr_provenance("pb100")["asr_pipeline_version"] == "v1"
+    assert pdb2.get_error("pb101")["last_error"] == "Decode failed"
+    assert pdb2.get_error_history_counts() == {"active": 1, "cleared": 1}
+
+    with pdb2._get_connection() as c2:
+        assert c2.execute("PRAGMA foreign_key_check;").fetchall() == []
+        assert c2.execute("SELECT COUNT(*) FROM archive_files;").fetchone()[0] == 1
+        assert c2.execute("SELECT COUNT(*) FROM episode_states;").fetchone()[0] == 2

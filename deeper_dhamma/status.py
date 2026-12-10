@@ -3,7 +3,7 @@ Transcription Progress & Audio Catalog Availability Reporter for BSWA Deeper Dha
 
 Calculates and formats real-time metrics across:
 1. Podcast Catalog (catalog.json - published episodes on Podbean)
-2. Local Audio Archive (archive/ - downloaded MP3 and M4A files and archive.log)
+2. Local Audio Archive (ARCHIVE_DIR - downloaded MP3 and M4A files and archive.log)
 3. Canonical Transcripts Warehouse (dhamma_transcripts.db - SQLite & FTS5 search)
 """
 
@@ -618,7 +618,7 @@ def print_pending_files(data: Dict[str, Any], limit: int = 25) -> None:
 
     sample = pending[:limit]
     for idx, item in enumerate(sample, 1):
-        rel = item["path"].relative_to(ARCHIVE_DIR)
+        rel = item["path"].relative_to(ARCHIVE_DIR) if item["path"].is_relative_to(ARCHIVE_DIR) else item["path"]
         print(f"  {idx:>2}. [{item['year']}] {rel.name} ({item['teacher']})")
 
     if len(pending) > limit:

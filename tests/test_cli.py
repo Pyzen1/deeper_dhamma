@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 import pytest
 
+from deeper_dhamma.config import ARCHIVE_DIR
 from deeper_dhamma.cli import (
     cmd_audit,
     cmd_export,
@@ -230,7 +231,7 @@ def test_cmd_transcribe_execution_with_id_retranscribes():
     mock_args.year = None
     mock_args.series = None
     mock_args.all = False
-    mock_args.archive_dir = "archive"
+    mock_args.archive_dir = str(ARCHIVE_DIR)
     mock_args.device = "cpu"
     mock_args.model_size = "large-v3"
     mock_args.batch_size = 1
@@ -266,7 +267,7 @@ def test_cmd_transcribe_invalid_id_exits_with_error():
     mock_args.year = None
     mock_args.series = None
     mock_args.all = False
-    mock_args.archive_dir = "archive"
+    mock_args.archive_dir = str(ARCHIVE_DIR)
 
     with patch("sys.stdout", new_callable=StringIO) as mock_out:
         with pytest.raises(SystemExit) as exc_info:
@@ -287,7 +288,7 @@ def test_cmd_transcribe_keyboard_interrupt_exits_130():
     mock_args.year = None
     mock_args.series = None
     mock_args.all = False
-    mock_args.archive_dir = "archive"
+    mock_args.archive_dir = str(ARCHIVE_DIR)
     mock_args.device = "cpu"
     mock_args.model_size = "large-v3"
     mock_args.batch_size = 1

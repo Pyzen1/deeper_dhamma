@@ -13,7 +13,7 @@ In accordance with the monastic Vinaya and the living Buddhist tradition of gene
 
 - **Centralized Database Storage (`databases/`)**: 
   - `databases/dhamma_transcripts.db`: Canonical transcripts warehouse & zero-copy FTS5 search index (pure domain data keyed by `pbXXXXXXX`, zero local filepaths).
-  - `databases/pipeline_state.db`: Local operational ingestion state (archive filepaths, transcription & non-speech exclusion flags, and error logs; excluded from web distribution).
+  - `databases/pipeline_state.db`: Local operational ingestion state with normalized `archive_roots`/`archive_files`/`episode_states`/`episode_raw_asr`/`pipeline_error_history` FK tables and SQL views (excluded from web distribution).
   - `databases/voiceprints.db`: Era-tagged speaker embeddings gallery.
   - `databases/buddhism_lexicon.db`: Master Pali terminology, translation matrix, and phonetic rule definitions.
   - `databases/authoritative_ebt_compounds.db`: Authoritative EBT doctrinal compounds and ASR phonetic substitution rules (compiled into `buddhism_lexicon.db`).
@@ -95,7 +95,7 @@ The entire application runs through `python main.py` with standard subcommands:
 python main.py search "hindrances OR obstacles"
 
 # 2. Transcribe Audio (single file, specific year, series, or full archive across MP3/M4A/etc.)
-python main.py transcribe --file archive/2001/standalone/2001-08-15_the_five_hindrances_ajahn_brahm_15_august_2001.mp3
+python main.py transcribe --file C:\bswa\archive\deeperdhamma\2001\standalone\2001-08-15_the_five_hindrances_ajahn_brahm_15_august_2001.mp3
 python main.py transcribe --year 2001 --limit 5
 python main.py transcribe --all                 # Transcribe all pending archive talks (MP3 & M4A)
 python main.py transcribe --id pb10484679 --refine-spans  # Stage 2a suspect-span large-v3 Pass 2 refinement
@@ -134,7 +134,7 @@ python main.py lexicon --search "breathing mindfulness stillness"
 
 # 6. Autonomous Self-Correction & Synthetic Reference Curation
 python main.py curate --list            # List verified references and pending candidates
-python main.py curate archive/1997/1997_9_day_retreat/1997-05-23_...mp3 --duration 300 --auto-approve
+python main.py curate C:\bswa\archive\deeperdhamma\1997\1997_9_day_retreat\1997-05-23_...mp3 --duration 300 --auto-approve
 python main.py curate --approve 1997-05-23_1997_9_day_retreat_day_01_part_2_the_method_for_jhana_ajahn_brahmavamso
 
 # 7. Evaluate Accuracy against Gold-Standard Transcripts
@@ -183,10 +183,10 @@ deeper_dhamma/
 │   ├── authoritative_ebt_compounds.db # Authoritative EBT compounds & phrase rules
 │   ├── buddhism_lexicon.db     # Master SQLite Lexicon (SuttaCentral & BSWA authorities)
 │   ├── dhamma_transcripts.db   # Canonical SQLite domain warehouse & FTS5 search index
-│   ├── pipeline_state.db       # Local operational state (archive filepaths & error tracking)
+│   ├── pipeline_state.db       # Local operational state (normalized archive_roots/archive_files/episode_states FK schema)
 │   └── voiceprints.db          # Reference speaker embeddings gallery
 ├── deeper_dhamma/              # Consolidated Python package
-│   ├── config.py               # Model cache env vars & Windows CUDA DLL loading
+│   ├── config.py               # Model cache env vars, Windows CUDA DLLs & external archive path (C:\bswa\archive\deeperdhamma, overridable via DEEPER_DHAMMA_ARCHIVE_DIR)
 │   ├── cli.py                  # Subcommand router
 │   ├── build_lexicon.py        # Deterministic lexicon compiler from databases/sources/
 │   ├── catalog.py              # Monastic catalog & era determination

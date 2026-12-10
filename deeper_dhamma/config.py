@@ -42,7 +42,7 @@ if sys.platform == "win32":
 PACKAGE_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = PACKAGE_ROOT.parent
 
-ARCHIVE_DIR = PROJECT_ROOT / "archive"
+ARCHIVE_DIR = Path(os.environ.get("DEEPER_DHAMMA_ARCHIVE_DIR", r"C:\bswa\archive\deeperdhamma"))
 
 # Canonical set of supported audio extensions across archiving, discovery, and ASR
 SUPPORTED_AUDIO_EXTENSIONS = frozenset({".mp3", ".m4a", ".aac", ".mp4", ".m4b", ".opus", ".wav"})

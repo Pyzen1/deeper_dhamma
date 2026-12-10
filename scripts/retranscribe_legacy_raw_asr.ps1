@@ -155,7 +155,17 @@ else:
         "ORDER BY year ASC, date ASC, id ASC;"
     ).fetchall()
 
-raw_map = dict(pdb.execute("SELECT episode_uid, raw_segments_zlib FROM episode_raw_asr;").fetchall())
+raw_cols = {r[1] for r in pdb.execute("PRAGMA table_info(episode_raw_asr);").fetchall()}
+if "episode_state_id" in raw_cols:
+    raw_map = dict(
+        pdb.execute(
+            "SELECT es.episode_uid, r.raw_segments_zlib "
+            "FROM episode_raw_asr r "
+            "JOIN episode_states es ON es.id = r.episode_state_id;"
+        ).fetchall()
+    )
+else:
+    raw_map = dict(pdb.execute("SELECT episode_uid, raw_segments_zlib FROM episode_raw_asr;").fetchall())
 
 legacy_ids = []
 by_year = Counter()

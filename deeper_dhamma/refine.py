@@ -167,10 +167,23 @@ def _load_raw_asr_ro(pipeline_db_path: Path, episode_uid: str) -> Optional[List[
         return None
     conn = _read_only_connect(pipeline_db_path)
     try:
-        row = conn.execute(
-            "SELECT raw_segments_zlib FROM episode_raw_asr WHERE episode_uid = ? LIMIT 1;",
-            (episode_uid,),
-        ).fetchone()
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(episode_raw_asr);").fetchall()}
+        if "episode_state_id" in cols:
+            row = conn.execute(
+                """
+                SELECT r.raw_segments_zlib
+                FROM episode_raw_asr r
+                JOIN episode_states es ON es.id = r.episode_state_id
+                WHERE es.episode_uid = ?
+                LIMIT 1;
+                """,
+                (episode_uid,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT raw_segments_zlib FROM episode_raw_asr WHERE episode_uid = ? LIMIT 1;",
+                (episode_uid,),
+            ).fetchone()
         if not row or not row["raw_segments_zlib"]:
             return None
         return json.loads(zlib.decompress(bytes(row["raw_segments_zlib"])).decode("utf-8"))

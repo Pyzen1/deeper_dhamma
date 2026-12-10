@@ -97,11 +97,54 @@ While consolidating these files under a single `databases/` folder makes discove
   * `transcripts_fts`: SQLite FTS5 external content table with synchronization triggers on `speech_segments` enabling sub-5ms full-text search.
 
 ### 4. `pipeline_state.db`
-* **File:** `databases/pipeline_state.db`
+* **File:** `databases/pipeline_state.db` (~486 MB)
 * **Status:** Ignored by Git (local operational state, never exported to `dist/`)
 * **Python Interface:** `deeper_dhamma.storage.PipelineStateDatabase`
+* **Normalized Relational Schema:** Uses integer surrogate primary keys (`id INTEGER PRIMARY KEY AUTOINCREMENT`) and foreign-key constraints across all five tables so archive root relocations require a single-row `archive_roots` update and duplicate Podbean re-uploads sharing an audio file reference a single `archive_files` row:
+
+```text
++----------------------+       +------------------------------+
+|    archive_roots     | 1   * |        archive_files         |
++----------------------+------>+------------------------------+
+| id (PK)              |       | id (PK)                      |
+| slug (UNIQUE)        |       | archive_root_id (FK)         |
+| root_path (UNIQUE)   |       | relative_path (NOT NULL)     |
++----------------------+       | filename_stem                |
+                               | UNIQUE(archive_root_id,      |
+                               |        relative_path)        |
+                               +--------------+---------------+
+                                              | 1
+                                              |
+                                              v *
+                               +------------------------------+
+                               |        episode_states        |
+                               +------------------------------+
+                               | id (PK)                      |
+                               | episode_uid (UNIQUE)         |
+                               | archive_file_id (FK)         |
+                               | title, year, is_transcribed, |
+                               | is_excluded, last_error, ... |
+                               +--------------+---------------+
+                                              | 1
+                         +--------------------+--------------------+
+                         | *                                       | 1
+                         v                                         v
+          +------------------------------+          +------------------------------+
+          |    pipeline_error_history    |          |       episode_raw_asr        |
+          +------------------------------+          +------------------------------+
+          | id (PK)                      |          | id (PK)                      |
+          | episode_state_id (FK)        |          | episode_state_id (FK UNIQUE) |
+          | operation, error_code, ...   |          | raw_segments_zlib            |
+          +------------------------------+          +------------------------------+
+```
+
 * **Key Tables:**
-  * `episode_states`: Tracks local archive file paths (`filepath`), exclusion flags for untranscribable audio (`is_excluded`, `exclusion_reason`), and operational download/audit/transcription error states (`last_error`, `last_error_at`, `last_error_op`) keyed by surrogate primary key `id INTEGER PRIMARY KEY AUTOINCREMENT` and `episode_uid TEXT UNIQUE NOT NULL`. Decoupling local operational state from `dhamma_transcripts.db` ensures the domain database contains only genuinely transcribed talks and is always ready for static web publication without post-hoc scrubbing.
+  * `archive_roots`: Canonical archive base directories keyed by `slug` (`'deeperdhamma'` -> `C:\bswa\archive\deeperdhamma`, extensible to additional feeds such as `'bswa_podcast'`). Relocating an archive root via `register_archive_root(slug, root_path)` updates every derived path in one row.
+  * `archive_files`: Deduplicated relative file paths (`archive_root_id`, `relative_path`, `filename_stem`) with `UNIQUE(archive_root_id, relative_path)`.
+  * `episode_states`: Per-episode operational state (`episode_uid`, `archive_file_id` FK -> `archive_files(id)`, `is_transcribed`, `is_excluded`, `exclusion_reason`, `last_error*`, `asr_pipeline_version`, `asr_metadata_json`). Decoupling local operational state from `dhamma_transcripts.db` ensures the domain database contains only genuinely transcribed talks and is always ready for static web publication without post-hoc scrubbing.
+  * `episode_raw_asr`: Zlib-compressed pristine pre-postprocessing ASR segments and word probabilities (`episode_state_id` FK UNIQUE -> `episode_states(id) ON DELETE CASCADE`).
+  * `pipeline_error_history`: Chronological active and cleared download/audit/transcription error audit trail (`episode_state_id` FK -> `episode_states(id) ON DELETE CASCADE`).
+* **Convenience SQL Views:** `v_archive_files`, `v_episode_states`, `v_episode_raw_asr`, and `v_pipeline_error_history` reconstruct full `filepath` strings (`root_path` + `relative_path`) and join `episode_uid`/`title`/`year` automatically without duplicating string storage.
 
 ---
 

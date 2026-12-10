@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 import pytest
 
-from deeper_dhamma.config import PROJECT_ROOT, TRANSCRIPTS_DB_PATH
+from deeper_dhamma.config import ARCHIVE_DIR, TRANSCRIPTS_DB_PATH
 from deeper_dhamma.audio import get_id3_tag_size as get_id3_size
 
 
@@ -91,7 +91,7 @@ def test_remote_and_local_first_frame_sync():
     Verifies that the first MP3 MPEG audio frame sync occurs at the exact same
     byte offset in both the local archive file and the remote stream.
     """
-    sample_mp3 = PROJECT_ROOT / "archive/2026/2026_march_9_day_sutta_retreat/2026-03-28_2026_march_9_day_sutta_retreat_07_26_ajahn_brahmali_ayya_karunika.mp3"
+    sample_mp3 = ARCHIVE_DIR / "2026/2026_march_9_day_sutta_retreat/2026-03-28_2026_march_9_day_sutta_retreat_07_26_ajahn_brahmali_ayya_karunika.mp3"
     url = "https://mcdn.podbean.com/mf/web/a2vs36pe6kjbzbwe/7_Guided_Meditation_Q_A_-_8th6vwu3.mp3"
     
     if not sample_mp3.exists():
@@ -137,9 +137,28 @@ def test_operational_state_separated_from_transcript_db():
     )
 
     with tdb.pipeline_db._get_connection() as pconn:
-        state_cols = {r[1] for r in pconn.execute("PRAGMA table_info(episode_states)").fetchall()}
-        pk_col = next(r[1] for r in pconn.execute("PRAGMA table_info(episode_states)").fetchall() if r[5] == 1)
+        for tbl in (
+            "archive_roots",
+            "archive_files",
+            "episode_states",
+            "episode_raw_asr",
+            "pipeline_error_history",
+        ):
+            t_info = pconn.execute(f"PRAGMA table_info({tbl})").fetchall()
+            pk_col = next(r[1] for r in t_info if r[5] == 1)
+            assert pk_col == "id", f"{tbl} must use integer primary key `id`"
 
-    assert pk_col == "id", "episode_states must use integer primary key `id`"
-    assert {"id", "episode_uid", "filepath", "last_error", "last_error_at", "last_error_op"}.issubset(state_cols)
+        state_cols = {r[1] for r in pconn.execute("PRAGMA table_info(episode_states)").fetchall()}
+        view_cols = {r[1] for r in pconn.execute("PRAGMA table_info(v_episode_states)").fetchall()}
+
+    assert {
+        "id",
+        "episode_uid",
+        "archive_file_id",
+        "last_error",
+        "last_error_at",
+        "last_error_op",
+    }.issubset(state_cols)
+    assert "filepath" not in state_cols, "episode_states must normalize paths via archive_file_id FK"
+    assert {"filepath", "filename_stem"}.issubset(view_cols)
 

@@ -642,7 +642,7 @@ def cmd_test(args):
     if not sample_file or not sample_file.exists():
         available = discover_audio_files(ARCHIVE_DIR)
         if not available:
-            print("[-] No audio files found in archive/.")
+            print(f"[-] No audio files found in {ARCHIVE_DIR}.")
             sys.exit(1)
         sample_file = available[0]
 

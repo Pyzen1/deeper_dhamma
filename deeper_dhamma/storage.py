@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
@@ -100,9 +101,9 @@ def format_export_filename(episode_id: str, transcript_version: Optional[int], e
 
 class PipelineStateDatabase:
     """
-    Manages local operational state, disk audio file paths, transcription progress tracking,
-    and pipeline error logs in a separate database (databases/pipeline_state.db) so that
-    dhamma_transcripts.db contains only pure, publishable domain data.
+    Manages local operational state, normalized archive root/file records, transcription
+    progress tracking, raw ASR baselines, and pipeline error history in
+    `databases/pipeline_state.db` so `dhamma_transcripts.db` remains pure domain data.
     """
 
     def __init__(self, db_path: Union[Path, str] = PIPELINE_DB_PATH):
@@ -124,83 +125,656 @@ class PipelineStateDatabase:
 
     connection = _get_connection
 
+    @staticmethod
+    def _normalize_root_path(root_path: Union[Path, str]) -> str:
+        raw = str(root_path or "").strip()
+        if raw in ("", "/", "\\"):
+            return raw
+        if len(raw) == 3 and raw[1:] in (":/", ":\\"):
+            return raw[:2] + "\\"
+        return raw.rstrip("\\/")
+
+    @staticmethod
+    def _split_unregistered_filepath(raw_fp: str) -> Tuple[str, str]:
+        last_sep = max(raw_fp.rfind("/"), raw_fp.rfind("\\"))
+        if last_sep == -1:
+            return "", raw_fp
+        if last_sep == 0:
+            return raw_fp[0], raw_fp[1:]
+        if last_sep == 2 and len(raw_fp) > 2 and raw_fp[1] == ":":
+            return raw_fp[:3], raw_fp[3:]
+        return raw_fp[:last_sep], raw_fp[last_sep + 1 :]
+
+    def _seed_default_archive_roots(self, conn: sqlite3.Connection) -> None:
+        default_root = self._normalize_root_path(ARCHIVE_DIR)
+        if default_root:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO archive_roots (slug, root_path)
+                VALUES ('deeperdhamma', ?);
+                """,
+                (default_root,),
+            )
+
+    def _create_indexes_and_views(self, conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE INDEX IF NOT EXISTS idx_archive_files_stem
+                ON archive_files(filename_stem);
+            CREATE INDEX IF NOT EXISTS idx_archive_files_root
+                ON archive_files(archive_root_id);
+
+            CREATE INDEX IF NOT EXISTS idx_episode_states_file
+                ON episode_states(archive_file_id);
+            CREATE INDEX IF NOT EXISTS idx_episode_states_transcribed
+                ON episode_states(is_transcribed);
+            CREATE INDEX IF NOT EXISTS idx_episode_states_excluded
+                ON episode_states(is_excluded);
+            CREATE INDEX IF NOT EXISTS idx_episode_states_asr_ver
+                ON episode_states(asr_pipeline_version);
+
+            CREATE INDEX IF NOT EXISTS idx_peh_state_op_status
+                ON pipeline_error_history(episode_state_id, operation, status);
+            CREATE INDEX IF NOT EXISTS idx_peh_status
+                ON pipeline_error_history(status);
+
+            DROP VIEW IF EXISTS v_pipeline_error_history;
+            DROP VIEW IF EXISTS v_episode_raw_asr;
+            DROP VIEW IF EXISTS v_episode_states;
+            DROP VIEW IF EXISTS v_archive_files;
+
+            CREATE VIEW v_archive_files AS
+            SELECT
+                af.id,
+                af.archive_root_id,
+                ar.slug AS archive_root_slug,
+                ar.root_path,
+                af.relative_path,
+                af.filename_stem,
+                CASE
+                    WHEN ar.root_path = '' THEN af.relative_path
+                    WHEN substr(ar.root_path, -1) IN ('/', '\\') THEN ar.root_path || af.relative_path
+                    WHEN instr(ar.root_path, '\\') > 0 THEN ar.root_path || '\\' || af.relative_path
+                    ELSE ar.root_path || '/' || af.relative_path
+                END AS filepath,
+                af.created_at
+            FROM archive_files af
+            JOIN archive_roots ar ON ar.id = af.archive_root_id;
+
+            CREATE VIEW v_episode_states AS
+            SELECT
+                es.id,
+                es.episode_uid,
+                es.title,
+                es.archive_file_id,
+                vaf.archive_root_id,
+                vaf.archive_root_slug,
+                vaf.root_path,
+                vaf.relative_path,
+                vaf.filepath,
+                vaf.filename_stem,
+                es.year,
+                es.is_transcribed,
+                es.is_excluded,
+                es.exclusion_reason,
+                es.last_error,
+                es.last_error_at,
+                es.last_error_op,
+                es.asr_pipeline_version,
+                es.asr_metadata_json,
+                es.updated_at
+            FROM episode_states es
+            LEFT JOIN v_archive_files vaf ON vaf.id = es.archive_file_id;
+
+            CREATE VIEW v_episode_raw_asr AS
+            SELECT
+                r.id,
+                r.episode_state_id,
+                es.episode_uid,
+                r.raw_segments_zlib,
+                r.updated_at
+            FROM episode_raw_asr r
+            JOIN episode_states es ON es.id = r.episode_state_id;
+
+            CREATE VIEW v_pipeline_error_history AS
+            SELECT
+                h.id,
+                h.episode_state_id,
+                ves.episode_uid,
+                ves.title,
+                ves.year,
+                ves.filepath,
+                ves.filename_stem,
+                h.operation,
+                h.error_code,
+                h.error_message,
+                h.status,
+                h.resolution,
+                h.detected_at,
+                h.resolved_at
+            FROM pipeline_error_history h
+            JOIN v_episode_states ves ON ves.id = h.episode_state_id;
+            """
+        )
+
+    def _get_or_create_archive_file(
+        self,
+        conn: sqlite3.Connection,
+        filepath: Optional[str],
+    ) -> Optional[int]:
+        raw_fp = str(filepath or "").strip()
+        if not raw_fp:
+            return None
+
+        roots = conn.execute(
+            "SELECT id, root_path FROM archive_roots ORDER BY LENGTH(root_path) DESC, id ASC;"
+        ).fetchall()
+
+        raw_norm = raw_fp.replace("/", "\\")
+        cmp_raw = raw_norm.lower() if sys.platform == "win32" else raw_norm
+
+        matched_root_id: Optional[int] = None
+        rel_path: Optional[str] = None
+
+        for r in roots:
+            r_root = r["root_path"]
+            if r_root == "":
+                if "/" not in raw_fp and "\\" not in raw_fp:
+                    matched_root_id = int(r["id"])
+                    rel_path = raw_fp
+                    break
+                continue
+
+            if r_root == "/" and raw_fp.startswith("/"):
+                matched_root_id = int(r["id"])
+                rel_path = raw_fp[1:]
+                break
+
+            root_norm = r_root.replace("/", "\\").rstrip("\\")
+            if not root_norm:
+                continue
+            cmp_root = root_norm.lower() if sys.platform == "win32" else root_norm
+
+            if cmp_raw == cmp_root or cmp_raw.startswith(cmp_root + "\\"):
+                matched_root_id = int(r["id"])
+                rel_raw = raw_fp[len(root_norm) :].lstrip("\\/")
+                if "\\" in r_root:
+                    rel_path = rel_raw.replace("/", "\\")
+                else:
+                    rel_path = rel_raw.replace("\\", "/")
+                break
+
+        if matched_root_id is None or rel_path is None:
+            parent_root, rel_part = self._split_unregistered_filepath(raw_fp)
+            slug = (
+                "local_relative"
+                if parent_root == ""
+                else f"ext_{hashlib.sha1(parent_root.encode('utf-8')).hexdigest()[:10]}"
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO archive_roots (slug, root_path)
+                VALUES (?, ?);
+                """,
+                (slug, parent_root),
+            )
+            row_r = conn.execute(
+                "SELECT id FROM archive_roots WHERE root_path = ? LIMIT 1;",
+                (parent_root,),
+            ).fetchone()
+            matched_root_id = int(row_r["id"])
+            rel_path = rel_part
+
+        stem = Path(raw_fp).stem
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO archive_files (archive_root_id, relative_path, filename_stem)
+            VALUES (?, ?, ?);
+            """,
+            (matched_root_id, rel_path, stem),
+        )
+        row_f = conn.execute(
+            """
+            SELECT id FROM archive_files
+            WHERE archive_root_id = ? AND relative_path = ?
+            LIMIT 1;
+            """,
+            (matched_root_id, rel_path),
+        ).fetchone()
+        return int(row_f["id"])
+
+    def _ensure_episode_state_id(self, conn: sqlite3.Connection, episode_uid: str) -> int:
+        row = conn.execute(
+            "SELECT id FROM episode_states WHERE episode_uid = ? LIMIT 1;",
+            (episode_uid,),
+        ).fetchone()
+        if row:
+            return int(row["id"])
+        cur = conn.execute(
+            "INSERT INTO episode_states (episode_uid) VALUES (?);",
+            (episode_uid,),
+        )
+        return int(cur.lastrowid)
+
+    def register_archive_root(self, slug: str, root_path: Union[Path, str]) -> int:
+        """
+        Registers or relocates a canonical archive root directory by unique slug.
+        Relocating an existing slug automatically updates all paths exposed by
+        `v_archive_files`, `v_episode_states`, and `v_pipeline_error_history`.
+        """
+        clean_slug = str(slug or "").strip()
+        if not clean_slug:
+            raise ValueError("Archive root slug cannot be empty.")
+        norm_root = self._normalize_root_path(root_path)
+        with self._get_connection() as conn:
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO archive_roots (slug, root_path)
+                    VALUES (?, ?)
+                    ON CONFLICT(slug) DO UPDATE SET
+                        root_path = excluded.root_path;
+                    """,
+                    (clean_slug, norm_root),
+                )
+                row = conn.execute(
+                    "SELECT id FROM archive_roots WHERE slug = ? LIMIT 1;",
+                    (clean_slug,),
+                ).fetchone()
+                return int(row["id"])
+
+    def list_archive_roots(self) -> List[Dict[str, Any]]:
+        """Returns all registered archive root directories."""
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, slug, root_path, created_at FROM archive_roots ORDER BY id ASC;"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def _migrate_legacy_schema(self, conn: sqlite3.Connection) -> None:
+        """
+        Idempotently migrates legacy denormalized `pipeline_state.db` tables
+        (`episode_states.filepath`, `episode_raw_asr.episode_uid`,
+        `pipeline_error_history.episode_uid/filepath`) into the normalized FK schema.
+        """
+        existing_tables = {
+            r[0]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table';"
+            ).fetchall()
+        }
+        es_cols = (
+            {r[1] for r in conn.execute("PRAGMA table_info(episode_states);").fetchall()}
+            if "episode_states" in existing_tables
+            else set()
+        )
+        raw_cols = (
+            {r[1] for r in conn.execute("PRAGMA table_info(episode_raw_asr);").fetchall()}
+            if "episode_raw_asr" in existing_tables
+            else set()
+        )
+        peh_cols = (
+            {r[1] for r in conn.execute("PRAGMA table_info(pipeline_error_history);").fetchall()}
+            if "pipeline_error_history" in existing_tables
+            else set()
+        )
+
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        try:
+            with conn:
+                conn.executescript(
+                    """
+                    DROP VIEW IF EXISTS v_pipeline_error_history;
+                    DROP VIEW IF EXISTS v_episode_raw_asr;
+                    DROP VIEW IF EXISTS v_episode_states;
+                    DROP VIEW IF EXISTS v_archive_files;
+
+                    CREATE TABLE IF NOT EXISTS archive_roots (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        slug TEXT UNIQUE NOT NULL,
+                        root_path TEXT UNIQUE NOT NULL,
+                        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                    );
+
+                    CREATE TABLE IF NOT EXISTS archive_files (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        archive_root_id INTEGER NOT NULL REFERENCES archive_roots(id) ON DELETE RESTRICT,
+                        relative_path TEXT NOT NULL,
+                        filename_stem TEXT NOT NULL,
+                        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                        UNIQUE(archive_root_id, relative_path)
+                    );
+                    """
+                )
+                self._seed_default_archive_roots(conn)
+
+                conn.executescript(
+                    """
+                    DROP TABLE IF EXISTS pipeline_error_history_new;
+                    DROP TABLE IF EXISTS episode_raw_asr_new;
+                    DROP TABLE IF EXISTS episode_states_new;
+
+                    CREATE TABLE episode_states_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        episode_uid TEXT UNIQUE NOT NULL,
+                        title TEXT,
+                        archive_file_id INTEGER REFERENCES archive_files(id) ON DELETE SET NULL,
+                        year INTEGER,
+                        is_transcribed INTEGER DEFAULT 0,
+                        is_excluded INTEGER DEFAULT 0,
+                        exclusion_reason TEXT,
+                        last_error TEXT,
+                        last_error_at TEXT,
+                        last_error_op TEXT,
+                        asr_pipeline_version TEXT,
+                        asr_metadata_json TEXT,
+                        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                    );
+
+                    CREATE TABLE episode_raw_asr_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        episode_state_id INTEGER UNIQUE NOT NULL REFERENCES episode_states(id) ON DELETE CASCADE,
+                        raw_segments_zlib BLOB NOT NULL,
+                        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                    );
+
+                    CREATE TABLE pipeline_error_history_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        episode_state_id INTEGER NOT NULL REFERENCES episode_states(id) ON DELETE CASCADE,
+                        operation TEXT NOT NULL,
+                        error_code TEXT,
+                        error_message TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'active',
+                        resolution TEXT,
+                        detected_at TEXT NOT NULL,
+                        resolved_at TEXT
+                    );
+                    """
+                )
+
+                # 1. Migrate episode_states rows
+                uid_to_state_id: Dict[str, int] = {}
+                uid_has_file: Dict[str, bool] = {}
+                if "episode_states" in existing_tables:
+                    has_fp = "filepath" in es_cols
+                    has_af_id = "archive_file_id" in es_cols
+                    fp_expr = "filepath" if has_fp else "NULL AS filepath"
+                    af_expr = "archive_file_id" if has_af_id else "NULL AS archive_file_id"
+                    excl_expr = "COALESCE(is_excluded, 0)" if "is_excluded" in es_cols else "0"
+                    excl_reason_expr = "exclusion_reason" if "exclusion_reason" in es_cols else "NULL"
+                    asr_ver_expr = "asr_pipeline_version" if "asr_pipeline_version" in es_cols else "NULL"
+                    asr_meta_expr = "asr_metadata_json" if "asr_metadata_json" in es_cols else "NULL"
+
+                    old_states = conn.execute(
+                        f"""
+                        SELECT id, episode_uid, title, {fp_expr}, {af_expr}, year,
+                               COALESCE(is_transcribed, 0) AS is_transcribed,
+                               {excl_expr} AS is_excluded,
+                               {excl_reason_expr} AS exclusion_reason,
+                               last_error, last_error_at, last_error_op,
+                               {asr_ver_expr} AS asr_pipeline_version,
+                               {asr_meta_expr} AS asr_metadata_json,
+                               updated_at
+                        FROM episode_states
+                        ORDER BY id ASC;
+                        """
+                    ).fetchall()
+                    for r in old_states:
+                        af_id = r["archive_file_id"]
+                        if af_id is None and r["filepath"]:
+                            af_id = self._get_or_create_archive_file(conn, r["filepath"])
+                        conn.execute(
+                            """
+                            INSERT INTO episode_states_new (
+                                id, episode_uid, title, archive_file_id, year,
+                                is_transcribed, is_excluded, exclusion_reason,
+                                last_error, last_error_at, last_error_op,
+                                asr_pipeline_version, asr_metadata_json, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            """,
+                            (
+                                r["id"],
+                                r["episode_uid"],
+                                r["title"],
+                                af_id,
+                                r["year"],
+                                r["is_transcribed"],
+                                r["is_excluded"],
+                                r["exclusion_reason"],
+                                r["last_error"],
+                                r["last_error_at"],
+                                r["last_error_op"],
+                                r["asr_pipeline_version"],
+                                r["asr_metadata_json"],
+                                r["updated_at"],
+                            ),
+                        )
+                        uid_to_state_id[r["episode_uid"]] = int(r["id"])
+                        uid_has_file[r["episode_uid"]] = af_id is not None
+
+                # 2. Ensure orphaned episode_raw_asr rows have an episode_states row
+                if "episode_raw_asr" in existing_tables:
+                    if "episode_uid" in raw_cols:
+                        raw_rows = conn.execute(
+                            "SELECT id, episode_uid, raw_segments_zlib, updated_at FROM episode_raw_asr ORDER BY id ASC;"
+                        ).fetchall()
+                    else:
+                        raw_rows = conn.execute(
+                            """
+                            SELECT r.id, es.episode_uid, r.raw_segments_zlib, r.updated_at
+                            FROM episode_raw_asr r
+                            JOIN episode_states es ON es.id = r.episode_state_id
+                            ORDER BY r.id ASC;
+                            """
+                        ).fetchall()
+
+                    for r in raw_rows:
+                        uid = r["episode_uid"]
+                        if uid not in uid_to_state_id:
+                            cur = conn.execute(
+                                "INSERT INTO episode_states_new (episode_uid) VALUES (?);",
+                                (uid,),
+                            )
+                            uid_to_state_id[uid] = int(cur.lastrowid)
+                            uid_has_file[uid] = False
+                        conn.execute(
+                            """
+                            INSERT INTO episode_raw_asr_new (
+                                id, episode_state_id, raw_segments_zlib, updated_at
+                            ) VALUES (?, ?, ?, ?);
+                            """,
+                            (r["id"], uid_to_state_id[uid], r["raw_segments_zlib"], r["updated_at"]),
+                        )
+
+                # 3. Migrate pipeline_error_history rows (and backfill any missing file links)
+                if "pipeline_error_history" in existing_tables:
+                    if "episode_uid" in peh_cols:
+                        peh_fp_expr = "filepath" if "filepath" in peh_cols else "NULL AS filepath"
+                        peh_rows = conn.execute(
+                            f"""
+                            SELECT id, episode_uid, {peh_fp_expr}, operation, error_code,
+                                   error_message, status, resolution, detected_at, resolved_at
+                            FROM pipeline_error_history
+                            ORDER BY id ASC;
+                            """
+                        ).fetchall()
+                    else:
+                        peh_rows = conn.execute(
+                            """
+                            SELECT h.id, es.episode_uid, NULL AS filepath, h.operation, h.error_code,
+                                   h.error_message, h.status, h.resolution, h.detected_at, h.resolved_at
+                            FROM pipeline_error_history h
+                            JOIN episode_states es ON es.id = h.episode_state_id
+                            ORDER BY h.id ASC;
+                            """
+                        ).fetchall()
+
+                    for r in peh_rows:
+                        uid = r["episode_uid"]
+                        af_id = (
+                            self._get_or_create_archive_file(conn, r["filepath"])
+                            if r["filepath"]
+                            else None
+                        )
+                        if uid not in uid_to_state_id:
+                            cur = conn.execute(
+                                "INSERT INTO episode_states_new (episode_uid, archive_file_id) VALUES (?, ?);",
+                                (uid, af_id),
+                            )
+                            uid_to_state_id[uid] = int(cur.lastrowid)
+                            uid_has_file[uid] = af_id is not None
+                        elif not uid_has_file.get(uid) and af_id is not None:
+                            conn.execute(
+                                "UPDATE episode_states_new SET archive_file_id = ? WHERE id = ?;",
+                                (af_id, uid_to_state_id[uid]),
+                            )
+                            uid_has_file[uid] = True
+
+                        conn.execute(
+                            """
+                            INSERT INTO pipeline_error_history_new (
+                                id, episode_state_id, operation, error_code,
+                                error_message, status, resolution, detected_at, resolved_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            """,
+                            (
+                                r["id"],
+                                uid_to_state_id[uid],
+                                r["operation"],
+                                r["error_code"],
+                                r["error_message"],
+                                r["status"],
+                                r["resolution"],
+                                r["detected_at"],
+                                r["resolved_at"],
+                            ),
+                        )
+
+                # Backfill any active last_error on episode_states_new missing from history
+                conn.execute(
+                    """
+                    INSERT INTO pipeline_error_history_new (
+                        episode_state_id, operation, error_code, error_message, status, detected_at
+                    )
+                    SELECT es.id, COALESCE(es.last_error_op, 'unknown'), NULL,
+                           es.last_error, 'active', COALESCE(es.last_error_at, CURRENT_TIMESTAMP)
+                    FROM episode_states_new es
+                    WHERE es.last_error IS NOT NULL AND es.last_error != ''
+                      AND NOT EXISTS (
+                          SELECT 1 FROM pipeline_error_history_new h
+                          WHERE h.episode_state_id = es.id AND h.status = 'active'
+                            AND h.error_message = es.last_error
+                      );
+                    """
+                )
+
+                # 4. Swap tables cleanly
+                conn.executescript(
+                    """
+                    DROP TABLE IF EXISTS pipeline_error_history;
+                    DROP TABLE IF EXISTS episode_raw_asr;
+                    DROP TABLE IF EXISTS episode_states;
+
+                    ALTER TABLE episode_states_new RENAME TO episode_states;
+                    ALTER TABLE episode_raw_asr_new RENAME TO episode_raw_asr;
+                    ALTER TABLE pipeline_error_history_new RENAME TO pipeline_error_history;
+                    """
+                )
+                self._create_indexes_and_views(conn)
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON;")
+
+        fk_violations = conn.execute("PRAGMA foreign_key_check;").fetchall()
+        if fk_violations:
+            raise RuntimeError(
+                f"Foreign key violations detected after pipeline_state.db migration: {len(fk_violations)}"
+            )
+
     def _init_schema(self) -> None:
         with self._get_connection() as conn:
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS episode_states (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    episode_uid TEXT UNIQUE NOT NULL,
-                    title TEXT,
-                    filepath TEXT,
-                    filename_stem TEXT,
-                    year INTEGER,
-                    is_transcribed INTEGER DEFAULT 0,
-                    is_excluded INTEGER DEFAULT 0,
-                    exclusion_reason TEXT,
-                    last_error TEXT,
-                    last_error_at TEXT,
-                    last_error_op TEXT,
-                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_episode_states_stem ON episode_states(filename_stem);
-                CREATE INDEX IF NOT EXISTS idx_episode_states_transcribed ON episode_states(is_transcribed);
-
-                CREATE TABLE IF NOT EXISTS episode_raw_asr (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    episode_uid TEXT UNIQUE NOT NULL,
-                    raw_segments_zlib BLOB NOT NULL,
-                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_episode_raw_asr_uid ON episode_raw_asr(episode_uid);
-
-                CREATE TABLE IF NOT EXISTS pipeline_error_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    episode_uid TEXT NOT NULL,
-                    filepath TEXT,
-                    operation TEXT NOT NULL,
-                    error_code TEXT,
-                    error_message TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'active',
-                    resolution TEXT,
-                    detected_at TEXT NOT NULL,
-                    resolved_at TEXT
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_peh_uid_op_status
-                    ON pipeline_error_history(episode_uid, operation, status);
-                CREATE INDEX IF NOT EXISTS idx_peh_status
-                    ON pipeline_error_history(status);
-
-                INSERT INTO pipeline_error_history (
-                    episode_uid, filepath, operation, error_code, error_message, status, detected_at
-                )
-                SELECT es.episode_uid, es.filepath, COALESCE(es.last_error_op, 'unknown'), NULL,
-                       es.last_error, 'active', COALESCE(es.last_error_at, CURRENT_TIMESTAMP)
-                FROM episode_states es
-                WHERE es.last_error IS NOT NULL AND es.last_error != ''
-                  AND NOT EXISTS (
-                      SELECT 1 FROM pipeline_error_history h
-                      WHERE h.episode_uid = es.episode_uid AND h.status = 'active'
-                        AND h.error_message = es.last_error
-                  );
-                """
-            )
-            existing_cols = {
-                r[1] for r in conn.execute("PRAGMA table_info(episode_states);").fetchall()
+            existing_tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table';"
+                ).fetchall()
             }
-            if "is_excluded" not in existing_cols:
-                conn.execute("ALTER TABLE episode_states ADD COLUMN is_excluded INTEGER DEFAULT 0;")
-            if "exclusion_reason" not in existing_cols:
-                conn.execute("ALTER TABLE episode_states ADD COLUMN exclusion_reason TEXT;")
-            if "asr_pipeline_version" not in existing_cols:
-                conn.execute("ALTER TABLE episode_states ADD COLUMN asr_pipeline_version TEXT;")
-            if "asr_metadata_json" not in existing_cols:
-                conn.execute("ALTER TABLE episode_states ADD COLUMN asr_metadata_json TEXT;")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_episode_states_excluded ON episode_states(is_excluded);")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_episode_states_asr_ver ON episode_states(asr_pipeline_version);")
+            if "episode_states" in existing_tables:
+                es_cols = {
+                    r[1] for r in conn.execute("PRAGMA table_info(episode_states);").fetchall()
+                }
+                raw_cols = (
+                    {r[1] for r in conn.execute("PRAGMA table_info(episode_raw_asr);").fetchall()}
+                    if "episode_raw_asr" in existing_tables
+                    else set()
+                )
+                peh_cols = (
+                    {r[1] for r in conn.execute("PRAGMA table_info(pipeline_error_history);").fetchall()}
+                    if "pipeline_error_history" in existing_tables
+                    else set()
+                )
+                if "filepath" in es_cols or "episode_uid" in raw_cols or "episode_uid" in peh_cols:
+                    self._migrate_legacy_schema(conn)
+                    return
+
+            with conn:
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS archive_roots (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        slug TEXT UNIQUE NOT NULL,
+                        root_path TEXT UNIQUE NOT NULL,
+                        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                    );
+
+                    CREATE TABLE IF NOT EXISTS archive_files (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        archive_root_id INTEGER NOT NULL REFERENCES archive_roots(id) ON DELETE RESTRICT,
+                        relative_path TEXT NOT NULL,
+                        filename_stem TEXT NOT NULL,
+                        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                        UNIQUE(archive_root_id, relative_path)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS episode_states (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        episode_uid TEXT UNIQUE NOT NULL,
+                        title TEXT,
+                        archive_file_id INTEGER REFERENCES archive_files(id) ON DELETE SET NULL,
+                        year INTEGER,
+                        is_transcribed INTEGER DEFAULT 0,
+                        is_excluded INTEGER DEFAULT 0,
+                        exclusion_reason TEXT,
+                        last_error TEXT,
+                        last_error_at TEXT,
+                        last_error_op TEXT,
+                        asr_pipeline_version TEXT,
+                        asr_metadata_json TEXT,
+                        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                    );
+
+                    CREATE TABLE IF NOT EXISTS episode_raw_asr (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        episode_state_id INTEGER UNIQUE NOT NULL REFERENCES episode_states(id) ON DELETE CASCADE,
+                        raw_segments_zlib BLOB NOT NULL,
+                        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                    );
+
+                    CREATE TABLE IF NOT EXISTS pipeline_error_history (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        episode_state_id INTEGER NOT NULL REFERENCES episode_states(id) ON DELETE CASCADE,
+                        operation TEXT NOT NULL,
+                        error_code TEXT,
+                        error_message TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'active',
+                        resolution TEXT,
+                        detected_at TEXT NOT NULL,
+                        resolved_at TEXT
+                    );
+                    """
+                )
+                self._seed_default_archive_roots(conn)
+                self._create_indexes_and_views(conn)
 
     def save_raw_asr(self, episode_uid: str, segments: List[Dict]) -> None:
         """
@@ -242,15 +816,16 @@ class PipelineStateDatabase:
         compressed = zlib.compress(json.dumps(payload, ensure_ascii=False).encode("utf-8"), level=6)
         with self._get_connection() as conn:
             with conn:
+                state_id = self._ensure_episode_state_id(conn, episode_uid)
                 conn.execute(
                     """
-                    INSERT INTO episode_raw_asr (episode_uid, raw_segments_zlib, updated_at)
+                    INSERT INTO episode_raw_asr (episode_state_id, raw_segments_zlib, updated_at)
                     VALUES (?, ?, CURRENT_TIMESTAMP)
-                    ON CONFLICT(episode_uid) DO UPDATE SET
+                    ON CONFLICT(episode_state_id) DO UPDATE SET
                         raw_segments_zlib = excluded.raw_segments_zlib,
                         updated_at = CURRENT_TIMESTAMP;
                     """,
-                    (episode_uid, sqlite3.Binary(compressed)),
+                    (state_id, sqlite3.Binary(compressed)),
                 )
 
     def get_raw_asr(self, episode_uid: str) -> Optional[List[Dict]]:
@@ -259,7 +834,7 @@ class PipelineStateDatabase:
 
         with self._get_connection() as conn:
             row = conn.execute(
-                "SELECT raw_segments_zlib FROM episode_raw_asr WHERE episode_uid = ? LIMIT 1;",
+                "SELECT raw_segments_zlib FROM v_episode_raw_asr WHERE episode_uid = ? LIMIT 1;",
                 (episode_uid,),
             ).fetchone()
             if not row or not row["raw_segments_zlib"]:
@@ -323,7 +898,6 @@ class PipelineStateDatabase:
         is_transcribed: Optional[int] = None,
         clear_error: bool = False,
     ) -> None:
-        stem = Path(filepath).stem if filepath else None
         trans_val = 1 if is_transcribed else 0
         clear_sql = (
             ", last_error = NULL, last_error_at = NULL, last_error_op = NULL"
@@ -332,16 +906,16 @@ class PipelineStateDatabase:
         )
         with self._get_connection() as conn:
             with conn:
+                archive_file_id = self._get_or_create_archive_file(conn, filepath)
                 conn.execute(
                     f"""
                     INSERT INTO episode_states (
-                        episode_uid, title, filepath, filename_stem, year, is_transcribed,
+                        episode_uid, title, archive_file_id, year, is_transcribed,
                         is_excluded, exclusion_reason, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, CURRENT_TIMESTAMP)
+                    ) VALUES (?, ?, ?, ?, ?, 0, NULL, CURRENT_TIMESTAMP)
                     ON CONFLICT(episode_uid) DO UPDATE SET
                         title = COALESCE(NULLIF(excluded.title, ''), episode_states.title),
-                        filepath = COALESCE(NULLIF(excluded.filepath, ''), episode_states.filepath),
-                        filename_stem = COALESCE(NULLIF(excluded.filename_stem, ''), episode_states.filename_stem),
+                        archive_file_id = COALESCE(excluded.archive_file_id, episode_states.archive_file_id),
                         year = COALESCE(NULLIF(excluded.year, 0), episode_states.year),
                         is_transcribed = CASE WHEN excluded.is_transcribed = 1 THEN 1 ELSE episode_states.is_transcribed END,
                         is_excluded = CASE WHEN excluded.is_transcribed = 1 THEN 0 ELSE episode_states.is_excluded END,
@@ -349,7 +923,7 @@ class PipelineStateDatabase:
                         {clear_sql},
                         updated_at = CURRENT_TIMESTAMP;
                     """,
-                    (episode_uid, title, filepath, stem, year, trans_val),
+                    (episode_uid, title, archive_file_id, year, trans_val),
                 )
                 if clear_error:
                     self._mark_history_cleared(
@@ -368,21 +942,20 @@ class PipelineStateDatabase:
         year: Optional[int] = None,
     ) -> None:
         """Marks an episode as excluded from transcription (e.g. non-speech chanting audio)."""
-        stem = Path(filepath).stem if filepath else None
         clean_reason = (reason or "excluded").strip()
         with self._get_connection() as conn:
             with conn:
+                archive_file_id = self._get_or_create_archive_file(conn, filepath)
                 conn.execute(
                     """
                     INSERT INTO episode_states (
-                        episode_uid, title, filepath, filename_stem, year,
+                        episode_uid, title, archive_file_id, year,
                         is_transcribed, is_excluded, exclusion_reason,
                         last_error, last_error_at, last_error_op, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, 0, 1, ?, NULL, NULL, NULL, CURRENT_TIMESTAMP)
+                    ) VALUES (?, ?, ?, ?, 0, 1, ?, NULL, NULL, NULL, CURRENT_TIMESTAMP)
                     ON CONFLICT(episode_uid) DO UPDATE SET
                         title = COALESCE(NULLIF(excluded.title, ''), episode_states.title),
-                        filepath = COALESCE(NULLIF(excluded.filepath, ''), episode_states.filepath),
-                        filename_stem = COALESCE(NULLIF(excluded.filename_stem, ''), episode_states.filename_stem),
+                        archive_file_id = COALESCE(excluded.archive_file_id, episode_states.archive_file_id),
                         year = COALESCE(NULLIF(excluded.year, 0), episode_states.year),
                         is_transcribed = 0,
                         is_excluded = 1,
@@ -392,9 +965,17 @@ class PipelineStateDatabase:
                         last_error_op = NULL,
                         updated_at = CURRENT_TIMESTAMP;
                     """,
-                    (episode_uid, title, filepath, stem, year, clean_reason),
+                    (episode_uid, title, archive_file_id, year, clean_reason),
                 )
-                conn.execute("DELETE FROM episode_raw_asr WHERE episode_uid = ?;", (episode_uid,))
+                row_id = conn.execute(
+                    "SELECT id FROM episode_states WHERE episode_uid = ? LIMIT 1;",
+                    (episode_uid,),
+                ).fetchone()
+                if row_id:
+                    conn.execute(
+                        "DELETE FROM episode_raw_asr WHERE episode_state_id = ?;",
+                        (int(row_id["id"]),),
+                    )
                 self._mark_history_cleared(
                     conn,
                     episode_id=episode_uid,
@@ -411,7 +992,7 @@ class PipelineStateDatabase:
             row = conn.execute(
                 """
                 SELECT exclusion_reason
-                FROM episode_states
+                FROM v_episode_states
                 WHERE (episode_uid = ? OR filename_stem = ?)
                   AND COALESCE(is_excluded, 0) = 1
                 ORDER BY CASE WHEN episode_uid = ? THEN 0 ELSE 1 END ASC, updated_at DESC, id ASC
@@ -430,7 +1011,7 @@ class PipelineStateDatabase:
                 """
                 SELECT id AS state_id, episode_uid AS id, title, filepath, filename_stem,
                        year, exclusion_reason, updated_at
-                FROM episode_states
+                FROM v_episode_states
                 WHERE COALESCE(is_excluded, 0) = 1
                 ORDER BY updated_at DESC, id ASC;
                 """
@@ -443,7 +1024,7 @@ class PipelineStateDatabase:
             rows = conn.execute(
                 """
                 SELECT episode_uid, filename_stem
-                FROM episode_states
+                FROM v_episode_states
                 WHERE COALESCE(is_excluded, 0) = 1;
                 """
             ).fetchall()
@@ -463,7 +1044,7 @@ class PipelineStateDatabase:
         with self._get_connection() as conn:
             row = conn.execute(
                 f"""
-                SELECT filepath FROM episode_states
+                SELECT filepath FROM v_episode_states
                 WHERE episode_uid IN ({placeholders}) OR filename_stem IN ({placeholders})
                 LIMIT 1;
                 """,
@@ -474,7 +1055,7 @@ class PipelineStateDatabase:
     def get_filepath_map(self) -> Dict[str, str]:
         with self._get_connection() as conn:
             rows = conn.execute(
-                "SELECT episode_uid, filename_stem, filepath FROM episode_states WHERE filepath IS NOT NULL AND filepath != '';"
+                "SELECT episode_uid, filename_stem, filepath FROM v_episode_states WHERE filepath IS NOT NULL AND filepath != '';"
             ).fetchall()
             mapping: Dict[str, str] = {}
             for r in rows:
@@ -488,7 +1069,7 @@ class PipelineStateDatabase:
         with self._get_connection() as conn:
             row = conn.execute(
                 """
-                SELECT episode_uid FROM episode_states
+                SELECT episode_uid FROM v_episode_states
                 WHERE episode_uid = ? OR filename_stem = ? OR filepath LIKE ?
                 ORDER BY
                     CASE
@@ -514,7 +1095,7 @@ class PipelineStateDatabase:
     ) -> List[str]:
         rows = conn.execute(
             """
-            SELECT episode_uid FROM episode_states
+            SELECT episode_uid FROM v_episode_states
             WHERE episode_uid = ? OR filename_stem = ?
             ORDER BY
                 CASE WHEN episode_uid = ? THEN 0 ELSE 1 END ASC,
@@ -529,7 +1110,7 @@ class PipelineStateDatabase:
         if not uids and include_filepath_like:
             like_rows = conn.execute(
                 """
-                SELECT episode_uid FROM episode_states
+                SELECT episode_uid FROM v_episode_states
                 WHERE filepath LIKE ?
                 ORDER BY
                     is_transcribed DESC,
@@ -566,12 +1147,20 @@ class PipelineStateDatabase:
         res_text = (resolution or "resolved").strip()
         uids = self._resolve_candidate_uids(conn, episode_id)
         placeholders = ", ".join(["?"] * len(uids))
+        state_rows = conn.execute(
+            f"SELECT id FROM episode_states WHERE episode_uid IN ({placeholders});",
+            uids,
+        ).fetchall()
+        state_ids = [int(r["id"]) for r in state_rows]
+        if not state_ids:
+            return 0
+        id_ph = ", ".join(["?"] * len(state_ids))
         sql = (
             f"UPDATE pipeline_error_history SET status = 'cleared', "
             f"resolution = ?, resolved_at = ? "
-            f"WHERE episode_uid IN ({placeholders}) AND status = 'active'"
+            f"WHERE episode_state_id IN ({id_ph}) AND status = 'active'"
         )
-        params: List[Any] = [res_text, now_iso, *uids]
+        params: List[Any] = [res_text, now_iso, *state_ids]
         if operation:
             sql += " AND operation = ?"
             params.append(operation)
@@ -591,7 +1180,6 @@ class PipelineStateDatabase:
         now_iso = datetime.now(timezone.utc).isoformat()
         clean_err = str(error_message).strip()
         op_name = (operation or "unknown").strip()
-        stem = Path(filepath).stem if filepath else None
         if not year and filepath:
             for part in Path(filepath).parts:
                 if part.isdigit() and len(part) == 4:
@@ -600,60 +1188,71 @@ class PipelineStateDatabase:
 
         with self._get_connection() as conn:
             with conn:
+                archive_file_id = self._get_or_create_archive_file(conn, filepath)
+                row_existing = conn.execute(
+                    """
+                    SELECT id, episode_uid
+                    FROM v_episode_states
+                    WHERE episode_uid = ? OR filename_stem = ?
+                    ORDER BY CASE WHEN episode_uid = ? THEN 0 ELSE 1 END ASC,
+                             is_transcribed DESC, id ASC
+                    LIMIT 1;
+                    """,
+                    (episode_id, episode_id, episode_id),
+                ).fetchone()
+                canonical_uid = row_existing["episode_uid"] if row_existing else episode_id
+
                 conn.execute(
                     """
                     INSERT INTO episode_states (
-                        episode_uid, title, filepath, filename_stem, year, is_transcribed,
+                        episode_uid, title, archive_file_id, year, is_transcribed,
                         last_error, last_error_at, last_error_op, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, CURRENT_TIMESTAMP)
                     ON CONFLICT(episode_uid) DO UPDATE SET
                         title = COALESCE(NULLIF(excluded.title, ''), episode_states.title),
-                        filepath = COALESCE(NULLIF(excluded.filepath, ''), episode_states.filepath),
-                        filename_stem = COALESCE(NULLIF(excluded.filename_stem, ''), episode_states.filename_stem),
+                        archive_file_id = COALESCE(excluded.archive_file_id, episode_states.archive_file_id),
                         year = COALESCE(NULLIF(excluded.year, 0), episode_states.year),
                         last_error = excluded.last_error,
                         last_error_at = excluded.last_error_at,
                         last_error_op = excluded.last_error_op,
                         updated_at = CURRENT_TIMESTAMP;
                     """,
-                    (episode_id, title or episode_id, filepath, stem, year, clean_err, now_iso, operation),
+                    (canonical_uid, title or canonical_uid, archive_file_id, year, clean_err, now_iso, operation),
                 )
-                canonical_uid = episode_id
-                row = conn.execute(
-                    "SELECT episode_uid FROM episode_states WHERE episode_uid = ? OR filename_stem = ? LIMIT 1;",
-                    (episode_id, episode_id),
-                ).fetchone()
-                if row:
-                    canonical_uid = row["episode_uid"]
+                state_id = int(
+                    conn.execute(
+                        "SELECT id FROM episode_states WHERE episode_uid = ? LIMIT 1;",
+                        (canonical_uid,),
+                    ).fetchone()["id"]
+                )
 
                 existing = conn.execute(
                     """
                     SELECT id FROM pipeline_error_history
-                    WHERE episode_uid = ? AND operation = ? AND COALESCE(error_code, '') = ?
+                    WHERE episode_state_id = ? AND operation = ? AND COALESCE(error_code, '') = ?
                       AND error_message = ? AND status = 'active'
                     LIMIT 1;
                     """,
-                    (canonical_uid, op_name, error_code or "", clean_err),
+                    (state_id, op_name, error_code or "", clean_err),
                 ).fetchone()
                 if existing:
                     conn.execute(
                         """
                         UPDATE pipeline_error_history
-                        SET detected_at = ?,
-                            filepath = COALESCE(NULLIF(?, ''), filepath)
+                        SET detected_at = ?
                         WHERE id = ?;
                         """,
-                        (now_iso, filepath, existing["id"]),
+                        (now_iso, existing["id"]),
                     )
                 else:
                     conn.execute(
                         """
                         INSERT INTO pipeline_error_history (
-                            episode_uid, filepath, operation, error_code, error_message,
+                            episode_state_id, operation, error_code, error_message,
                             status, detected_at
-                        ) VALUES (?, ?, ?, ?, ?, 'active', ?);
+                        ) VALUES (?, ?, ?, ?, 'active', ?);
                         """,
-                        (canonical_uid, filepath, op_name, error_code, clean_err, now_iso),
+                        (state_id, op_name, error_code, clean_err, now_iso),
                     )
 
     def get_error(self, episode_id: str) -> Optional[Dict[str, Any]]:
@@ -662,7 +1261,7 @@ class PipelineStateDatabase:
                 """
                 SELECT id AS state_id, episode_uid AS id, title, filepath, year,
                        last_error, last_error_at, last_error_op
-                FROM episode_states
+                FROM v_episode_states
                 WHERE (episode_uid = ? OR filename_stem = ?)
                   AND last_error IS NOT NULL AND last_error != ''
                 ORDER BY CASE WHEN episode_uid = ? THEN 0 ELSE 1 END ASC, id ASC
@@ -680,31 +1279,38 @@ class PipelineStateDatabase:
     ) -> None:
         with self._get_connection() as conn:
             with conn:
-                if operation:
-                    conn.execute(
-                        """
-                        UPDATE episode_states
-                        SET last_error = NULL,
-                            last_error_at = NULL,
-                            last_error_op = NULL,
-                            updated_at = CURRENT_TIMESTAMP
-                        WHERE (episode_uid = ? OR filename_stem = ?)
-                          AND last_error_op = ?;
-                        """,
-                        (episode_id, episode_id, operation),
-                    )
-                else:
-                    conn.execute(
-                        """
-                        UPDATE episode_states
-                        SET last_error = NULL,
-                            last_error_at = NULL,
-                            last_error_op = NULL,
-                            updated_at = CURRENT_TIMESTAMP
-                        WHERE episode_uid = ? OR filename_stem = ?;
-                        """,
-                        (episode_id, episode_id),
-                    )
+                matching = conn.execute(
+                    "SELECT id FROM v_episode_states WHERE episode_uid = ? OR filename_stem = ?;",
+                    (episode_id, episode_id),
+                ).fetchall()
+                state_ids = [int(r["id"]) for r in matching]
+                if state_ids:
+                    id_ph = ", ".join(["?"] * len(state_ids))
+                    if operation:
+                        conn.execute(
+                            f"""
+                            UPDATE episode_states
+                            SET last_error = NULL,
+                                last_error_at = NULL,
+                                last_error_op = NULL,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE id IN ({id_ph})
+                              AND last_error_op = ?;
+                            """,
+                            [*state_ids, operation],
+                        )
+                    else:
+                        conn.execute(
+                            f"""
+                            UPDATE episode_states
+                            SET last_error = NULL,
+                                last_error_at = NULL,
+                                last_error_op = NULL,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE id IN ({id_ph});
+                            """,
+                            state_ids,
+                        )
                 self._mark_history_cleared(
                     conn,
                     episode_id=episode_id,
@@ -719,7 +1325,7 @@ class PipelineStateDatabase:
                     """
                     SELECT id AS state_id, episode_uid AS id, title, filepath, year,
                            last_error, last_error_at, last_error_op
-                    FROM episode_states
+                    FROM v_episode_states
                     WHERE last_error IS NOT NULL AND last_error != '' AND last_error_op = ?
                     ORDER BY last_error_at DESC;
                     """,
@@ -730,7 +1336,7 @@ class PipelineStateDatabase:
                     """
                     SELECT id AS state_id, episode_uid AS id, title, filepath, year,
                            last_error, last_error_at, last_error_op
-                    FROM episode_states
+                    FROM v_episode_states
                     WHERE last_error IS NOT NULL AND last_error != ''
                     ORDER BY last_error_at DESC;
                     """
@@ -747,23 +1353,22 @@ class PipelineStateDatabase:
         clauses: List[str] = []
         params: List[Any] = []
         if status:
-            clauses.append("h.status = ?")
+            clauses.append("status = ?")
             params.append(status)
         if operation:
-            clauses.append("h.operation = ?")
+            clauses.append("operation = ?")
             params.append(operation)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         limit_sql = f"LIMIT {int(limit)}" if limit is not None else ""
         with self._get_connection() as conn:
             rows = conn.execute(
                 f"""
-                SELECT h.id, h.episode_uid, h.filepath, h.operation, h.error_code,
-                       h.error_message, h.status, h.resolution, h.detected_at, h.resolved_at,
-                       es.title, es.year
-                FROM pipeline_error_history h
-                LEFT JOIN episode_states es ON es.episode_uid = h.episode_uid
+                SELECT id, episode_state_id, episode_uid, filepath, operation, error_code,
+                       error_message, status, resolution, detected_at, resolved_at,
+                       title, year
+                FROM v_pipeline_error_history
                 {where_sql}
-                ORDER BY COALESCE(h.resolved_at, h.detected_at) DESC, h.id DESC
+                ORDER BY COALESCE(resolved_at, detected_at) DESC, id DESC
                 {limit_sql};
                 """,
                 params,

@@ -21,7 +21,7 @@ from deeper_dhamma.calibration import (
     detect_xing_patch_offset,
     patch_xing_chunk_in_memory,
 )
-from deeper_dhamma.config import PROJECT_ROOT, TRANSCRIPTS_DB_PATH
+from deeper_dhamma.config import ARCHIVE_DIR, PROJECT_ROOT, TRANSCRIPTS_DB_PATH
 from deeper_dhamma.storage import TranscriptDatabase
 
 VBR_EPISODES = {"pb27802310", "pb27940021", "pb28867656"}
@@ -93,7 +93,7 @@ def test_in_memory_xing_neutralization_and_disk_immutability():
     accurately detected and neutralized in memory to `Info\\x00\\x00\\x00\\x03` while
     keeping the raw archive file on disk 100% unmodified.
     """
-    sample_mp3 = PROJECT_ROOT / "archive/2026/2026_march_9_day_sutta_retreat/2026-03-28_2026_march_9_day_sutta_retreat_07_26_ajahn_brahmali_ayya_karunika.mp3"
+    sample_mp3 = ARCHIVE_DIR / "2026/2026_march_9_day_sutta_retreat/2026-03-28_2026_march_9_day_sutta_retreat_07_26_ajahn_brahmali_ayya_karunika.mp3"
     if not sample_mp3.exists():
         pytest.skip("Archive MP3 not found on disk")
 
@@ -129,7 +129,7 @@ def test_headless_firefox_and_chrome_word_sync_parity():
     """
     chrome_path = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
     firefox_path = Path(r"C:\Program Files\Mozilla Firefox\firefox.exe")
-    sample_mp3 = PROJECT_ROOT / "archive/2026/2026_march_9_day_sutta_retreat/2026-03-28_2026_march_9_day_sutta_retreat_07_26_ajahn_brahmali_ayya_karunika.mp3"
+    sample_mp3 = ARCHIVE_DIR / "2026/2026_march_9_day_sutta_retreat/2026-03-28_2026_march_9_day_sutta_retreat_07_26_ajahn_brahmali_ayya_karunika.mp3"
     db = TranscriptDatabase(TRANSCRIPTS_DB_PATH)
     bin_bytes = db.get_episode_words("pb27802310")
     word_sync_js_path = PROJECT_ROOT / "deeper_dhamma" / "web" / "static" / "word_sync.js"
@@ -1466,7 +1466,7 @@ def test_headless_chrome_pb28769672_patched_vbr_and_companion_sync():
        crossing chunk 1 -> chunk 2 append) with zero tail PCM drift.
     4. Verifies zero companion card flicker during seek lead-in and rapid click ordering (`card85 -> tw673 -> card20`).
     """
-    mp3_path = PROJECT_ROOT / "archive/2026/2026_rains_retreat/2026-09-29_2026_rains_retreat_07_12_getting_out_of_a_rut_ajahn_brahmali.mp3"
+    mp3_path = ARCHIVE_DIR / "2026/2026_rains_retreat/2026-09-29_2026_rains_retreat_07_12_getting_out_of_a_rut_ajahn_brahmali.mp3"
 
     run_body_js = r"""
     const ready = await waitUntil(() => {
@@ -1641,7 +1641,7 @@ def test_headless_chrome_mse_range_refusal_fallback_to_patched_blob():
     Verifies automatic downgrade from 'mse_vbr' to 'patched_blob' (Xing -> Info progressive Blob)
     when the HTTP media server ignores Range headers (responds 200 OK instead of 206 Partial Content).
     """
-    mp3_path = PROJECT_ROOT / "archive/2026/2026_rains_retreat/2026-09-29_2026_rains_retreat_07_12_getting_out_of_a_rut_ajahn_brahmali.mp3"
+    mp3_path = ARCHIVE_DIR / "2026/2026_rains_retreat/2026-09-29_2026_rains_retreat_07_12_getting_out_of_a_rut_ajahn_brahmali.mp3"
 
     run_body_js = r"""
     const ready = await waitUntil(() => {
@@ -1718,7 +1718,7 @@ def test_headless_chrome_pb27802310_late_talk_mse_seek_o1():
     - `streamMode == 'mse_vbr'` and `seekOffset == 0.0`,
     - Stable companion highlight and <= 0.65s real WebAudio PCM alignment against windowed reference PCM.
     """
-    mp3_path = PROJECT_ROOT / "archive/2026/2026_march_9_day_sutta_retreat/2026-03-28_2026_march_9_day_sutta_retreat_07_26_ajahn_brahmali_ayya_karunika.mp3"
+    mp3_path = ARCHIVE_DIR / "2026/2026_march_9_day_sutta_retreat/2026-03-28_2026_march_9_day_sutta_retreat_07_26_ajahn_brahmali_ayya_karunika.mp3"
 
     run_body_js = r"""
     const ready = await waitUntil(() => {
@@ -1804,7 +1804,7 @@ def test_headless_chrome_pb28585203_cbr_clock_and_word_sync_parity():
        `'pause'` with `.active-word` at `1.0x` and `2.0x` so `'talks'` (`>= 30.64s`) never highlights
        while the clock displays `0:29`.
     """
-    mp3_path = PROJECT_ROOT / "archive/2026/2026_rains_retreat/2026-09-09_2026_rains_retreat_02_12_the_one_event_that_matters_ajahn_brahm.mp3"
+    mp3_path = ARCHIVE_DIR / "2026/2026_rains_retreat/2026-09-09_2026_rains_retreat_02_12_the_one_event_that_matters_ajahn_brahm.mp3"
 
     run_body_js = r"""
     const ready = await waitUntil(() => {
@@ -1902,7 +1902,7 @@ def test_pb28140290_word_sync_turn0_click_and_cross_episode_state_machine():
        transcript while `pb28140290` is playing preserves `getPlayingVbrData()`, `getPhysicalTime()`,
        and `#time-total` (`1:10:55`), and returning to `pb28140290` restores Turn 0 word sync.
     """
-    mp3_path = PROJECT_ROOT / "archive/2026/2026_may_9_day_sutta_retreat/2026-05-29_2026_may_9_day_sutta_retreat_05_26_ajahn_brahmali.mp3"
+    mp3_path = ARCHIVE_DIR / "2026/2026_may_9_day_sutta_retreat/2026-05-29_2026_may_9_day_sutta_retreat_05_26_ajahn_brahmali.mp3"
 
     run_body_js = r"""
     const dd = window.DeeperDhamma;
