@@ -708,8 +708,15 @@
     }
 
     if (blockingPayload) {
-      if (els.appLoadingOverlay && !els.appLoadingOverlay.hidden) {
+      const showImmediately = blockingPayload.phase === 'downloading' ||
+        (els.appLoadingOverlay && !els.appLoadingOverlay.hidden);
+      if (showImmediately) {
+        if (deferredOverlayTimer) {
+          clearTimeout(deferredOverlayTimer);
+          deferredOverlayTimer = null;
+        }
         showAppLoadingOverlay(blockingPayload);
+        if (els.globalLoadBar) els.globalLoadBar.hidden = true;
       } else if (!deferredOverlayTimer) {
         deferredOverlayTimer = setTimeout(() => {
           deferredOverlayTimer = null;
@@ -792,21 +799,33 @@
         syncEl.style.display = 'block';
         const mbDone = (p.loadedBytes / (1024 * 1024)).toFixed(0);
         const mbTotal = Math.max(1, Math.round(p.totalBytes / (1024 * 1024)));
-        if (p.fullOfflineReady || p.phase === 'complete') {
+        if (p.fullOfflineReady) {
           syncEl.textContent = `Offline PWA ready (${mbTotal} MB cached)`;
+        } else if (p.phase === 'quota_limited') {
+          syncEl.textContent = `Offline cache partial (${p.talksReady}/${p.talksTotal} talks, storage limit)`;
+        } else if (p.phase === 'retrying') {
+          syncEl.textContent = `Offline sync paused — retrying (${mbDone}/${mbTotal} MB)...`;
         } else if (p.textSearchReady) {
           syncEl.textContent = `Offline search ready • syncing word-sync (${mbDone}/${mbTotal} MB)`;
         } else {
           syncEl.textContent = `Syncing offline search (${p.talksReady}/${p.talksTotal}, ${mbDone}/${mbTotal} MB)...`;
         }
         if (els.statOfflineSyncTrack && els.statOfflineSyncFill && p.totalBytes > 0) {
-          const pct = (p.fullOfflineReady || p.phase === 'complete')
+          const pct = p.fullOfflineReady
             ? 100
             : Math.min(100, Math.round((p.loadedBytes / p.totalBytes) * 100));
           els.statOfflineSyncTrack.hidden = false;
           els.statOfflineSyncFill.style.width = `${pct}%`;
         }
       };
+      if (dbService.lastSyncProgress) {
+        dbService.onSyncProgress(dbService.lastSyncProgress);
+      }
+      window.addEventListener('online', () => {
+        if (dbService && typeof dbService.resumeSync === 'function') {
+          dbService.resumeSync();
+        }
+      });
 
       dbService.onHotSwap = (data) => {
         console.log(`[App] Database hot-swapped seamlessly in background: v${data.version} (${data.size} bytes).`);

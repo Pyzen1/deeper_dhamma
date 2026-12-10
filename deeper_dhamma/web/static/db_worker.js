@@ -19,8 +19,15 @@ let opfsPool = null;
 let opfsInitAttempted = false;
 
 const shardHandles = new Map();
-const shardPromises = new Map();
+const shardHandleShas = new Map();
+const shardInFlight = new Map();
 const shardCachedShas = new Map();
+let idbQuotaExceeded = false;
+let activeSyncShardId = null;
+let activeSyncShardLoadedBytes = 0;
+let lastSyncProgressSentAt = 0;
+let bgSyncWakeResolve = null;
+const activeScopeCounts = new Map();
 let episodesMetaMap = new Map();
 let episodesMetaList = [];
 let talkSeriesList = [];
@@ -145,26 +152,64 @@ function formatShardLabel(shardId) {
 }
 
 let lastLoadProgressSentAt = 0;
+let lastLoadProgressKey = '';
 function emitLoadProgress(payload, { force = false } = {}) {
+  const scope = (payload && payload.scope) || 'core';
+  const phase = (payload && payload.phase) || 'loading';
+  const shardId = (payload && payload.shardId) || null;
+  const key = `${scope}:${phase}:${shardId || ''}`;
   const now = Date.now();
-  if (!force && payload && payload.active && now - lastLoadProgressSentAt < 80) {
+  if (!force && payload && payload.active && key === lastLoadProgressKey && now - lastLoadProgressSentAt < 80) {
     return;
   }
   lastLoadProgressSentAt = now;
+  lastLoadProgressKey = (payload && payload.active) ? key : '';
   self.postMessage({
     type: 'db_load_progress',
     data: {
       active: Boolean(payload && payload.active),
-      scope: (payload && payload.scope) || 'core',
-      phase: (payload && payload.phase) || 'loading',
+      scope,
+      phase,
       label: (payload && payload.label) || '',
       detail: (payload && payload.detail) || '',
       loadedBytes: Number(payload && payload.loadedBytes) || 0,
       totalBytes: Number(payload && payload.totalBytes) || 0,
       percent: typeof (payload && payload.percent) === 'number' ? payload.percent : null,
-      shardId: (payload && payload.shardId) || null,
+      shardId,
     },
   });
+}
+
+function beginProgressScope(scope) {
+  if (!scope) return;
+  activeScopeCounts.set(scope, (activeScopeCounts.get(scope) || 0) + 1);
+}
+
+function endProgressScope(scope) {
+  if (!scope) return;
+  const next = (activeScopeCounts.get(scope) || 1) - 1;
+  if (next > 0) {
+    activeScopeCounts.set(scope, next);
+    return;
+  }
+  activeScopeCounts.delete(scope);
+  emitLoadProgress({
+    active: false,
+    scope,
+    phase: 'idle',
+    label: '',
+    detail: '',
+    loadedBytes: 0,
+    totalBytes: 0,
+    percent: 100,
+  }, { force: true });
+}
+
+function makePreemptedError() {
+  const err = new Error('Background shard download preempted by foreground request');
+  err.name = 'AbortError';
+  err.isPreempted = true;
+  return err;
 }
 
 function makeByteProgressHandler({ scope, shardId = null, downloadLabel, decompressLabel = '', mountLabel = '' }) {
@@ -237,13 +282,19 @@ async function decodeMaybeGzipBuffer(rawBuffer) {
 }
 
 async function fetchAndDecodeDbPayload(url, options = {}) {
-  const { onProgress = null, expectedTotalBytes = 0 } = options;
+  const { onProgress = null, expectedTotalBytes = 0, signal = null } = options;
+  if (signal && signal.aborted) {
+    throw makePreemptedError();
+  }
   const sep = url.includes('?') ? '&' : '?';
   const fetchUrl = `${url}${sep}t=${Date.now()}`;
   let res;
   try {
-    res = await fetch(fetchUrl, { cache: 'no-store' });
+    res = await fetch(fetchUrl, { cache: 'no-store', signal: signal || undefined });
   } catch (err) {
+    if ((signal && signal.aborted) || (err && err.name === 'AbortError')) {
+      throw makePreemptedError();
+    }
     err.isNetworkError = true;
     throw err;
   }
@@ -252,27 +303,50 @@ async function fetchAndDecodeDbPayload(url, options = {}) {
     err.isNetworkError = true;
     throw err;
   }
-  if (typeof onProgress === 'function' && res.body && typeof res.body.getReader === 'function') {
+  if (res.body && typeof res.body.getReader === 'function') {
     const totalBytes = Number(res.headers.get('content-length')) || Number(expectedTotalBytes) || 0;
     const reader = res.body.getReader();
     const chunks = [];
     let receivedBytes = 0;
-    onProgress({ stage: 'downloading', loadedBytes: 0, totalBytes });
+    const onAbort = () => {
+      reader.cancel().catch(() => {});
+    };
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    if (typeof onProgress === 'function') {
+      onProgress({ stage: 'downloading', loadedBytes: 0, totalBytes });
+    }
     try {
       while (true) {
+        if (signal && signal.aborted) {
+          throw makePreemptedError();
+        }
         const { value, done } = await reader.read();
         if (done) break;
         if (value && value.byteLength > 0) {
           const u8 = value instanceof Uint8Array ? value : new Uint8Array(value);
           chunks.push(u8);
           receivedBytes += u8.byteLength;
-          onProgress({ stage: 'downloading', loadedBytes: receivedBytes, totalBytes });
+          if (typeof onProgress === 'function') {
+            onProgress({ stage: 'downloading', loadedBytes: receivedBytes, totalBytes });
+          }
         }
       }
     } catch (readErr) {
       await reader.cancel().catch(() => {});
+      if ((signal && signal.aborted) || (readErr && (readErr.isPreempted || readErr.name === 'AbortError'))) {
+        throw makePreemptedError();
+      }
       readErr.isNetworkError = true;
       throw readErr;
+    } finally {
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
+    }
+    if (signal && signal.aborted) {
+      throw makePreemptedError();
     }
     const combined = new Uint8Array(receivedBytes);
     let offset = 0;
@@ -280,11 +354,23 @@ async function fetchAndDecodeDbPayload(url, options = {}) {
       combined.set(chunks[i], offset);
       offset += chunks[i].byteLength;
     }
-    onProgress({ stage: 'decompressing', loadedBytes: receivedBytes, totalBytes: totalBytes || receivedBytes });
+    if (typeof onProgress === 'function') {
+      onProgress({ stage: 'decompressing', loadedBytes: receivedBytes, totalBytes: totalBytes || receivedBytes });
+    }
     return await decodeMaybeGzipBuffer(combined.buffer);
   }
-  const buf = await res.arrayBuffer();
-  return await decodeMaybeGzipBuffer(buf);
+  try {
+    const buf = await res.arrayBuffer();
+    if (signal && signal.aborted) {
+      throw makePreemptedError();
+    }
+    return await decodeMaybeGzipBuffer(buf);
+  } catch (bufErr) {
+    if ((signal && signal.aborted) || (bufErr && (bufErr.isPreempted || bufErr.name === 'AbortError'))) {
+      throw makePreemptedError();
+    }
+    throw bufErr;
+  }
 }
 
 let opfsImportChain = Promise.resolve();
@@ -294,14 +380,20 @@ function withOpfsImportLock(fn) {
   return run;
 }
 
-async function streamFetchAndImportToOpfs(url, opfsPath, { beforeImport, onProgress = null, expectedTotalBytes = 0 } = {}) {
+async function streamFetchAndImportToOpfs(url, opfsPath, { beforeImport, onProgress = null, expectedTotalBytes = 0, signal = null } = {}) {
   if (!opfsPool) return null;
+  if (signal && signal.aborted) {
+    throw makePreemptedError();
+  }
   const sep = url.includes('?') ? '&' : '?';
   const fetchUrl = `${url}${sep}t=${Date.now()}`;
   let res;
   try {
-    res = await fetch(fetchUrl, { cache: 'no-store' });
+    res = await fetch(fetchUrl, { cache: 'no-store', signal: signal || undefined });
   } catch (err) {
+    if ((signal && signal.aborted) || (err && err.name === 'AbortError')) {
+      throw makePreemptedError();
+    }
     err.isNetworkError = true;
     throw err;
   }
@@ -320,6 +412,17 @@ async function streamFetchAndImportToOpfs(url, opfsPath, { beforeImport, onProgr
   let initialLen = 0;
   let receivedBytes = 0;
   let rawReaderDone = false;
+  let activeDecodedReader = null;
+
+  const onAbort = () => {
+    rawReader.cancel().catch(() => {});
+    if (activeDecodedReader) {
+      activeDecodedReader.cancel().catch(() => {});
+    }
+  };
+  if (signal) {
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
 
   if (typeof onProgress === 'function') {
     onProgress({ stage: 'downloading', loadedBytes: 0, totalBytes });
@@ -327,10 +430,16 @@ async function streamFetchAndImportToOpfs(url, opfsPath, { beforeImport, onProgr
 
   try {
     while (initialLen < 2 && !rawReaderDone) {
+      if (signal && signal.aborted) {
+        throw makePreemptedError();
+      }
       let readRes;
       try {
         readRes = await rawReader.read();
       } catch (readErr) {
+        if ((signal && signal.aborted) || (readErr && readErr.name === 'AbortError')) {
+          throw makePreemptedError();
+        }
         readErr.isNetworkError = true;
         throw readErr;
       }
@@ -349,6 +458,7 @@ async function streamFetchAndImportToOpfs(url, opfsPath, { beforeImport, onProgr
       }
     }
   } catch (err) {
+    if (signal) signal.removeEventListener('abort', onAbort);
     await rawReader.cancel().catch(() => {});
     throw err;
   }
@@ -362,6 +472,7 @@ async function streamFetchAndImportToOpfs(url, opfsPath, { beforeImport, onProgr
 
   const gzip = isGzipBytes(initialBytes);
   if (gzip && typeof DecompressionStream === 'undefined') {
+    if (signal) signal.removeEventListener('abort', onAbort);
     await rawReader.cancel().catch(() => {});
     throw new Error('Browser does not support DecompressionStream("gzip") required for compressed PWA shards.');
   }
@@ -376,15 +487,31 @@ async function streamFetchAndImportToOpfs(url, opfsPath, { beforeImport, onProgr
       }
     },
     async pull(controller) {
-      const { value, done } = await rawReader.read();
-      if (done) {
-        controller.close();
-      } else if (value && value.byteLength > 0) {
-        receivedBytes += value.byteLength;
-        if (typeof onProgress === 'function') {
-          onProgress({ stage: 'downloading', loadedBytes: receivedBytes, totalBytes });
+      if (signal && signal.aborted) {
+        controller.error(makePreemptedError());
+        return;
+      }
+      try {
+        const { value, done } = await rawReader.read();
+        if (signal && signal.aborted) {
+          controller.error(makePreemptedError());
+          return;
         }
-        controller.enqueue(value);
+        if (done) {
+          controller.close();
+        } else if (value && value.byteLength > 0) {
+          receivedBytes += value.byteLength;
+          if (typeof onProgress === 'function') {
+            onProgress({ stage: 'downloading', loadedBytes: receivedBytes, totalBytes });
+          }
+          controller.enqueue(value);
+        }
+      } catch (pullErr) {
+        controller.error(
+          (signal && signal.aborted) || (pullErr && pullErr.name === 'AbortError')
+            ? makePreemptedError()
+            : pullErr
+        );
       }
     },
     cancel(reason) {
@@ -396,66 +523,99 @@ async function streamFetchAndImportToOpfs(url, opfsPath, { beforeImport, onProgr
     ? combinedRawStream.pipeThrough(new DecompressionStream('gzip'))
     : combinedRawStream;
   const decodedReader = decodedStream.getReader();
+  activeDecodedReader = decodedReader;
 
-  return await withOpfsImportLock(async () => {
-    let sentFirst = false;
-    let readerDone = false;
+  try {
+    return await withOpfsImportLock(async () => {
+      if (signal && signal.aborted) {
+        throw makePreemptedError();
+      }
+      let sentFirst = false;
+      let readerDone = false;
 
-    const chunkCallback = async () => {
-      if (!sentFirst) {
-        sentFirst = true;
-        const firstParts = [];
-        let firstTotal = 0;
-        while (firstTotal < 16 && !readerDone) {
-          const { value, done } = await decodedReader.read();
+      const readNextDecoded = async () => {
+        if (signal && signal.aborted) {
+          throw makePreemptedError();
+        }
+        try {
+          return await decodedReader.read();
+        } catch (decErr) {
+          if ((signal && signal.aborted) || (decErr && (decErr.isPreempted || decErr.name === 'AbortError'))) {
+            throw makePreemptedError();
+          }
+          throw decErr;
+        }
+      };
+
+      const chunkCallback = async () => {
+        if (!sentFirst) {
+          sentFirst = true;
+          const firstParts = [];
+          let firstTotal = 0;
+          while (firstTotal < 16 && !readerDone) {
+            const { value, done } = await readNextDecoded();
+            if (done) {
+              readerDone = true;
+              break;
+            }
+            if (value && value.byteLength > 0) {
+              const u8 = value instanceof Uint8Array ? value : new Uint8Array(value);
+              firstParts.push(u8);
+              firstTotal += u8.byteLength;
+            }
+          }
+          if (firstTotal === 0) return undefined;
+          if (firstParts.length === 1) return firstParts[0];
+          const merged = new Uint8Array(firstTotal);
+          let off = 0;
+          for (let i = 0; i < firstParts.length; i++) {
+            merged.set(firstParts[i], off);
+            off += firstParts[i].byteLength;
+          }
+          return merged;
+        }
+
+        while (!readerDone) {
+          const { value, done } = await readNextDecoded();
           if (done) {
             readerDone = true;
-            break;
+            return undefined;
           }
           if (value && value.byteLength > 0) {
-            const u8 = value instanceof Uint8Array ? value : new Uint8Array(value);
-            firstParts.push(u8);
-            firstTotal += u8.byteLength;
+            return value instanceof Uint8Array ? value : new Uint8Array(value);
           }
         }
-        if (firstTotal === 0) return undefined;
-        if (firstParts.length === 1) return firstParts[0];
-        const merged = new Uint8Array(firstTotal);
-        let off = 0;
-        for (let i = 0; i < firstParts.length; i++) {
-          merged.set(firstParts[i], off);
-          off += firstParts[i].byteLength;
-        }
-        return merged;
-      }
+        return undefined;
+      };
 
-      while (!readerDone) {
-        const { value, done } = await decodedReader.read();
-        if (done) {
-          readerDone = true;
-          return undefined;
+      try {
+        if (typeof beforeImport === 'function') {
+          await beforeImport();
         }
-        if (value && value.byteLength > 0) {
-          return value instanceof Uint8Array ? value : new Uint8Array(value);
+        const writtenBytes = await opfsPool.importDb(opfsPath, chunkCallback);
+        if (signal && signal.aborted) {
+          try { opfsPool.unlink(opfsPath); } catch (_) {}
+          throw makePreemptedError();
         }
+        if (typeof onProgress === 'function') {
+          onProgress({ stage: 'mounting', loadedBytes: totalBytes || receivedBytes, totalBytes: totalBytes || receivedBytes });
+        }
+        return writtenBytes;
+      } catch (importErr) {
+        if (signal && signal.aborted) {
+          try { opfsPool.unlink(opfsPath); } catch (_) {}
+          throw makePreemptedError();
+        }
+        throw importErr;
       }
-      return undefined;
-    };
-
-    try {
-      if (typeof beforeImport === 'function') {
-        await beforeImport();
-      }
-      const writtenBytes = await opfsPool.importDb(opfsPath, chunkCallback);
-      if (typeof onProgress === 'function') {
-        onProgress({ stage: 'mounting', loadedBytes: totalBytes || receivedBytes, totalBytes: totalBytes || receivedBytes });
-      }
-      return writtenBytes;
-    } finally {
-      await decodedReader.cancel().catch(() => {});
-      await rawReader.cancel().catch(() => {});
+    });
+  } finally {
+    if (signal) {
+      signal.removeEventListener('abort', onAbort);
     }
-  });
+    await decodedReader.cancel().catch(() => {});
+    await rawReader.cancel().catch(() => {});
+  }
 }
 
 async function fetchManifestJson(manifestUrl) {
@@ -866,6 +1026,7 @@ function closeShardHandle(shardId) {
     try { existing.close(); } catch (_) {}
     shardHandles.delete(shardId);
   }
+  shardHandleShas.delete(shardId);
 }
 
 let activeForegroundRequests = 0;
@@ -913,18 +1074,34 @@ function findManifestShard(shardId) {
   return all.find((s) => s.id === shardId) || null;
 }
 
-function emitSyncProgress(manifest, phase = 'syncing', currentShard = null) {
+function emitSyncProgress(manifest, phase = 'syncing', currentShard = null, { force = true } = {}) {
   if (!manifest) return;
+  const now = Date.now();
+  if (!force && now - lastSyncProgressSentAt < 250) {
+    return;
+  }
+  lastSyncProgressSentAt = now;
+
   const all = getAllManifestShards(manifest);
   const talksTotal = (manifest.talks || []).length;
   const talksReady = (manifest.talks || []).filter((s) => shardCachedShas.get(s.id) === s.sha256).length;
   const wordsTotal = (manifest.words || []).length;
   const wordsReady = (manifest.words || []).filter((s) => shardCachedShas.get(s.id) === s.sha256).length;
-  const loadedGzBytes = all.reduce(
+  let loadedGzBytes = all.reduce(
     (sum, s) => sum + (shardCachedShas.get(s.id) === s.sha256 ? (s.gz_bytes || 0) : 0),
     manifest.core ? (manifest.core.gz_bytes || 0) : 0
   );
+  if (activeSyncShardId && activeSyncShardLoadedBytes > 0) {
+    const activeShard = all.find((s) => s.id === activeSyncShardId);
+    if (activeShard && shardCachedShas.get(activeShard.id) !== activeShard.sha256) {
+      const cap = activeShard.gz_bytes || activeSyncShardLoadedBytes;
+      loadedGzBytes += Math.min(cap, activeSyncShardLoadedBytes);
+    }
+  }
   const totalGzBytes = manifest.total_gz_bytes || all.reduce((sum, s) => sum + (s.gz_bytes || 0), 0);
+  if (totalGzBytes > 0) {
+    loadedGzBytes = Math.min(totalGzBytes, loadedGzBytes);
+  }
 
   self.postMessage({
     type: 'db_sync_progress',
@@ -961,8 +1138,10 @@ async function mountShardFromLocalCache(shardMeta, { evictOtherTalks = true } = 
           sDb.exec('PRAGMA temp_store=MEMORY; PRAGMA cache_size=-4096;');
         } catch (_) {}
         sDb.exec({ sql: sanitySql, rowMode: 'array' });
+        const verifiedSha = metaRec.sha256 || shardMeta.sha256;
         shardHandles.set(shardMeta.id, sDb);
-        shardCachedShas.set(shardMeta.id, metaRec.sha256 || shardMeta.sha256);
+        shardHandleShas.set(shardMeta.id, verifiedSha);
+        shardCachedShas.set(shardMeta.id, verifiedSha);
         return true;
       } catch (err) {
         console.warn(`[DB Worker] OPFS mount failed for ${shardMeta.id}, trying IDB/network:`, err);
@@ -974,14 +1153,21 @@ async function mountShardFromLocalCache(shardMeta, { evictOtherTalks = true } = 
   const cached = await getCachedDatabase('shard_' + shardMeta.id);
   if (cached && cached.buffer && cached.buffer.byteLength >= 64) {
     if (!shardMeta.sha256 || cached.sha256 === shardMeta.sha256) {
-      evictShardHandlesForIdbFallback(shardMeta.id, { evictOtherTalks });
-      const { handle } = deserializeDbHandle(cached.buffer, sanitySql);
-      closeShardHandle(shardMeta.id);
-      shardHandles.set(shardMeta.id, handle);
-      shardCachedShas.set(shardMeta.id, cached.sha256 || shardMeta.sha256);
-      return true;
+      try {
+        evictShardHandlesForIdbFallback(shardMeta.id, { evictOtherTalks });
+        const { handle } = deserializeDbHandle(cached.buffer, sanitySql);
+        closeShardHandle(shardMeta.id);
+        const verifiedSha = cached.sha256 || shardMeta.sha256;
+        shardHandles.set(shardMeta.id, handle);
+        shardHandleShas.set(shardMeta.id, verifiedSha);
+        shardCachedShas.set(shardMeta.id, verifiedSha);
+        return true;
+      } catch (idbMountErr) {
+        console.warn(`[DB Worker] IDB mount failed for ${shardMeta.id}, re-fetching:`, idbMountErr);
+      }
     }
   }
+  shardCachedShas.delete(shardMeta.id);
   return false;
 }
 
@@ -1006,8 +1192,10 @@ async function installShardFromBuffer(shardMeta, rawBuffer, { skipOpfs = false, 
       await setCachedDatabase('shard_meta_' + shardMeta.id, activeManifest.version, null, {
         sha256: shardMeta.sha256,
         raw_bytes: rawBuffer.byteLength,
+        storage: 'opfs',
       });
       shardHandles.set(shardMeta.id, sDb);
+      shardHandleShas.set(shardMeta.id, shardMeta.sha256);
       shardCachedShas.set(shardMeta.id, shardMeta.sha256);
       return;
     } catch (opfsErr) {
@@ -1020,61 +1208,193 @@ async function installShardFromBuffer(shardMeta, rawBuffer, { skipOpfs = false, 
   const { handle: validatedHandle, byteLength } = deserializeDbHandle(rawBuffer, sanitySql);
   closeShardHandle(shardMeta.id);
   shardHandles.set(shardMeta.id, validatedHandle);
-  shardCachedShas.set(shardMeta.id, shardMeta.sha256);
-  await setCachedDatabase('shard_meta_' + shardMeta.id, activeManifest.version, null, {
-    sha256: shardMeta.sha256,
-    raw_bytes: byteLength,
-  });
-  await setCachedDatabase('shard_' + shardMeta.id, activeManifest.version, rawBuffer, {
+  shardHandleShas.set(shardMeta.id, shardMeta.sha256);
+
+  const saved = await setCachedDatabase('shard_' + shardMeta.id, activeManifest.version, rawBuffer, {
     sha256: shardMeta.sha256,
   });
+  if (saved) {
+    await setCachedDatabase('shard_meta_' + shardMeta.id, activeManifest.version, null, {
+      sha256: shardMeta.sha256,
+      raw_bytes: byteLength,
+      storage: 'idb',
+    });
+    shardCachedShas.set(shardMeta.id, shardMeta.sha256);
+  } else {
+    idbQuotaExceeded = true;
+    shardCachedShas.delete(shardMeta.id);
+  }
+}
+
+function emitProgressForScope(scope, shardId, shardLabel, progressInfo, { force = false } = {}) {
+  if (!scope || !progressInfo) return;
+  const handler = makeByteProgressHandler({
+    scope,
+    shardId,
+    downloadLabel: scope === 'search'
+      ? `Loading ${shardLabel} for search`
+      : `Downloading ${shardLabel}`,
+    decompressLabel: `Decompressing ${shardLabel}`,
+    mountLabel: `Mounting ${shardLabel}`,
+  });
+  if (force && progressInfo.stage === 'downloading') {
+    const loadedBytes = Number(progressInfo.loadedBytes) || 0;
+    const totalBytes = Number(progressInfo.totalBytes) || 0;
+    const percent = totalBytes > 0 ? Math.min(95, Math.round((loadedBytes / totalBytes) * 95)) : null;
+    const detail = totalBytes > 0
+      ? `${formatMb(loadedBytes)} / ${formatMb(totalBytes)} MB`
+      : `${formatMb(loadedBytes)} MB`;
+    emitLoadProgress({
+      active: true,
+      scope,
+      phase: 'downloading',
+      label: scope === 'search' ? `Loading ${shardLabel} for search` : `Downloading ${shardLabel}`,
+      detail,
+      loadedBytes,
+      totalBytes,
+      percent,
+      shardId,
+    }, { force: true });
+    return;
+  }
+  handler(progressInfo);
+}
+
+function preemptBackgroundShardDownloads(exceptShardId) {
+  for (const [otherId, entry] of shardInFlight.entries()) {
+    if (otherId === exceptShardId) continue;
+    if (entry.isBackground && entry.abortController && !entry.preempted) {
+      entry.preempted = true;
+      try {
+        entry.abortController.abort();
+      } catch (_) {}
+    }
+  }
 }
 
 async function ensureShardReady(shardId, options = {}) {
   if (!isShardedMode || !activeManifest) return null;
-  const { evictOtherTalks = true, allowStaleOnNetworkError = true, progressScope = null } = options;
+  const {
+    evictOtherTalks = true,
+    allowStaleOnNetworkError = true,
+    progressScope = null,
+    isBackground = false,
+    cacheOnly = false,
+  } = options;
   const shardMeta = findManifestShard(shardId);
   if (!shardMeta) return null;
 
-  if (shardHandles.has(shardId) && shardCachedShas.get(shardId) === shardMeta.sha256) {
+  // Fast path 1: already mounted in active handles with matching SHA
+  if (!cacheOnly && shardHandles.has(shardId) && shardHandleShas.get(shardId) === shardMeta.sha256) {
     return shardHandles.get(shardId);
   }
+  // Fast path 2: pure background cache-only request and durable cache already matches SHA
+  if (cacheOnly && shardCachedShas.get(shardId) === shardMeta.sha256) {
+    return null;
+  }
+
   const shardLabel = formatShardLabel(shardId);
-  if (shardPromises.has(shardId)) {
-    if (progressScope) {
-      emitLoadProgress({
-        active: true,
-        scope: progressScope,
-        phase: 'downloading',
-        label: `Loading ${shardLabel}...`,
-        detail: 'Waiting for shard...',
-        loadedBytes: 0,
-        totalBytes: shardMeta.gz_bytes || 0,
-        percent: null,
-        shardId,
-      }, { force: true });
+
+  // Join or promote an already-running download for this same shard
+  if (shardInFlight.has(shardId)) {
+    const existing = shardInFlight.get(shardId);
+    if (existing.preempted && !isBackground) {
+      await existing.promise.catch(() => {});
+    } else {
+      if (!isBackground) {
+        existing.isBackground = false;
+        existing.needsMount = true;
+        if (!evictOtherTalks) {
+          existing.evictOtherTalks = false;
+        }
+        if (progressScope) {
+          existing.scopeCounts.set(progressScope, (existing.scopeCounts.get(progressScope) || 0) + 1);
+          const snap = existing.lastProgress || {
+            stage: 'downloading',
+            loadedBytes: 0,
+            totalBytes: shardMeta.gz_bytes || 0,
+          };
+          emitProgressForScope(progressScope, shardId, shardLabel, snap, { force: true });
+        }
+      }
+      try {
+        const resHandle = await existing.promise;
+        if (!cacheOnly && !resHandle) {
+          const mounted = await mountShardFromLocalCache(shardMeta, { evictOtherTalks });
+          if (mounted) {
+            return shardHandles.get(shardId);
+          }
+        }
+        return resHandle;
+      } finally {
+        if (progressScope && existing.scopeCounts.has(progressScope)) {
+          const left = existing.scopeCounts.get(progressScope) - 1;
+          if (left <= 0) existing.scopeCounts.delete(progressScope);
+          else existing.scopeCounts.set(progressScope, left);
+        }
+      }
     }
-    return await shardPromises.get(shardId);
+  }
+
+  if (cacheOnly && !opfsPool) {
+    if (idbQuotaExceeded) return null;
+    const existingIdb = await getCachedDatabase('shard_' + shardMeta.id);
+    if (existingIdb && existingIdb.buffer && existingIdb.buffer.byteLength >= 64) {
+      if (!shardMeta.sha256 || existingIdb.sha256 === shardMeta.sha256) {
+        const verifiedSha = existingIdb.sha256 || shardMeta.sha256;
+        await setCachedDatabase('shard_meta_' + shardMeta.id, activeManifest.version, null, {
+          sha256: verifiedSha,
+          raw_bytes: existingIdb.buffer.byteLength,
+          storage: 'idb',
+        });
+        shardCachedShas.set(shardMeta.id, verifiedSha);
+        emitSyncProgress(activeManifest, 'cached', shardId, { force: true });
+        return null;
+      }
+    }
+  }
+
+  const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const entry = {
+    isBackground: Boolean(isBackground),
+    needsMount: !cacheOnly || Boolean(opfsPool),
+    evictOtherTalks: Boolean(evictOtherTalks),
+    preempted: false,
+    abortController,
+    scopeCounts: new Map(),
+    lastProgress: null,
+    promise: null,
+  };
+  if (progressScope) {
+    entry.scopeCounts.set(progressScope, 1);
   }
 
   const workPromise = (async () => {
-    if (progressScope) {
-      emitLoadProgress({
-        active: true,
-        scope: progressScope,
-        phase: 'cache',
-        label: `Opening ${shardLabel} from cache...`,
-        detail: '',
-        loadedBytes: 0,
-        totalBytes: shardMeta.gz_bytes || 0,
-        percent: null,
-        shardId,
-      }, { force: true });
+    if (!cacheOnly) {
+      if (entry.scopeCounts.size > 0) {
+        for (const scope of entry.scopeCounts.keys()) {
+          emitLoadProgress({
+            active: true,
+            scope,
+            phase: 'cache',
+            label: `Opening ${shardLabel} from cache...`,
+            detail: '',
+            loadedBytes: 0,
+            totalBytes: shardMeta.gz_bytes || 0,
+            percent: null,
+            shardId,
+          }, { force: true });
+        }
+      }
+      const mountedLocal = await mountShardFromLocalCache(shardMeta, { evictOtherTalks: entry.evictOtherTalks });
+      if (mountedLocal) {
+        emitSyncProgress(activeManifest, 'cached', shardId, { force: true });
+        return shardHandles.get(shardId);
+      }
     }
-    const mountedLocal = await mountShardFromLocalCache(shardMeta, { evictOtherTalks });
-    if (mountedLocal) {
-      emitSyncProgress(activeManifest, 'cached', shardId);
-      return shardHandles.get(shardId);
+
+    if (!entry.isBackground) {
+      preemptBackgroundShardDownloads(shardId);
     }
 
     const baseDir = activeManifestUrl.includes('/')
@@ -1084,18 +1404,21 @@ async function ensureShardReady(shardId, options = {}) {
     const sanitySql = shardMeta.id.startsWith('talks_')
       ? 'SELECT COUNT(*) FROM speech_segments;'
       : 'SELECT COUNT(*) FROM episode_words;';
-    const onProgress = progressScope
-      ? makeByteProgressHandler({
-          scope: progressScope,
-          shardId,
-          downloadLabel: progressScope === 'search'
-            ? `Loading ${shardLabel} for search`
-            : `Downloading ${shardLabel}`,
-          decompressLabel: `Decompressing ${shardLabel}`,
-          mountLabel: `Mounting ${shardLabel}`,
-        })
-      : null;
     const expectedTotalBytes = shardMeta.gz_bytes || 0;
+
+    const onProgress = (info) => {
+      entry.lastProgress = info;
+      for (const scope of entry.scopeCounts.keys()) {
+        emitProgressForScope(scope, shardId, shardLabel, info);
+      }
+      if (info && info.stage === 'downloading' && shardCachedShas.get(shardId) !== shardMeta.sha256) {
+        activeSyncShardId = shardId;
+        activeSyncShardLoadedBytes = Number(info.loadedBytes) || 0;
+        emitSyncProgress(activeManifest, 'syncing', shardId, { force: false });
+      }
+    };
+
+    const signal = abortController ? abortController.signal : null;
 
     try {
       if (opfsPool) {
@@ -1105,6 +1428,7 @@ async function ensureShardReady(shardId, options = {}) {
             beforeImport: () => closeShardHandle(shardMeta.id),
             onProgress,
             expectedTotalBytes,
+            signal,
           });
           if (importedBytes !== null) {
             const sDb = new opfsPool.OpfsSAHPoolDb(opfsPath);
@@ -1115,31 +1439,77 @@ async function ensureShardReady(shardId, options = {}) {
             await setCachedDatabase('shard_meta_' + shardMeta.id, activeManifest.version, null, {
               sha256: shardMeta.sha256,
               raw_bytes: importedBytes,
+              storage: 'opfs',
             });
             shardHandles.set(shardMeta.id, sDb);
+            shardHandleShas.set(shardMeta.id, shardMeta.sha256);
             shardCachedShas.set(shardMeta.id, shardMeta.sha256);
-            emitSyncProgress(activeManifest, 'syncing', shardId);
+            if (activeSyncShardId === shardId) {
+              activeSyncShardLoadedBytes = 0;
+            }
+            emitSyncProgress(activeManifest, 'syncing', shardId, { force: true });
             return shardHandles.get(shardId);
           }
         } catch (streamErr) {
-          if (streamErr && streamErr.isNetworkError) {
+          if (
+            (streamErr && (streamErr.isNetworkError || streamErr.isPreempted || streamErr.name === 'AbortError')) ||
+            (signal && signal.aborted)
+          ) {
             throw streamErr;
           }
           console.warn(`[DB Worker] Streaming OPFS import failed for ${shardId}, falling back:`, streamErr);
           try { opfsPool.unlink(opfsPath); } catch (_) {}
-          const rawBuffer = await fetchAndDecodeDbPayload(shardUrl, { onProgress, expectedTotalBytes });
-          await installShardFromBuffer(shardMeta, rawBuffer, { skipOpfs: true, evictOtherTalks });
-          emitSyncProgress(activeManifest, 'syncing', shardId);
+          const rawBuffer = await fetchAndDecodeDbPayload(shardUrl, { onProgress, expectedTotalBytes, signal });
+          await installShardFromBuffer(shardMeta, rawBuffer, { skipOpfs: true, evictOtherTalks: entry.evictOtherTalks });
+          if (activeSyncShardId === shardId) {
+            activeSyncShardLoadedBytes = 0;
+          }
+          emitSyncProgress(activeManifest, 'syncing', shardId, { force: true });
           return shardHandles.get(shardId);
         }
       }
 
-      const rawBuffer = await fetchAndDecodeDbPayload(shardUrl, { onProgress, expectedTotalBytes });
-      if (onProgress) {
-        onProgress({ stage: 'mounting', loadedBytes: expectedTotalBytes, totalBytes: expectedTotalBytes });
+      const rawBuffer = await fetchAndDecodeDbPayload(shardUrl, { onProgress, expectedTotalBytes, signal });
+
+      if (!entry.needsMount) {
+        assertValidSqliteHeader(rawBuffer);
+        const saved = await setCachedDatabase('shard_' + shardMeta.id, activeManifest.version, rawBuffer, {
+          sha256: shardMeta.sha256,
+        });
+        if (saved) {
+          await setCachedDatabase('shard_meta_' + shardMeta.id, activeManifest.version, null, {
+            sha256: shardMeta.sha256,
+            raw_bytes: rawBuffer.byteLength,
+            storage: 'idb',
+          });
+          shardCachedShas.set(shardMeta.id, shardMeta.sha256);
+          if (activeSyncShardId === shardId) {
+            activeSyncShardLoadedBytes = 0;
+          }
+          emitSyncProgress(activeManifest, 'syncing', shardId, { force: true });
+        } else {
+          idbQuotaExceeded = true;
+          shardCachedShas.delete(shardMeta.id);
+        }
+        // Check again in case a foreground click joined during the IndexedDB write
+        if (entry.needsMount) {
+          onProgress({ stage: 'mounting', loadedBytes: expectedTotalBytes, totalBytes: expectedTotalBytes });
+          evictShardHandlesForIdbFallback(shardMeta.id, { evictOtherTalks: entry.evictOtherTalks });
+          const { handle } = deserializeDbHandle(rawBuffer, sanitySql);
+          closeShardHandle(shardMeta.id);
+          shardHandles.set(shardMeta.id, handle);
+          shardHandleShas.set(shardMeta.id, shardMeta.sha256);
+          return handle;
+        }
+        return null;
       }
-      await installShardFromBuffer(shardMeta, rawBuffer, { skipOpfs: !opfsPool, evictOtherTalks });
-      emitSyncProgress(activeManifest, 'syncing', shardId);
+
+      onProgress({ stage: 'mounting', loadedBytes: expectedTotalBytes, totalBytes: expectedTotalBytes });
+      await installShardFromBuffer(shardMeta, rawBuffer, { skipOpfs: !opfsPool, evictOtherTalks: entry.evictOtherTalks });
+      if (activeSyncShardId === shardId) {
+        activeSyncShardLoadedBytes = 0;
+      }
+      emitSyncProgress(activeManifest, 'syncing', shardId, { force: true });
       return shardHandles.get(shardId);
     } catch (fetchErr) {
       if (allowStaleOnNetworkError && shardHandles.has(shardId)) {
@@ -1150,11 +1520,18 @@ async function ensureShardReady(shardId, options = {}) {
     }
   })();
 
-  shardPromises.set(shardId, workPromise);
+  entry.promise = workPromise;
+  shardInFlight.set(shardId, entry);
   try {
     return await workPromise;
   } finally {
-    shardPromises.delete(shardId);
+    if (shardInFlight.get(shardId) === entry) {
+      shardInFlight.delete(shardId);
+    }
+    if (activeSyncShardId === shardId) {
+      activeSyncShardId = null;
+      activeSyncShardLoadedBytes = 0;
+    }
   }
 }
 
@@ -1175,45 +1552,84 @@ async function ensureAllTalksShardsReady() {
   return handles;
 }
 
+function waitWithWake(delayMs) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (bgSyncWakeResolve === finish) {
+        bgSyncWakeResolve = null;
+      }
+      resolve();
+    };
+    const timer = setTimeout(finish, delayMs);
+    bgSyncWakeResolve = finish;
+  });
+}
+
+function wakeBackgroundSync() {
+  if (typeof bgSyncWakeResolve === 'function') {
+    const fn = bgSyncWakeResolve;
+    bgSyncWakeResolve = null;
+    fn();
+  }
+  if (!isSyncingShardsInBackground && isShardedMode && activeManifest) {
+    syncRemainingShardsInBackground(activeManifest).catch((err) => {
+      console.warn('[DB Worker] Background shard sync resume error:', err);
+    });
+  }
+}
+
 async function syncRemainingShardsInBackground(manifest) {
   if (!manifest || isSyncingShardsInBackground) return;
   const saveData = typeof navigator !== 'undefined' && navigator.connection && navigator.connection.saveData;
-  if (!opfsPool || saveData) {
-    emitSyncProgress(manifest, 'cached', null);
+  if (saveData) {
+    emitSyncProgress(manifest, 'cached', null, { force: true });
     return;
   }
 
   isSyncingShardsInBackground = true;
   try {
-    const talks = manifest.talks || [];
-    const words = manifest.words || [];
-    emitSyncProgress(manifest, 'syncing', null);
+    const allShards = [...(manifest.talks || []), ...(manifest.words || [])];
+    let consecutiveFailures = 0;
+    emitSyncProgress(manifest, 'syncing', null, { force: true });
 
-    for (let i = 0; i < talks.length; i++) {
+    while (activeManifest === manifest) {
       await waitForForegroundIdle();
       if (activeManifest !== manifest) return;
+
+      if (!opfsPool && idbQuotaExceeded) {
+        emitSyncProgress(manifest, 'quota_limited', null, { force: true });
+        return;
+      }
+
+      const nextShard = allShards.find((s) => shardCachedShas.get(s.id) !== s.sha256);
+      if (!nextShard) {
+        emitSyncProgress(manifest, 'complete', null, { force: true });
+        return;
+      }
+
       try {
-        await ensureShardReady(talks[i].id, {
+        await ensureShardReady(nextShard.id, {
+          isBackground: true,
+          cacheOnly: !opfsPool,
           evictOtherTalks: false,
           allowStaleOnNetworkError: false,
         });
+        consecutiveFailures = 0;
       } catch (err) {
-        console.warn(`[DB Worker] Background sync skipped ${talks[i].id}:`, err);
+        if (err && (err.isPreempted || err.name === 'AbortError')) {
+          continue;
+        }
+        consecutiveFailures++;
+        console.warn(`[DB Worker] Background sync retry scheduled for ${nextShard.id}:`, err);
+        emitSyncProgress(manifest, 'retrying', nextShard.id, { force: true });
+        const backoffMs = Math.min(30000, 3000 * Math.pow(2, Math.min(consecutiveFailures - 1, 4)));
+        await waitWithWake(backoffMs);
       }
     }
-    for (let i = 0; i < words.length; i++) {
-      await waitForForegroundIdle();
-      if (activeManifest !== manifest) return;
-      try {
-        await ensureShardReady(words[i].id, {
-          evictOtherTalks: false,
-          allowStaleOnNetworkError: false,
-        });
-      } catch (err) {
-        console.warn(`[DB Worker] Background sync skipped ${words[i].id}:`, err);
-      }
-    }
-    emitSyncProgress(manifest, 'complete', null);
   } finally {
     isSyncingShardsInBackground = false;
   }
@@ -1278,7 +1694,7 @@ async function checkAndUpdateInBackground(targetUrl, activeCachedCore, cachedMan
         syncRemainingShardsInBackground(remoteManifest).catch((err) => {
           console.warn('[DB Worker] Background shard sync error:', err);
         });
-      }, 1500);
+      }, 150);
       return;
     }
 
@@ -1409,7 +1825,7 @@ async function initDatabase(initArg = { manifestUrl: './db_manifest.json' }) {
             for (let i = 0; i < allShards.length; i++) {
               const s = allShards[i];
               const metaRec = await getCachedDatabase('shard_meta_' + s.id);
-              if (metaRec && metaRec.sha256) {
+              if (metaRec && metaRec.sha256 && metaRec.storage === 'idb') {
                 shardCachedShas.set(s.id, metaRec.sha256);
               }
             }
@@ -1425,7 +1841,7 @@ async function initDatabase(initArg = { manifestUrl: './db_manifest.json' }) {
           ).catch((err) => {
             console.warn('[DB Worker] Background update check failed gracefully:', err);
           });
-        }, 100);
+        }, 50);
 
         return { version: currentDbVersion, cached: true, size: bytesMounted, sharded: isShardedMode };
       } catch (cacheErr) {
@@ -1479,12 +1895,12 @@ async function initDatabase(initArg = { manifestUrl: './db_manifest.json' }) {
       await setCachedDatabase('dhamma_web', versionToStore, coreBuffer);
       await setCachedDatabase('sharded_manifest', versionToStore, null, { manifest: remoteManifest });
 
-      // Trigger non-blocking offline download of talks_1..4 then words_1..4 after deep-link warmup
+      // Trigger non-blocking continuous offline download of talks_1..4 then words_1..4
       setTimeout(() => {
         syncRemainingShardsInBackground(remoteManifest).catch((err) => {
           console.warn('[DB Worker] Initial offline shard sync error:', err);
         });
-      }, 1500);
+      }, 150);
 
       return { version: versionToStore, cached: false, size: bytesMounted, sharded: true };
     }
@@ -2014,6 +2430,7 @@ async function handleGetEpisode(episodeId) {
     if (isShardedMode) {
       let segments = [];
       if (ep.talks_shard) {
+        beginProgressScope('transcript');
         try {
           const talksDb = await ensureShardReady(`talks_${ep.talks_shard}`, { progressScope: 'transcript' });
           if (talksDb) {
@@ -2026,17 +2443,11 @@ async function handleGetEpisode(episodeId) {
               [episodeId]
             );
           }
+          if (typeof bgSyncWakeResolve === 'function') {
+            wakeBackgroundSync();
+          }
         } finally {
-          emitLoadProgress({
-            active: false,
-            scope: 'transcript',
-            phase: 'idle',
-            label: '',
-            detail: '',
-            loadedBytes: 0,
-            totalBytes: 0,
-            percent: 100,
-          }, { force: true });
+          endProgressScope('transcript');
         }
       }
 
@@ -2089,12 +2500,16 @@ async function handleGetEpisode(episodeId) {
 
 async function handleGetEpisodeWords(episodeId) {
   enterForegroundRequest();
+  beginProgressScope('words');
   try {
     if (isShardedMode) {
       const ep = queryOne('SELECT words_shard FROM episodes WHERE id = ?;', [episodeId]);
       if (!ep || !ep.words_shard) return null;
       const wordsDb = await ensureShardReady(`words_${ep.words_shard}`, { progressScope: 'words' });
       if (!wordsDb) return null;
+      if (typeof bgSyncWakeResolve === 'function') {
+        wakeBackgroundSync();
+      }
       const row = queryOneOn(wordsDb, 'SELECT words_blob FROM episode_words WHERE episode_id = ?;', [episodeId]);
       return row && row.words_blob ? row.words_blob : null;
     }
@@ -2103,16 +2518,7 @@ async function handleGetEpisodeWords(episodeId) {
   } catch (_) {
     return null;
   } finally {
-    emitLoadProgress({
-      active: false,
-      scope: 'words',
-      phase: 'idle',
-      label: '',
-      detail: '',
-      loadedBytes: 0,
-      totalBytes: 0,
-      percent: 100,
-    }, { force: true });
+    endProgressScope('words');
     leaveForegroundRequest();
   }
 }
@@ -2457,19 +2863,14 @@ async function handleSearchFTS({
 
   if (isShardedMode) {
     enterForegroundRequest();
+    beginProgressScope('search');
     try {
       await ensureAllTalksShardsReady();
+      if (typeof bgSyncWakeResolve === 'function') {
+        wakeBackgroundSync();
+      }
     } finally {
-      emitLoadProgress({
-        active: false,
-        scope: 'search',
-        phase: 'idle',
-        label: '',
-        detail: '',
-        loadedBytes: 0,
-        totalBytes: 0,
-        percent: 100,
-      }, { force: true });
+      endProgressScope('search');
       leaveForegroundRequest();
     }
   }
@@ -3212,6 +3613,11 @@ self.onmessage = async (e) => {
         self.postMessage({ id, success: true, data: doc });
         break;
       }
+      case 'resume_sync': {
+        wakeBackgroundSync();
+        self.postMessage({ id, success: true, data: { syncing: isSyncingShardsInBackground } });
+        break;
+      }
       default:
         self.postMessage({ id, success: false, error: `Unknown message type: ${type}` });
     }
@@ -3219,3 +3625,9 @@ self.onmessage = async (e) => {
     self.postMessage({ id, success: false, error: err.message || String(err) });
   }
 };
+
+if (typeof self.addEventListener === 'function') {
+  self.addEventListener('online', () => {
+    wakeBackgroundSync();
+  });
+}

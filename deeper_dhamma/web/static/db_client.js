@@ -16,6 +16,7 @@ class WasmDatabaseClient {
     this.errorMessage = null;
     this.onLoadProgress = null;
     this.lastLoadProgress = null;
+    this.lastSyncProgress = null;
   }
 
   _emitLoadProgress(data) {
@@ -98,6 +99,7 @@ class WasmDatabaseClient {
             return;
           }
           if (type === 'db_sync_progress') {
+            this.lastSyncProgress = data;
             if (typeof this.onSyncProgress === 'function') {
               this.onSyncProgress(data);
             }
@@ -227,6 +229,11 @@ class WasmDatabaseClient {
   async getSourceDocument(query) {
     await this.init();
     return this.send('get_source_document', { query });
+  }
+
+  resumeSync() {
+    if (!this.worker) return Promise.resolve(false);
+    return this.send('resume_sync').catch(() => false);
   }
 }
 

@@ -3964,4 +3964,426 @@ def test_headless_chrome_mobile_transcript_streaming_and_quota_resilience():
         server.server_close()
 
 
+def test_continuous_background_shard_sync_and_preemption_contract():
+    """
+    Verifies the continuous background shard download and foreground preemption/promotion contract:
+    1. db_worker.js runs background shard sync in both OPFS and IndexedDB fallback modes
+       (never skipping when !opfsPool), separates mounted handle SHAs from cached SHAs,
+       preempts unrelated background shards on foreground requests, and promotes matching in-flight downloads.
+    2. db_client.js tracks lastSyncProgress and exposes resumeSync().
+    3. app.js immediately displays #app-loading-overlay for downloading shards while deferring
+       local cache mounts, and only reports 'Offline PWA ready' when fullOfflineReady is true.
+    """
+    from deeper_dhamma.config import PROJECT_ROOT
+
+    static_dir = PROJECT_ROOT / "deeper_dhamma" / "web" / "static"
+    worker_js = (static_dir / "db_worker.js").read_text(encoding="utf-8")
+    client_js = (static_dir / "db_client.js").read_text(encoding="utf-8")
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+
+    assert "if (!opfsPool || saveData)" not in worker_js, "Must not disable background sync in IDB fallback mode"
+    assert "shardHandleShas" in worker_js
+    assert "shardInFlight" in worker_js
+    assert "preemptBackgroundShardDownloads" in worker_js
+    assert "makePreemptedError" in worker_js
+    assert "idbQuotaExceeded" in worker_js
+    assert "waitWithWake" in worker_js
+    assert "wakeBackgroundSync" in worker_js
+    assert "case 'resume_sync':" in worker_js
+
+    assert "lastSyncProgress" in client_js
+    assert "resumeSync()" in client_js
+
+    assert "blockingPayload.phase === 'downloading'" in app_js
+    assert "if (p.fullOfflineReady)" in app_js
+    assert "p.fullOfflineReady || p.phase === 'complete'" not in app_js
+    assert "dbService.resumeSync()" in app_js
+
+
+def test_headless_chrome_continuous_shard_sync_and_popup_behavior():
+    """
+    Verifies in headless Google Chrome against dist/:
+    1. Real UI (#index.html) in OPFS mode:
+       - Background sync starts continuously on load.
+       - Clicking an uncached talk preempts any other background shard and immediately shows
+         the downloading popup (#app-loading-overlay), then hides it and opens the talk.
+       - Clicking a talk whose shard is already mid-download in the background promotes that
+         download (without a duplicate request) and shows live popup progress until ready.
+       - Background sync resumes continuously after foreground clicks until 'Offline PWA ready'.
+       - Clicking a talk whose shard is already cached opens it immediately with zero popup
+         and zero shard network requests.
+    2. Non-OPFS IndexedDB fallback mode:
+       - All talks and words shards download continuously into IDB in the background without
+         any foreground talk clicks, and subsequent get_episode/get_episode_words calls serve
+         from IDB cache with zero shard network requests.
+    """
+    import gzip
+    import http.server
+    import json
+    import sqlite3
+    import subprocess
+    import tempfile
+    import threading
+    import time
+    from deeper_dhamma.config import DIST_DIR
+    from deeper_dhamma.export_web import StaticPreviewHandler
+
+    chrome_path = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+    if not chrome_path.exists():
+        pytest.skip("Google Chrome not found")
+    if not (DIST_DIR / "db_manifest.json").exists() or not (DIST_DIR / "core.db.gz").exists():
+        pytest.skip("Sharded bundle not present in dist/")
+
+    # Pick one transcribed episode per shard (talks_1, talks_3, talks_4) dynamically from core.db.gz
+    with tempfile.TemporaryDirectory() as tmp_core_dir:
+        core_db_path = Path(tmp_core_dir) / "core.db"
+        core_db_path.write_bytes(gzip.decompress((DIST_DIR / "core.db.gz").read_bytes()))
+        conn = sqlite3.connect(core_db_path)
+        try:
+            ep_t1 = conn.execute(
+                "SELECT id FROM episodes WHERE is_transcribed = 1 AND talks_shard = 1 AND words_shard IS NOT NULL LIMIT 1;"
+            ).fetchone()[0]
+            ep_t3 = conn.execute(
+                "SELECT id FROM episodes WHERE is_transcribed = 1 AND talks_shard = 3 AND words_shard IS NOT NULL LIMIT 1;"
+            ).fetchone()[0]
+            ep_t4 = conn.execute(
+                "SELECT id FROM episodes WHERE is_transcribed = 1 AND talks_shard = 4 AND words_shard IS NOT NULL LIMIT 1;"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+
+    report = {}
+    shard_gets = {}
+    shard_locks = {
+        "talks_1.db.gz": {"armed": True, "started": threading.Event(), "release": threading.Event(), "active": 0},
+        "talks_3.db.gz": {"armed": True, "started": threading.Event(), "release": threading.Event(), "active": 0},
+    }
+    state_lock = threading.Lock()
+
+    class ContinuousSyncE2EHandler(StaticPreviewHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_POST(self):
+            if self.path == "/__sync_report":
+                length = int(self.headers.get("Content-Length", 0))
+                payload = self.rfile.read(length)
+                report.update(json.loads(payload.decode("utf-8")))
+                self.send_response(200)
+                self.end_headers()
+                return
+            if self.path.startswith("/__release/"):
+                shard_file = self.path.split("/__release/", 1)[1].split("?")[0]
+                gate = shard_locks.get(shard_file)
+                if gate:
+                    gate["armed"] = False
+                    gate["release"].set()
+                self.send_response(200)
+                self.end_headers()
+                return
+            self.send_error(404)
+
+        def do_GET(self):
+            clean_path = self.path.split("?", 1)[0].lstrip("/")
+            if clean_path == "__idb_worker.js":
+                js = b"""
+                const origImportScripts = self.importScripts;
+                self.importScripts = function (...args) {
+                  origImportScripts.apply(self, args);
+                  if (typeof self.sqlite3InitModule === 'function' && !self.__hookedSqlite3) {
+                    self.__hookedSqlite3 = true;
+                    const origInit = self.sqlite3InitModule;
+                    self.sqlite3InitModule = async (cfg) => {
+                      const s3 = await origInit(cfg);
+                      s3.installOpfsSAHPoolVfs = undefined;
+                      return s3;
+                    };
+                  }
+                };
+                importScripts('./db_worker.js');
+                """
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(js)))
+                self.end_headers()
+                self.wfile.write(js)
+                return
+
+            if clean_path == "__sync_harness.html":
+                html = f"""<!DOCTYPE html>
+                <html><head><meta charset="utf-8"></head>
+                <body style="margin:0;padding:0;">
+                <iframe id="f" style="border:0;width:1280px;height:800px;display:block;" src="about:blank"></iframe>
+                <script>
+                (async () => {{
+                  const EP_T1 = {json.dumps(ep_t1)};
+                  const EP_T3 = {json.dumps(ep_t3)};
+                  const EP_T4 = {json.dumps(ep_t4)};
+                  const wait = ms => new Promise(r => setTimeout(r, ms));
+                  const waitFor = async (fn, msg, timeoutMs = 45000) => {{
+                    const start = Date.now();
+                    while (Date.now() - start < timeoutMs) {{
+                      const val = await fn();
+                      if (val) return val;
+                      await wait(30);
+                    }}
+                    throw new Error('Timed out: ' + msg);
+                  }};
+
+                  const out = {{ ok: false, errors: [] }};
+                  try {{
+                    // Part A: Real UI in OPFS mode
+                    const frame = document.getElementById('f');
+                    await new Promise(res => {{
+                      frame.onload = () => {{
+                        if (frame.contentWindow.location.pathname === '/index.html') res();
+                      }};
+                      frame.src = '/index.html#home';
+                    }});
+                    const doc = frame.contentDocument;
+                    const win = frame.contentWindow;
+                    win.addEventListener('error', (e) => out.errors.push(String(e.message || e.error || e)));
+                    win.addEventListener('unhandledrejection', (e) => out.errors.push(String(e.reason || e)));
+
+                    // Wait for boot overlay to disappear and background sync of talks_1 to start
+                    await waitFor(() => {{
+                      const ov = doc.getElementById('app-loading-overlay');
+                      return ov && ov.hidden === true && doc.getElementById('home-view');
+                    }}, 'home view ready');
+
+                    await waitFor(async () => {{
+                      const st = await (await fetch('/api/__shard_state', {{ cache: 'no-store' }})).json();
+                      return st.started.includes('talks_1.db.gz') ? st : null;
+                    }}, 'background talks_1 start');
+
+                    // Click/navigate to talk in talks_3 (uncached) while talks_1 is downloading in background
+                    win.location.hash = '#talk/' + EP_T3;
+                    const ovT3 = await waitFor(() => {{
+                      const ov = doc.getElementById('app-loading-overlay');
+                      const lbl = (doc.getElementById('app-overlay-label')?.textContent || '');
+                      return (ov && ov.hidden === false && /downloading transcript shard 3/i.test(lbl)) ? lbl : null;
+                    }}, 'talks_3 downloading popup');
+                    out.t3PopupLabel = ovT3;
+
+                    await fetch('/__release/talks_3.db.gz', {{ method: 'POST' }});
+                    await waitFor(() => {{
+                      const turns = doc.querySelectorAll('#drawer-turns-container .transcript-turn');
+                      const words = doc.querySelectorAll('#drawer-turns-container .transcript-word');
+                      const ov = doc.getElementById('app-loading-overlay');
+                      return (turns.length > 0 && words.length > 0 && ov && ov.hidden === true) ? turns.length : null;
+                    }}, 'talks_3 transcript open');
+                    out.t3TurnCount = doc.querySelectorAll('#drawer-turns-container .transcript-turn').length;
+
+                    // Wait until talks_1 background download is actively mid-flight, then click EP_T1 to test promotion!
+                    const activeState = await waitFor(async () => {{
+                      const st = await (await fetch('/api/__shard_state', {{ cache: 'no-store' }})).json();
+                      return st.active.includes('talks_1.db.gz') ? st : null;
+                    }}, 'talks_1 resumed in background');
+
+                    const getsBeforePromote = activeState.gets['talks_1.db.gz'];
+                    win.location.hash = '#talk/' + EP_T1;
+                    const ovT1 = await waitFor(() => {{
+                      const ov = doc.getElementById('app-loading-overlay');
+                      const lbl = (doc.getElementById('app-overlay-label')?.textContent || '');
+                      return (ov && ov.hidden === false && /downloading transcript shard 1/i.test(lbl)) ? lbl : null;
+                    }}, 'talks_1 promoted popup');
+                    out.t1PopupLabel = ovT1;
+
+                    await fetch('/__release/talks_1.db.gz', {{ method: 'POST' }});
+                    await waitFor(() => {{
+                      const turns = doc.querySelectorAll('#drawer-turns-container .transcript-turn');
+                      const ov = doc.getElementById('app-loading-overlay');
+                      return (turns.length > 0 && ov && ov.hidden === true) ? turns.length : null;
+                    }}, 'talks_1 transcript open');
+                    out.t1TurnCount = doc.querySelectorAll('#drawer-turns-container .transcript-turn').length;
+                    const getsAfterPromote = (await (await fetch('/api/__shard_state', {{ cache: 'no-store' }})).json()).gets['talks_1.db.gz'];
+                    out.t1PromotedWithoutDuplicateGet = (getsAfterPromote === getsBeforePromote);
+
+                    // Wait for continuous background sync to finish all talks & words shards
+                    const offlineLabel = await waitFor(() => {{
+                      const txt = (doc.getElementById('stat-offline-sync')?.textContent || '');
+                      return /Offline PWA ready/i.test(txt) ? txt : null;
+                    }}, 'Offline PWA ready status');
+                    out.offlineReadyText = offlineLabel;
+                    out.getsAtOfflineReady = (await (await fetch('/api/__shard_state', {{ cache: 'no-store' }})).json()).gets;
+
+                    // Click EP_T4 (already cached in background) and confirm ZERO popup and ZERO new network GET
+                    let overlayOpenedDuringCachedClick = false;
+                    const ovEl = doc.getElementById('app-loading-overlay');
+                    const obs = new MutationObserver(() => {{
+                      if (ovEl && ovEl.hidden === false) overlayOpenedDuringCachedClick = true;
+                    }});
+                    obs.observe(ovEl, {{ attributes: true, attributeFilter: ['hidden'] }});
+                    const t4GetsBefore = (await (await fetch('/api/__shard_state', {{ cache: 'no-store' }})).json()).gets['talks_4.db.gz'] || 0;
+                    win.location.hash = '#talk/' + EP_T4;
+                    await waitFor(() => {{
+                      const title = (doc.getElementById('drawer-episode-title')?.textContent || '');
+                      const turns = doc.querySelectorAll('#drawer-turns-container .transcript-turn');
+                      return (turns.length > 0 && ovEl.hidden === true && title.length > 0) ? turns.length : null;
+                    }}, 'cached talks_4 open');
+                    obs.disconnect();
+                    const t4GetsAfter = (await (await fetch('/api/__shard_state', {{ cache: 'no-store' }})).json()).gets['talks_4.db.gz'] || 0;
+                    out.t4TurnCount = doc.querySelectorAll('#drawer-turns-container .transcript-turn').length;
+                    out.t4NoPopup = !overlayOpenedDuringCachedClick;
+                    out.t4GetsBefore = t4GetsBefore;
+                    out.t4GetsAfter = t4GetsAfter;
+                    out.t4NoNetworkGet = (t4GetsAfter === t4GetsBefore);
+
+                    // Part B: Non-OPFS IndexedDB fallback mode continuous background download
+                    // Unload Part A's OPFS iframe while retaining Part A's IDB metadata to also verify OPFS/IDB metadata isolation
+                    frame.src = 'about:blank';
+                    const idbWorker = new Worker('/__idb_worker.js');
+                    let seq = 0;
+                    const pending = new Map();
+                    let fullOfflineSyncEv = null;
+                    idbWorker.onmessage = (e) => {{
+                      const {{ id, success, data, error, type }} = e.data || {{}};
+                      if (type === 'db_sync_progress' && data && data.fullOfflineReady) {{
+                        fullOfflineSyncEv = data;
+                        return;
+                      }}
+                      if (pending.has(id)) {{
+                        const p = pending.get(id);
+                        pending.delete(id);
+                        if (success) p.resolve(data);
+                        else p.reject(new Error(error || 'worker error'));
+                      }}
+                    }};
+                    const call = (type, payload) => new Promise((resolve, reject) => {{
+                      const id = ++seq;
+                      pending.set(id, {{ resolve, reject }});
+                      idbWorker.postMessage({{ id, type, payload }});
+                    }});
+
+                    const idbInit = await call('init', {{ manifestUrl: './db_manifest.json' }});
+                    await waitFor(() => fullOfflineSyncEv, 'IDB continuous background sync complete', 45000);
+                    const getsAfterIdbSync = Object.assign({{}}, (await (await fetch('/api/__shard_state', {{ cache: 'no-store' }})).json()).gets);
+
+                    const idbEp1 = await call('get_episode', {{ episodeId: EP_T1 }});
+                    const idbEp3 = await call('get_episode', {{ episodeId: EP_T3 }});
+                    const idbWords1 = await call('get_episode_words', {{ episodeId: EP_T1 }});
+                    const getsAfterIdbReads = Object.assign({{}}, (await (await fetch('/api/__shard_state', {{ cache: 'no-store' }})).json()).gets);
+                    idbWorker.terminate();
+
+                    out.idbInitSharded = Boolean(idbInit && idbInit.sharded);
+                    out.idbFullOfflineReady = Boolean(fullOfflineSyncEv && fullOfflineSyncEv.fullOfflineReady);
+                    out.idbEp1Segments = idbEp1 && Array.isArray(idbEp1.segments) ? idbEp1.segments.length : 0;
+                    out.idbEp3Segments = idbEp3 && Array.isArray(idbEp3.segments) ? idbEp3.segments.length : 0;
+                    out.idbWordsByteLen = idbWords1 ? idbWords1.byteLength : 0;
+                    out.idbZeroNetworkOnCachedReads = (
+                      JSON.stringify(getsAfterIdbReads) === JSON.stringify(getsAfterIdbSync)
+                    );
+                    out.ok = true;
+                  }} catch (err) {{
+                    out.error = err && err.message ? err.message : String(err);
+                  }}
+                  await fetch('/__sync_report', {{
+                    method: 'POST',
+                    headers: {{ 'Content-Type': 'application/json' }},
+                    body: JSON.stringify(out),
+                  }});
+                }})();
+                </script></body></html>""".encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(html)))
+                self.end_headers()
+                self.wfile.write(html)
+                return
+
+            if clean_path == "api/__shard_state":
+                with state_lock:
+                    payload = json.dumps({
+                        "gets": dict(shard_gets),
+                        "started": [k for k, v in shard_locks.items() if v["started"].is_set()],
+                        "active": [k for k, v in shard_locks.items() if v["active"] > 0],
+                    }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
+            if clean_path.endswith(".db.gz") and clean_path != "core.db.gz":
+                with state_lock:
+                    shard_gets[clean_path] = shard_gets.get(clean_path, 0) + 1
+                gate = shard_locks.get(clean_path)
+                if gate and gate["armed"]:
+                    file_path = DIST_DIR / clean_path
+                    data = file_path.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    try:
+                        with state_lock:
+                            gate["active"] += 1
+                        chunk = min(65536, len(data))
+                        self.wfile.write(data[:chunk])
+                        self.wfile.flush()
+                        gate["started"].set()
+                        gate["release"].wait(timeout=15.0)
+                        if chunk < len(data):
+                            self.wfile.write(data[chunk:])
+                            self.wfile.flush()
+                    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
+                        pass
+                    finally:
+                        with state_lock:
+                            gate["active"] = max(0, gate["active"] - 1)
+                    return
+
+            super().do_GET()
+
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0),
+        lambda *args, **kwargs: ContinuousSyncE2EHandler(*args, directory=str(DIST_DIR), **kwargs),
+    )
+    server.handle_error = lambda request, client_address: None
+    port = server.server_port
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as user_dir:
+            cmd = [
+                str(chrome_path),
+                "--headless=new",
+                "--disable-gpu",
+                "--no-sandbox",
+                f"--user-data-dir={user_dir}",
+                f"http://127.0.0.1:{port}/__sync_harness.html",
+            ]
+            proc = subprocess.Popen(cmd)
+            try:
+                deadline = time.time() + 90.0
+                while time.time() < deadline and not report:
+                    time.sleep(0.25)
+                proc.terminate()
+                proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
+
+        assert report.get("ok") is True, f"Continuous sync Chrome E2E failed: {report}"
+        assert report.get("errors") == [], f"Unexpected browser errors: {report.get('errors')}"
+        assert "transcript shard 3" in report.get("t3PopupLabel", "").lower()
+        assert report.get("t3TurnCount", 0) > 0
+        assert "transcript shard 1" in report.get("t1PopupLabel", "").lower()
+        assert report.get("t1TurnCount", 0) > 0
+        assert report.get("t1PromotedWithoutDuplicateGet") is True
+        assert "offline pwa ready" in report.get("offlineReadyText", "").lower()
+        assert report.get("t4TurnCount", 0) > 0, f"report={report}"
+        assert report.get("t4NoPopup") is True, f"report={report}"
+        assert report.get("t4NoNetworkGet") is True, f"report={report}"
+        assert report.get("idbInitSharded") is True
+        assert report.get("idbFullOfflineReady") is True
+        assert report.get("idbEp1Segments", 0) > 0
+        assert report.get("idbEp3Segments", 0) > 0
+        assert report.get("idbWordsByteLen", 0) > 100
+        assert report.get("idbZeroNetworkOnCachedReads") is True, f"report={report}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 
