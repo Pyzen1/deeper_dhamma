@@ -58,6 +58,7 @@
     currentQuery: '',
     searchDebounceTimer: null,
     currentEpisode: null,
+    _pendingTranscriptShard: null,
     playingEpisode: null,
     currentMediaUrl: '',
     playbackSpeed: 1.0,
@@ -794,28 +795,40 @@
 
       // Seamless background hot-swap & offline PWA sync listener
       dbService.onSyncProgress = (p) => {
+        if (!p) return;
         const syncEl = document.getElementById('stat-offline-sync');
-        if (!syncEl || !p) return;
-        syncEl.style.display = 'block';
-        const mbDone = (p.loadedBytes / (1024 * 1024)).toFixed(0);
-        const mbTotal = Math.max(1, Math.round(p.totalBytes / (1024 * 1024)));
-        if (p.fullOfflineReady) {
-          syncEl.textContent = `Offline PWA ready (${mbTotal} MB cached)`;
-        } else if (p.phase === 'quota_limited') {
-          syncEl.textContent = `Offline cache partial (${p.talksReady}/${p.talksTotal} talks, storage limit)`;
-        } else if (p.phase === 'retrying') {
-          syncEl.textContent = `Offline sync paused — retrying (${mbDone}/${mbTotal} MB)...`;
-        } else if (p.textSearchReady) {
-          syncEl.textContent = `Offline search ready • syncing word-sync (${mbDone}/${mbTotal} MB)`;
-        } else {
-          syncEl.textContent = `Syncing offline search (${p.talksReady}/${p.talksTotal}, ${mbDone}/${mbTotal} MB)...`;
+        if (syncEl) {
+          syncEl.style.display = 'block';
+          const mbDone = (p.loadedBytes / (1024 * 1024)).toFixed(0);
+          const mbTotal = Math.max(1, Math.round(p.totalBytes / (1024 * 1024)));
+          if (p.fullOfflineReady) {
+            syncEl.textContent = `Offline PWA ready (${mbTotal} MB cached)`;
+          } else if (p.phase === 'quota_limited') {
+            syncEl.textContent = `Offline cache partial (${p.talksReady}/${p.talksTotal} talks, storage limit)`;
+          } else if (p.phase === 'retrying') {
+            syncEl.textContent = `Offline sync paused — retrying (${mbDone}/${mbTotal} MB)...`;
+          } else if (p.textSearchReady) {
+            syncEl.textContent = `Offline search ready • syncing word-sync (${mbDone}/${mbTotal} MB)`;
+          } else {
+            syncEl.textContent = `Syncing offline search (${p.talksReady}/${p.talksTotal}, ${mbDone}/${mbTotal} MB)...`;
+          }
+          if (els.statOfflineSyncTrack && els.statOfflineSyncFill && p.totalBytes > 0) {
+            const pct = p.fullOfflineReady
+              ? 100
+              : Math.min(100, Math.round((p.loadedBytes / p.totalBytes) * 100));
+            els.statOfflineSyncTrack.hidden = false;
+            els.statOfflineSyncFill.style.width = `${pct}%`;
+          }
         }
-        if (els.statOfflineSyncTrack && els.statOfflineSyncFill && p.totalBytes > 0) {
-          const pct = p.fullOfflineReady
-            ? 100
-            : Math.min(100, Math.round((p.loadedBytes / p.totalBytes) * 100));
-          els.statOfflineSyncTrack.hidden = false;
-          els.statOfflineSyncFill.style.width = `${pct}%`;
+        const pending = state._pendingTranscriptShard;
+        if (
+          pending &&
+          state.activeTab === 'transcript-view' &&
+          Array.isArray(p.cachedShardIds) &&
+          (pending.shardId ? p.cachedShardIds.includes(pending.shardId) : Boolean(p.textSearchReady))
+        ) {
+          state._pendingTranscriptShard = null;
+          openTranscriptDrawer(pending.episodeId, pending.targetOpts, { skipHistory: true });
         }
       };
       if (dbService.lastSyncProgress) {
@@ -1859,6 +1872,7 @@
 
   async function openTranscriptDrawer(episodeId, targetOpts = null, options = {}) {
     const loadSeq = ++state._transcriptLoadSeq;
+    state._pendingTranscriptShard = null;
     resetLexCompanion();
     toggleToolbarActions(false);
     if (state.activeTab !== 'transcript-view') {
@@ -1948,6 +1962,32 @@
       }
 
       if (!ep.segments || ep.segments.length === 0) {
+        if (ep.is_transcribed) {
+          state._pendingTranscriptShard = {
+            episodeId: ep.id,
+            shardId: ep.talks_shard ? `talks_${ep.talks_shard}` : null,
+            targetOpts,
+          };
+          els.drawerTurns.innerHTML = `
+            <div class="empty-state">
+              <div class="empty-icon material-symbols-outlined" aria-hidden="true">cloud_sync</div>
+              <p>This transcript is temporarily unavailable while the archive shard updates.</p>
+              <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.5rem;">It will appear automatically once syncing completes, or you can retry now.</p>
+              <div style="display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; margin-top: 1rem;">
+                <button type="button" id="transcript-retry-btn" class="btn-primary">
+                  <span class="material-symbols-outlined ms-inline" aria-hidden="true">replay</span> Retry
+                </button>
+              </div>
+            </div>
+          `;
+          const retryBtn = document.getElementById('transcript-retry-btn');
+          if (retryBtn) {
+            retryBtn.addEventListener('click', () => {
+              openTranscriptDrawer(ep.id, targetOpts, { skipHistory: true });
+            });
+          }
+          return;
+        }
         els.drawerTurns.innerHTML = `
           <div class="empty-state">
             <p>This talk is currently in the catalog and scheduled for GPU transcription.</p>
@@ -2157,6 +2197,11 @@
       activeLoadScopes.delete('transcript');
       renderLoadIndicators();
       if (els.drawerTurns) {
+        state._pendingTranscriptShard = {
+          episodeId,
+          shardId: null,
+          targetOpts,
+        };
         els.drawerTurns.innerHTML = `
           <div class="empty-state">
             <div class="empty-icon material-symbols-outlined" aria-hidden="true">warning</div>

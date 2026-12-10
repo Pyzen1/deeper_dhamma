@@ -4386,4 +4386,55 @@ def test_headless_chrome_continuous_shard_sync_and_popup_behavior():
         server.server_close()
 
 
+def test_assign_balanced_shards_stable_and_balanced():
+    """
+    Verifies _assign_balanced_shards uses deterministic episode-ID hashing so
+    episodes never migrate across shards when text weights change or new talks
+    are added, while maintaining near-even distribution across shards.
+    """
+    from deeper_dhamma.export_web import _assign_balanced_shards
+
+    base_items = [(f"pb{10000000 + i}", 1000 + (i % 50) * 100) for i in range(1000)]
+    shard_map_a = _assign_balanced_shards(base_items, 4)
+
+    # Mutate weights wildly and add/remove episodes
+    mutated_items = [(ep_id, w * 7 + 12345) for ep_id, w in base_items[100:]] + [
+        (f"pb{99000000 + j}", 50000) for j in range(150)
+    ]
+    shard_map_b = _assign_balanced_shards(mutated_items, 4)
+
+    for ep_id, _ in base_items[100:]:
+        assert shard_map_a[ep_id] == shard_map_b[ep_id]
+        assert shard_map_a[ep_id] in (1, 2, 3, 4)
+
+    counts = {k: 0 for k in (1, 2, 3, 4)}
+    for shard_k in shard_map_a.values():
+        counts[shard_k] += 1
+    assert all(180 <= c <= 320 for c in counts.values()), f"Imbalanced shard distribution: {counts}"
+
+
+def test_transcript_shard_mismatch_recovery_contract():
+    """
+    Verifies that:
+    1. db_worker.js emits cachedShardIds in db_sync_progress and wakes background
+       sync when a transcribed episode resolves with 0 segments.
+    2. app.js distinguishes ep.is_transcribed in the 0-segment empty state, tracks
+       _pendingTranscriptShard, and auto-reloads when the pending shard finishes syncing.
+    """
+    from deeper_dhamma.config import PROJECT_ROOT
+
+    static_dir = PROJECT_ROOT / "deeper_dhamma" / "web" / "static"
+    worker_js = (static_dir / "db_worker.js").read_text(encoding="utf-8")
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+
+    assert "cachedShardIds" in worker_js
+    assert "Boolean(ep.is_transcribed) && segments.length === 0" in worker_js
+
+    assert "_pendingTranscriptShard" in app_js
+    assert "if (ep.is_transcribed)" in app_js
+    assert "archive shard updates" in app_js
+    assert "p.cachedShardIds.includes(pending.shardId)" in app_js
+
+
+
 

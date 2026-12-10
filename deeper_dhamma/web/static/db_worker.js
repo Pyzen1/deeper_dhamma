@@ -1083,6 +1083,7 @@ function emitSyncProgress(manifest, phase = 'syncing', currentShard = null, { fo
   lastSyncProgressSentAt = now;
 
   const all = getAllManifestShards(manifest);
+  const cachedShardIds = all.filter((s) => shardCachedShas.get(s.id) === s.sha256).map((s) => s.id);
   const talksTotal = (manifest.talks || []).length;
   const talksReady = (manifest.talks || []).filter((s) => shardCachedShas.get(s.id) === s.sha256).length;
   const wordsTotal = (manifest.words || []).length;
@@ -1108,6 +1109,7 @@ function emitSyncProgress(manifest, phase = 'syncing', currentShard = null, { fo
     data: {
       phase,
       currentShard,
+      cachedShardIds,
       talksReady,
       talksTotal,
       wordsReady,
@@ -2443,7 +2445,7 @@ async function handleGetEpisode(episodeId) {
               [episodeId]
             );
           }
-          if (typeof bgSyncWakeResolve === 'function') {
+          if (typeof bgSyncWakeResolve === 'function' || (Boolean(ep.is_transcribed) && segments.length === 0)) {
             wakeBackgroundSync();
           }
         } finally {
