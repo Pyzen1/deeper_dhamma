@@ -8,13 +8,14 @@ Verifies:
 4. CLI command execution dispatching with non-destructive dry-run/read-only parameters.
 """
 
+import json
+import runpy
 import sys
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 import pytest
 
-from deeper_dhamma.config import ARCHIVE_DIR
 from deeper_dhamma.cli import (
     cmd_audit,
     cmd_export,
@@ -149,12 +150,42 @@ def test_cli_lexicon_compound_lookup_execution():
         assert "https://suttacentral.net/mnd2" in output
 
 
-def test_cli_status_live_summary_execution():
-    """Executes a live read-only status summary through the CLI router and verifies formatted output."""
-    with patch("sys.stdout", new_callable=StringIO) as mock_out:
+def test_cli_status_live_summary_execution(tmp_path):
+    """Executes status summary through the CLI router against an isolated empty environment."""
+    from deeper_dhamma.status import collect_status
+
+    arch = tmp_path / "archive"
+    arch.mkdir()
+    cat = tmp_path / "catalog.json"
+    cat.write_text("[]", encoding="utf-8")
+    log_p = tmp_path / "archive.log"
+    log_p.write_text("", encoding="utf-8")
+    status_data = collect_status(
+        archive_dir=arch,
+        db_path=tmp_path / "transcripts.db",
+        catalog_path=cat,
+        archive_log_path=log_p,
+    )
+
+    with patch("deeper_dhamma.status.collect_status", return_value=status_data), \
+         patch("sys.stdout", new_callable=StringIO) as mock_out:
         main(["status", "--summary"])
         output = mock_out.getvalue()
         assert "Deeper Dhamma" in output or "Catalog" in output or "Archive" in output
+
+
+def test_main_py_entrypoint_help(monkeypatch):
+    """Verifies top-level main.py launcher routes cleanly to cli.main."""
+    from deeper_dhamma.config import PROJECT_ROOT
+
+    monkeypatch.setattr(sys, "argv", [str(PROJECT_ROOT / "main.py"), "--help"])
+    with patch("sys.stdout", new_callable=StringIO) as mock_out:
+        with pytest.raises(SystemExit) as exc_info:
+            runpy.run_path(str(PROJECT_ROOT / "main.py"), run_name="__main__")
+        assert exc_info.value.code == 0
+        out = mock_out.getvalue()
+        for subcmd in ("sync", "transcribe", "search", "export", "lexicon", "status", "audit", "web", "serve"):
+            assert subcmd in out
 
 
 def test_cli_transcribe_subcommand_parsing_single_id():
@@ -186,44 +217,69 @@ def test_cli_transcribe_subcommand_parsing_multiple_ids():
         assert args.id == ["pb27940021", "pb28113880"]
 
 
-def test_resolve_audio_path_valid_podbean_id():
+def test_resolve_audio_path_valid_podbean_id(tmp_path, monkeypatch):
     """Verifies that resolve_audio_path resolves valid Podbean IDs with or without 'pb' prefix."""
+    from deeper_dhamma.catalog import parse_episode_metadata
     from deeper_dhamma.storage import TranscriptDatabase
-    tdb = TranscriptDatabase()
 
-    path_pb, err1 = tdb.resolve_audio_path("pb27940021")
+    title = "April 9 Day Retreat (2/19) | Ajahn Brahm"
+    upload_date = "20260422"
+    yr, series, stem = parse_episode_metadata(title, upload_date)
+    audio_file = tmp_path / "archive" / yr / series / f"{stem}.mp3"
+    audio_file.parent.mkdir(parents=True)
+    audio_file.write_bytes(b"mp3")
+
+    cat_path = tmp_path / "catalog.json"
+    cat_path.write_text(
+        json.dumps([{"id": "pb27940021", "title": title, "upload_date": upload_date}]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("deeper_dhamma.config.CATALOG_PATH", cat_path)
+
+    tdb = TranscriptDatabase(db_path=tmp_path / "t.db", pipeline_db_path=tmp_path / "p.db")
+    path_pb, err1 = tdb.resolve_audio_path("pb27940021", archive_dir=tmp_path / "archive")
     assert err1 is None
-    assert path_pb is not None
-    assert path_pb.exists()
-    assert path_pb.suffix == ".mp3"
+    assert path_pb == audio_file
 
-    path_num, err2 = tdb.resolve_audio_path("27940021")
+    path_num, err2 = tdb.resolve_audio_path("27940021", archive_dir=tmp_path / "archive")
     assert err2 is None
-    assert path_num is not None
     assert path_num == path_pb
 
 
-def test_resolve_audio_path_missing_and_undownloaded():
+def test_resolve_audio_path_missing_and_undownloaded(tmp_path, monkeypatch):
     """Verifies helpful error reporting for undownloaded catalog talks and non-existent IDs."""
     from deeper_dhamma.storage import TranscriptDatabase
-    tdb = TranscriptDatabase()
 
-    # Talk in catalog.json but not downloaded
-    path_undownloaded, err_undownloaded = tdb.resolve_audio_path("pb28002457")
+    arch_dir = tmp_path / "archive"
+    arch_dir.mkdir()
+    cat_path = tmp_path / "catalog.json"
+    cat_path.write_text(
+        json.dumps([{"id": "pb28002457", "title": "Undownloaded Talk", "upload_date": "20260501"}]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("deeper_dhamma.config.CATALOG_PATH", cat_path)
+
+    tdb = TranscriptDatabase(db_path=tmp_path / "t.db", pipeline_db_path=tmp_path / "p.db")
+    path_undownloaded, err_undownloaded = tdb.resolve_audio_path("pb28002457", archive_dir=arch_dir)
     assert path_undownloaded is None
     assert "not found in local archive" in err_undownloaded
     assert "sync" in err_undownloaded
 
-    # Completely non-existent ID
-    path_none, err_none = tdb.resolve_audio_path("pb99999999")
+    path_none, err_none = tdb.resolve_audio_path("pb99999999", archive_dir=arch_dir)
     assert path_none is None
     assert "not found in catalog or archive" in err_none
 
 
-def test_cmd_transcribe_execution_with_id_retranscribes():
+def test_cmd_transcribe_execution_with_id_retranscribes(tmp_path):
     """Verifies that cmd_transcribe processes and retranscribes a targeted Podbean ID."""
     from unittest.mock import MagicMock
     from deeper_dhamma.cli import cmd_transcribe
+
+    audio_file = tmp_path / "2026-04-22_2026_april_9_day_retreat_02_19_ajahn_brahm.mp3"
+    audio_file.write_bytes(b"mp3")
+
+    mock_tdb = MagicMock()
+    mock_tdb.resolve_audio_path.return_value = (audio_file, None)
 
     mock_args = MagicMock()
     mock_args.id = ["pb27940021"]
@@ -231,7 +287,7 @@ def test_cmd_transcribe_execution_with_id_retranscribes():
     mock_args.year = None
     mock_args.series = None
     mock_args.all = False
-    mock_args.archive_dir = str(ARCHIVE_DIR)
+    mock_args.archive_dir = str(tmp_path)
     mock_args.device = "cpu"
     mock_args.model_size = "large-v3"
     mock_args.batch_size = 1
@@ -239,6 +295,7 @@ def test_cmd_transcribe_execution_with_id_retranscribes():
     mock_args.limit = None
     mock_args.max_duration = 30.0
     mock_args.retry_errors = False
+    mock_args.no_progress = True
 
     mock_pipeline = MagicMock()
     mock_pipeline.process_file.return_value = {
@@ -248,18 +305,22 @@ def test_cmd_transcribe_execution_with_id_retranscribes():
         "turns_count": 5,
     }
 
-    with patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline), \
+    with patch("deeper_dhamma.storage.TranscriptDatabase", return_value=mock_tdb), \
+         patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline), \
          patch("deeper_dhamma.export_web.export_static_site"):
         cmd_transcribe(mock_args)
         mock_pipeline.process_file.assert_called_once()
         call_args = mock_pipeline.process_file.call_args[1]
-        assert "2026-04-22_2026_april_9_day_retreat_02_19_ajahn_brahm.mp3" in str(call_args["audio_path"])
+        assert call_args["audio_path"] == audio_file
 
 
-def test_cmd_transcribe_invalid_id_exits_with_error():
+def test_cmd_transcribe_invalid_id_exits_with_error(tmp_path):
     """Verifies that cmd_transcribe prints error and exits with code 1 when given a non-existent ID."""
     from unittest.mock import MagicMock
     from deeper_dhamma.cli import cmd_transcribe
+
+    mock_tdb = MagicMock()
+    mock_tdb.resolve_audio_path.return_value = (None, "Episode 'pb99999999' not found in catalog or archive.")
 
     mock_args = MagicMock()
     mock_args.id = ["pb99999999"]
@@ -267,9 +328,10 @@ def test_cmd_transcribe_invalid_id_exits_with_error():
     mock_args.year = None
     mock_args.series = None
     mock_args.all = False
-    mock_args.archive_dir = str(ARCHIVE_DIR)
+    mock_args.archive_dir = str(tmp_path)
 
-    with patch("sys.stdout", new_callable=StringIO) as mock_out:
+    with patch("deeper_dhamma.storage.TranscriptDatabase", return_value=mock_tdb), \
+         patch("sys.stdout", new_callable=StringIO) as mock_out:
         with pytest.raises(SystemExit) as exc_info:
             cmd_transcribe(mock_args)
         assert exc_info.value.code == 1
@@ -277,10 +339,16 @@ def test_cmd_transcribe_invalid_id_exits_with_error():
         assert "not found in catalog or archive" in output
 
 
-def test_cmd_transcribe_keyboard_interrupt_exits_130():
+def test_cmd_transcribe_keyboard_interrupt_exits_130(tmp_path):
     """Verifies that Ctrl+C (KeyboardInterrupt) exits cleanly with code 130 and helpful notice."""
     from unittest.mock import MagicMock
     from deeper_dhamma.cli import cmd_transcribe
+
+    audio_file = tmp_path / "talk.mp3"
+    audio_file.write_bytes(b"mp3")
+
+    mock_tdb = MagicMock()
+    mock_tdb.resolve_audio_path.return_value = (audio_file, None)
 
     mock_args = MagicMock()
     mock_args.id = ["pb27940021"]
@@ -288,7 +356,7 @@ def test_cmd_transcribe_keyboard_interrupt_exits_130():
     mock_args.year = None
     mock_args.series = None
     mock_args.all = False
-    mock_args.archive_dir = str(ARCHIVE_DIR)
+    mock_args.archive_dir = str(tmp_path)
     mock_args.device = "cpu"
     mock_args.model_size = "large-v3"
     mock_args.batch_size = 1
@@ -301,7 +369,8 @@ def test_cmd_transcribe_keyboard_interrupt_exits_130():
     mock_pipeline = MagicMock()
     mock_pipeline.process_file.side_effect = KeyboardInterrupt()
 
-    with patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline), \
+    with patch("deeper_dhamma.storage.TranscriptDatabase", return_value=mock_tdb), \
+         patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline), \
          patch("sys.stdout", new_callable=StringIO) as mock_out:
         with pytest.raises(SystemExit) as exc_info:
             cmd_transcribe(mock_args)
@@ -361,7 +430,8 @@ def test_transcribe_discovers_m4a_across_all_year_series_and_skips_temp_part(tmp
             no_progress=True,
         )
         with patch("deeper_dhamma.storage.TranscriptDatabase", return_value=mock_tdb), \
-             patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline):
+             patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline), \
+             patch("deeper_dhamma.export_web.export_static_site"):
             cmd_transcribe(args)
         return seen_paths
 
@@ -409,7 +479,8 @@ def test_transcribe_force_and_explicit_id_enable_retry_errors(tmp_path):
             **mode_kwargs,
         )
         with patch("deeper_dhamma.storage.TranscriptDatabase", return_value=mock_tdb), \
-             patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline):
+             patch("deeper_dhamma.pipeline.TranscriptionPipeline", return_value=mock_pipeline), \
+             patch("deeper_dhamma.export_web.export_static_site"):
             cmd_transcribe(args)
 
         assert mock_pipeline.process_file.call_args.kwargs["retry_errors"] is True

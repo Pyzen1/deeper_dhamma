@@ -371,7 +371,7 @@ def cmd_transcribe(args):
     if completed > 0 or excluded > 0:
         try:
             from deeper_dhamma.export_web import export_static_site
-            print("\n[*] Updating static distribution and dhamma_web.db...")
+            print("\n[*] Updating static distribution...")
             export_static_site(DIST_DIR)
             print("[✓] Static web distribution updated.")
         except Exception as e:

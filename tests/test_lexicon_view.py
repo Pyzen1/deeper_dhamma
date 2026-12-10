@@ -1,5 +1,5 @@
 """
-Comprehensive Unit Tests for the Buddhism Doctrinal Lexicon View.
+Unit Tests for the Buddhism Doctrinal Lexicon Database and Enrichment Pipeline.
 
 Tests:
 1. Core / Standard Terms View: Verifies curated foundational meditation and doctrinal terms
@@ -8,20 +8,12 @@ Tests:
 3. Category Filtering: Verifies isolated filtering by doctrinal category (meditation, vinaya, hindrance, etc.).
 4. Alphabet Index Filtering: Verifies A-Z letter jumping and diacritic fold safety.
 5. Sort Orders: Validates canonical alphabetical sort (A-Z) and teacher translations priority.
-6. Web API Endpoints: Validates Bottle REST API /api/lexicon/page responses, query parameters,
-   and JSON response headers.
+6. Authoritative EBT Compounds, Local Source Mirrors, and DPD Enrichment/Fallback.
 """
 
-import io
-import json
 import math
 import pytest
 from deeper_dhamma.lexicon import BuddhismLexiconDatabase
-
-
-@pytest.fixture(scope="module")
-def lexicon_db():
-    return BuddhismLexiconDatabase()
 
 
 # ==============================================================================
@@ -122,36 +114,8 @@ def test_lexicon_sort_orders(lexicon_db):
 
 
 # ==============================================================================
-# 4. Lexicon Query & Paged Term Method Tests
+# 4. Lexicon Query & Source Document Tests
 # ==============================================================================
-
-def test_lexicon_page_core_mode(lexicon_db):
-    """Core mode returns standard core terms with pagination metadata."""
-    data = lexicon_db.get_paged_terms(mode="core", limit=25)
-    assert "items" in data
-    assert "total" in data
-    assert data["page"] == 1
-    assert len(data["items"]) <= 25
-
-    jhana_page = lexicon_db.get_paged_terms(mode="core", letter="j", limit=25)
-    pali_plains = [item["pali_plain"] for item in jhana_page["items"]]
-    assert "jhana" in pali_plains
-
-
-def test_lexicon_page_all_mode_pagination(lexicon_db):
-    """All mode respects page and limit query parameters."""
-    data = lexicon_db.get_paged_terms(mode="all", page=3, limit=10)
-    assert data["page"] == 3
-    assert data["limit"] == 10
-    assert len(data["items"]) == 10
-    assert data["total"] >= 1000
-
-
-def test_lexicon_page_filter_and_sort(lexicon_db):
-    """Respects letter, category, and sort parameters."""
-    data = lexicon_db.get_paged_terms(mode="all", letter="s", sort="pali_asc", limit=15)
-    for item in data["items"]:
-        assert item["pali_plain"].startswith("s")
 
 
 def test_lexicon_db_get_all_terms(lexicon_db):
@@ -248,158 +212,16 @@ def test_canonical_multiword_phrases_and_local_source_mirrors(lexicon_db):
 
     # Verify all source documents have local mirror files whose SHA-256 matches the database record
     import hashlib
-    from deeper_dhamma.export_web import export_static_site
-
-    dist_dir = PROJECT_ROOT / "dist"
-    if not (dist_dir / "sources").exists():
-        export_static_site(dist_dir)
 
     for doc in lexicon_db.list_source_documents():
         if not doc["mirror_url"]:
             continue
         local_path = PROJECT_ROOT / "databases" / doc["mirror_url"]
-        dist_mirror_path = dist_dir / doc["mirror_url"]
         assert local_path.exists(), f"Missing local source file: {local_path}"
-        assert dist_mirror_path.exists(), f"Missing mirrored dist source file: {dist_mirror_path}"
         raw_bytes = local_path.read_bytes()
-        assert dist_mirror_path.read_bytes() == raw_bytes
         actual_sha = hashlib.sha256(raw_bytes).hexdigest()
         assert actual_sha == doc["sha256"], f"SHA-256 mismatch for {local_path}"
         assert len(raw_bytes) == doc["uncompressed_bytes"]
-
-    assert not (dist_dir / "sources" / "dpd.db").exists()
-    assert not (dist_dir / "sources" / "dpd.db.tar.xz").exists()
-
-
-def test_wordsync_multiword_phrase_highlighting_and_seeking(lexicon_db):
-    """
-    Verifies in headless Chrome that WordSync.formatTurnParagraphs greedily highlights
-    multi-word canonical Pali phrases ('Majjhima Nikaya', 'Sabbasava Sutta', 'Yoniso Manasikara')
-    as unified .pali-phrase spans with combined [wFirst.s, wLast.e] boundaries and shared domId.
-    """
-    import http.server
-    import subprocess
-    import tempfile
-    import threading
-    from pathlib import Path
-    from deeper_dhamma.config import PROJECT_ROOT
-
-    chrome_path = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
-    if not chrome_path.exists():
-        pytest.skip("Google Chrome not found for headless WordSync phrase test")
-
-    word_sync_js = (PROJECT_ROOT / "deeper_dhamma" / "web" / "static" / "word_sync.js").read_text(encoding="utf-8")
-    all_terms_json = json.dumps(lexicon_db.get_all_terms(), ensure_ascii=False)
-    report = {}
-
-    class PhraseHandler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def do_POST(self):
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length)
-            report.update(json.loads(body.decode("utf-8")))
-            self.send_response(200)
-            self.end_headers()
-
-        def do_GET(self):
-            html_doc = f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
-            <div id="container"></div>
-            <script>{word_sync_js}</script>
-            <script>
-            const terms = {all_terms_json};
-            WordSync.setPaliTerms(terms);
-
-            // Simulate Turn 18 with word timings
-            const sampleText = "It is defined in the Sabbasava Sutta, which is the second sutta of the Majjhima Nikaya, explaining Yoniso Manasikara.";
-            const rawTokens = sampleText.trim().split(/\\s+/);
-            WordSync.words = rawTokens.map((t, i) => ({{
-                s: 100 + i * 0.5,
-                e: 100 + i * 0.5 + 0.4,
-                turnIdx: 18,
-                wordIdxInTurn: i,
-                id: 'tw-' + i
-            }}));
-            WordSync.turnWordMap[18] = WordSync.words;
-
-            const renderedHtml = WordSync.formatTurnParagraphs(sampleText, 18);
-            const container = document.getElementById('container');
-            container.innerHTML = renderedHtml;
-
-            const paliSpans = Array.from(container.querySelectorAll('.pali-term')).map(el => ({{
-                text: el.textContent,
-                pali: el.dataset.pali,
-                isPhrase: el.classList.contains('pali-phrase'),
-                id: el.id,
-                start: parseFloat(el.dataset.start),
-                end: parseFloat(el.dataset.end)
-            }}));
-
-            // Check domId mapping for 'Majjhima' (word 14) and 'Nikaya,' (word 15)
-            const wMajjhima = WordSync.words[14];
-            const wNikaya = WordSync.words[15];
-
-            fetch('/report', {{
-                method: 'POST',
-                headers: {{ 'Content-Type': 'application/json' }},
-                body: JSON.stringify({{
-                    paliSpans,
-                    majjhimaDomId: wMajjhima.domId,
-                    nikayaDomId: wNikaya.domId
-                }})
-            }});
-            </script></body></html>""".encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(html_doc)))
-            self.end_headers()
-            self.wfile.write(html_doc)
-
-    class ThreadedHTTPServer(http.server.ThreadingHTTPServer):
-        daemon_threads = True
-
-    server = ThreadedHTTPServer(("127.0.0.1", 0), PhraseHandler)
-    port = server.server_port
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-
-    try:
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as user_dir:
-            proc = subprocess.Popen([
-                str(chrome_path),
-                "--headless=new",
-                "--disable-gpu",
-                "--no-sandbox",
-                f"--user-data-dir={user_dir}",
-                f"http://127.0.0.1:{port}/",
-            ])
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-    finally:
-        server.shutdown()
-
-    assert "paliSpans" in report
-    spans = report["paliSpans"]
-    pali_keys = [s["pali"] for s in spans]
-
-    # Must match unified phrases rather than fragmented 'majjhima' + 'nikaya'
-    assert "sabbasava sutta" in pali_keys
-    assert "sutta" in pali_keys
-    assert "majjhima nikaya" in pali_keys
-    assert "yoniso manasikara" in pali_keys
-    assert "majjhima" not in pali_keys
-    assert "nikaya" not in pali_keys
-
-    mn_span = next(s for s in spans if s["pali"] == "majjhima nikaya")
-    assert mn_span["isPhrase"] is True
-    assert mn_span["text"] == "Majjhima Nikaya,"
-    # Word 14 starts at 107.0s, Word 15 ends at 107.9s
-    assert abs(mn_span["start"] - 107.0) < 0.01
-    assert abs(mn_span["end"] - 107.9) < 0.01
-    assert report["majjhimaDomId"] == mn_span["id"]
-    assert report["nikayaDomId"] == mn_span["id"]
 
 
 def test_lexicon_and_documents_shareable_url_routing():
@@ -577,13 +399,34 @@ def test_dpd_enrichment_present_when_dpd_db_exists(lexicon_db):
     assert sabbasava["source_url"] == "https://suttacentral.net/mn2"
 
 
-def test_dpd_enrichment_skipped_gracefully_when_missing(tmp_path):
+def test_dpd_enrichment_skipped_gracefully_when_missing(tmp_path, monkeypatch):
     """Verifies build_buddhism_lexicon_db succeeds cleanly without DPD when dpd.db is absent."""
-    from deeper_dhamma.build_lexicon import build_buddhism_lexicon_db
+    import deeper_dhamma.build_lexicon as bl
+
+    def _stub_entry(plain: str, src: str) -> dict:
+        return {
+            "pali_diacritic": plain,
+            "pali_plain": plain,
+            "category": "doctrine",
+            "translation_bodhi": plain,
+            "translation_sujato": plain,
+            "translation_brahm": plain,
+            "translation_brahmali": "",
+            "english_description": f"Stub entry for {plain}",
+            "context_keywords": plain,
+            "phonetic_variants": [],
+            "source": src,
+        }
+
+    monkeypatch.setattr(bl, "fetch_missing_sources", lambda force=False: None)
+    monkeypatch.setattr(bl, "parse_suttacentral_bodhi_sujato_glossary", lambda _p: ([_stub_entry("samadhi", "sc")], "# Doc 1"))
+    monkeypatch.setattr(bl, "parse_suttacentral_brahmali_vinaya_glossary", lambda _p: ([_stub_entry("vinaya", "vin")], "# Doc 2"))
+    monkeypatch.setattr(bl, "parse_bswa_word_of_the_buddha_pdf", lambda _p: ([_stub_entry("jhana", "bswa")], "# Doc 3"))
+    monkeypatch.setattr(bl, "parse_suttacentral_canonical_texts", lambda *a: ([_stub_entry("majjhima", "canon")], "# Doc 4"))
 
     out_db = tmp_path / "lex_no_dpd.db"
     missing_dpd = tmp_path / "missing_dpd.db"
-    build_buddhism_lexicon_db(dpd_db_path=missing_dpd, db_path=out_db)
+    bl.build_buddhism_lexicon_db(dpd_db_path=missing_dpd, db_path=out_db)
 
     lex = BuddhismLexiconDatabase(out_db)
     docs = lex.list_source_documents()

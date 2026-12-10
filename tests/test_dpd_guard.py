@@ -15,7 +15,7 @@ from deeper_dhamma.dpd_guard import (
 from deeper_dhamma.postprocess import TranscriptPostProcessor, deduplicate_stutters
 
 
-def test_dpd_policy_reversibility_toggle():
+def test_dpd_policy_reversibility_toggle(postprocessor):
     """Disabling `enable_dpd_phonetic` halts DPD phonetic rewrites while preserving curated lexicon rules."""
     if not DPD_DB_PATH.exists():
         pytest.skip("Local dpd.db not downloaded")
@@ -34,8 +34,7 @@ def test_dpd_policy_reversibility_toggle():
     ]
     ctx = "sloth and torpor dullness drowsiness meditation sign mental image"
 
-    pp_enabled = TranscriptPostProcessor(dpd_policy=DpdPhoneticPolicy(enable_dpd_phonetic=True))
-    cleaned_on, _, changes_on = pp_enabled.apply_phonetic_lexicon(text, words, surrounding_context=ctx)
+    cleaned_on, _, changes_on = postprocessor.apply_phonetic_lexicon(text, words, surrounding_context=ctx)
     assert "thinamiddha" in cleaned_on
     assert "nimitta." in cleaned_on
     assert len(changes_on) == 2
@@ -47,16 +46,16 @@ def test_dpd_policy_reversibility_toggle():
     assert len(changes_off) == 1
 
 
-def test_dpd_valid_vocabulary_guard_graceful_skip_and_protection(tmp_path):
+def test_dpd_valid_vocabulary_guard_graceful_skip_and_protection(tmp_path, dpd_guard):
     """Guard skips cleanly when dpd.db is missing and protects valid EBT Pali forms when present."""
     missing_guard = DpdValidVocabularyGuard(dpd_db_path=tmp_path / "missing_dpd.db")
     assert missing_guard.available is False
     assert missing_guard.is_valid_pali("bhante") is False
 
-    if not DPD_DB_PATH.exists():
+    if dpd_guard is None:
         pytest.skip("Local dpd.db not downloaded")
 
-    live_guard = DpdValidVocabularyGuard(dpd_db_path=DPD_DB_PATH)
+    live_guard = dpd_guard
     assert live_guard.available is True
     for valid_word in ("bhante", "santutthi", "manussa", "vicaya", "aghata", "parisa"):
         assert live_guard.is_valid_pali(valid_word) is True
@@ -106,7 +105,7 @@ def test_select_best_phonetic_candidate_ranking_and_length_filter():
     assert tie_best[0]["is_dpd"] is False
 
 
-def test_postprocess_protects_colloquial_titles_and_sadhu_reduplication():
+def test_postprocess_protects_colloquial_titles_and_sadhu_reduplication(postprocessor):
     """Verifies sadhu reduplication is kept and protected words/titles are never rewritten."""
     # 1. 'sadhu sadhu' preserved by stutter deduplication
     dedup_text, _, dedup_changes = deduplicate_stutters(
@@ -121,7 +120,7 @@ def test_postprocess_protects_colloquial_titles_and_sadhu_reduplication():
     assert dedup_changes == []
 
     # 2. Protected colloquial words, titles, and valid Pali terms are not rewritten
-    pp = TranscriptPostProcessor()
+    pp = postprocessor
     text = "I wanna visit Diana Grove with Bhante and feel santutthi."
     words = [
         {"word": " I", "start": 0.0, "end": 0.2, "prob": 0.95},
@@ -144,7 +143,7 @@ def test_postprocess_protects_colloquial_titles_and_sadhu_reduplication():
     assert changes == []
 
 
-def test_dpd_guard_does_not_block_curated_core_recoveries():
+def test_dpd_guard_does_not_block_curated_core_recoveries(postprocessor):
     """
     With DpdValidVocabularyGuard active, curated core recoveries (Janna -> jhana,
     kanda -> khandha) must still fire while valid Pali forms remain protected against DPD candidates.
@@ -152,7 +151,7 @@ def test_dpd_guard_does_not_block_curated_core_recoveries():
     if not DPD_DB_PATH.exists():
         pytest.skip("Local dpd.db not downloaded")
 
-    pp = TranscriptPostProcessor()
+    pp = postprocessor
 
     # 1. Curated core recoveries must NOT be blocked by rare DPD homographs (janna, kanda)
     text_curated = "Entering deep Janna and contemplating the fifth kanda."
@@ -192,7 +191,7 @@ def test_dpd_guard_does_not_block_curated_core_recoveries():
     assert changes_valid == []
 
 
-def test_homage_nikaya_and_sutta_citation_corrections():
+def test_homage_nikaya_and_sutta_citation_corrections(postprocessor):
     """
     Verifies deterministic Namakkara homage correction, dj->j phonetic skeleton folding,
     Nikaya collection anchors, and sutta-number-anchored title correction on pb29013149 turn 0
@@ -203,7 +202,7 @@ def test_homage_nikaya_and_sutta_citation_corrections():
 
     assert phonetic_skeleton("Madjima") == phonetic_skeleton("Majjhima")
 
-    pp = TranscriptPostProcessor()
+    pp = postprocessor
     pb29013149_turn0 = (
         "Namo Uttasa Bhagavato Arhato Sama Sambutasa "
         "Namo Uttasa Bhagavato Arhato Sama Sambutasa "

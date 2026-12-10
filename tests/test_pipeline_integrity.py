@@ -22,12 +22,12 @@ def test_extract_recording_year_backfilled_and_standard():
     fname_normal = "2020_05_01_ajahn_brahm_playful_perceptions.mp3"
     assert extract_recording_year(fname_normal, fallback_year=2020) == 2020
 
-    # Ensure parse_episode_metadata preserves the exact upload-date stem
+    # Ensure parse_episode_metadata uses the extracted recording date
     year_str, _, stem = parse_episode_metadata(
         "Happiness, Expectations and Self Worth | Ajahn Brahm | 14-12-2003", "20200710"
     )
-    assert year_str == "2020"
-    assert stem.startswith("2020-07-10_")
+    assert year_str == "2003"
+    assert stem.startswith("2003-12-14_")
 
 
 def test_terminology_editor_non_destructive_replacements():
@@ -363,7 +363,7 @@ def test_process_file_excludes_zero_speech_episode_and_respects_force(tmp_path):
 
     db_path = tmp_path / "chant_transcripts.db"
     cat_path = tmp_path / "catalog.json"
-    stem = "2012-09-06_2012_april_9_day_retreat_20_ajahn_brahm"
+    ep_year, _, stem = parse_episode_metadata("2012 April | 9 Day Retreat - 20 | Ajahn Brahm", "20120906")
     cat_path.write_text(
         json.dumps([
             {
@@ -375,12 +375,14 @@ def test_process_file_excludes_zero_speech_episode_and_respects_force(tmp_path):
         ]),
         encoding="utf-8",
     )
-    audio_dir = tmp_path / "archive" / "2012"
+    audio_dir = tmp_path / "archive" / ep_year
     audio_dir.mkdir(parents=True)
     audio_file = audio_dir / f"{stem}.mp3"
     audio_file.write_bytes(b"fake-mp3")
 
-    with patch("deeper_dhamma.pipeline.Transcriber") as mock_transcriber, \
+    with patch("deeper_dhamma.pipeline.VoiceprintDatabase"), \
+         patch("deeper_dhamma.pipeline.SpeakerEncoder"), \
+         patch("deeper_dhamma.pipeline.Transcriber") as mock_transcriber, \
          patch("deeper_dhamma.pipeline.SpeakerAligner") as mock_aligner, \
          patch("deeper_dhamma.pipeline.SpeakerProfiler") as mock_profiler, \
          patch("deeper_dhamma.pipeline.BuddhismLexiconDatabase") as mock_lexicon, \

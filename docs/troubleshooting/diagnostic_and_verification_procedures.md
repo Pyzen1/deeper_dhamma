@@ -1,21 +1,21 @@
 # Diagnostic & Verification Procedures
 
-## 1. Running the Cross-Browser Synchronization Test Suite
+## 1. Running the Test Suites (Unit & Cross-Browser E2E)
 
-Run `pytest` to verify byte parity, `VBR1` trailer integrity, client-side `Xing -> Info` progressive `Blob` neutralization, and real headless Firefox + Chrome playback synchronization:
+`pyproject.toml` configures `addopts = "-m 'not browser'"` so default `pytest` runs all 270 fast, hermetic unit and integration tests without launching browsers or touching production `dist/`. Run the 5 consolidated Chrome/Firefox end-to-end tests explicitly with `-m browser`:
 
 ```powershell
-pytest tests/
+python -m pytest                # 270 hermetic unit & integration tests
+python -m pytest -m browser -v  # 5 consolidated Chrome/Firefox E2E tests
 ```
 
 Specifically:
-- `tests/test_cross_browser_word_sync.py`:
-  - Verifies that all VBR episodes in `databases/dhamma_transcripts.db` store unwarped physical PCM timestamps in `episode_words` and valid full-duration `VBR1` trailers.
-  - Launches headless **Mozilla Firefox** and headless **Google Chrome** against a pure static HTTP server (serving raw MP3s with `Access-Control-Allow-Origin: *` just like Podbean CDN) to verify `pb27802310` parity (`O(1)` `< 1.5 MB` late-talk MSE seek on 88.7 MB MP3), full `dist/` Chrome PCM cross-correlation on `pb28769672` (`streamMode == 'mse_vbr'`, `seekOffset == 0.0`, `< 4 MB` across 5 jumps, continuous cross-chunk boundary playback, and rapid `card85 -> tw673 -> card20` ordering), `pb28585203` CBR mobile clock-vs-highlight parity (`1.0x`/`2.0x`), and automatic `200 OK` non-206 downgrade from `'mse_vbr'` to `'patched_blob'`.
-- `tests/test_audio_cdn_sync.py`:
-  - Verifies 1:1 bit-for-bit parity between local `archive/` MP3 files and Podbean CDN streams.
+- `tests/test_browser_e2e.py` (`@pytest.mark.browser`):
+  - Verifies JS worker / `WordSync` logic, `dist/` PWA search & browse workflows, responsive app-shell layout & continuous background shard synchronization (including OPFS/IDB preemption, promotion, and quota resilience), CBR mobile clock parity, `mse_vbr` O(1) Range streaming & `200 OK` -> `patched_blob` downgrade in headless Chrome with WebAudio PCM cross-correlation, and progressive `Xing -> Info` `patched_blob` seeking in headless Firefox.
+- `tests/test_downloader.py`:
+  - Verifies feed sync, ID3 preservation, Podbean CDN byte-parity checks (mocked HTTP), and broken-header repair logic.
 - `tests/test_export_web.py`:
-  - Verifies static site compilation, Service Worker version stamping, dynamic word counts, IndexedDB startup, and atomic background updates.
+  - Verifies standalone JS/CSS module contracts, Service Worker version stamping, sharded `core` / `talks_*` / `words_*` SQLite WASM compilation, read-only file replacement, and atomic staging cleanup.
 
 ---
 
@@ -39,9 +39,11 @@ If a browser tab has cached old OPFS or IndexedDB database state:
 
 | Target Area | Test Command |
 | :--- | :--- |
-| **All Web & Synchronization Tests** | `python -m pytest tests/test_export_web.py tests/test_cross_browser_word_sync.py` |
-| **App-Shell Layout & Responsive Chrome** | `python -m pytest tests/test_export_web.py -k "app_shell or companion"` |
-| **Headless Cross-Browser Word Sync** | `python -m pytest tests/test_cross_browser_word_sync.py -v` |
-| **Service Worker & Atomic DB Hot-Swap** | `python -m pytest tests/test_export_web.py -k "test_service_worker or test_atomic"` |
-| **Downloader & Parity Checks** | `python -m pytest tests/test_downloader_parity.py tests/test_sync_repair.py` |
+| **All Web Build & Export Unit Tests** | `python -m pytest tests/test_export_web.py -v` |
+| **All Browser E2E Tests (Chrome & Firefox)** | `python -m pytest -m browser -v` |
+| **App-Shell Layout & Continuous Shard Sync** | `python -m pytest -m browser -k "layout_streaming_and_shard_sync" -v` |
+| **Headless Cross-Browser VBR & Word Sync** | `python -m pytest -m browser -k "vbr_mse or cbr_clock" -v` |
+| **PWA Worker, Search & Browse Flows** | `python -m pytest -m browser -k "pwa_search_and_browse" -v` |
+| **Service Worker & Atomic Shard Build** | `python -m pytest tests/test_export_web.py -k "service_worker or atomic" -v` |
+| **Downloader & Parity Checks** | `python -m pytest tests/test_downloader.py -v` |
 

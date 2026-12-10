@@ -166,8 +166,9 @@ python main.py web -r --port 8080       # Custom port or output directory
 python main.py serve --run              # Serve static bundle on http://127.0.0.1:34266
 python main.py serve -r --port 34266    # Custom port (requires -r/--run to start)
 
-# 13. Run Full Verification & Unit Test Suite (272 tests)
-python -m pytest tests -p no:cov        # Execute all unit and integration tests
+# 13. Run Full Verification & Unit Test Suite (270 unit + 5 opt-in browser E2E tests)
+python -m pytest                        # Execute all 270 default hermetic unit & integration tests
+python -m pytest -m browser -v          # Execute the 5 consolidated Chrome/Firefox browser E2E tests
 pytest --cov=deeper_dhamma              # Generate full code coverage report
 ```
 
@@ -215,32 +216,30 @@ deeper_dhamma/
 │   └── web/                    # Frontend assets, views & Web Worker
 │       ├── static/             # CSS, app.js, word_sync.js, db_client.js, db_worker.js, sqlite3.wasm
 │       └── views/              # Static HTML template (index.html)
-├── tests/                      # Comprehensive Unit & Integration Test Suite (357 tests)
-│   ├── test_cli.py             # CLI parser, "One Obvious Way" flags, subcommands dispatch
+├── tests/                      # Hermetic Unit Suite & Opt-In Browser E2E Suite (270 unit + 5 browser E2E tests)
+│   ├── conftest.py             # Production dist/ mutation guard, session NLP fixtures & synthetic VBR MP3
+│   ├── test_cli.py             # CLI parser, "One Obvious Way" flags, subcommands & main.py dispatch
 │   ├── test_audit.py           # Ghost files, temp fragments, html error pages, archive cleanup
 │   ├── test_benchmark.py       # Precision, recall, F1, and sequence-aligned WER evaluation
 │   ├── test_catalog.py         # Era determination, teacher matching, clean slugging, dates
 │   ├── test_status.py          # Duration formatting, progress bars, catalog & archive metrics
 │   ├── test_storage.py         # PipelineStateDatabase & TranscriptDatabase FTS5/CRUD/exports
 │   ├── test_profiler.py        # Fast acoustic pre-analysis, single & multi-speaker clustering
-│   ├── test_main_and_cli.py    # main.py entry point and CLI subcommand integration
+│   ├── test_postprocess.py     # Stutter dedup, Pali collocations, phonetic correction & raw ASR safety
 │   ├── test_curation_and_self_correction.py # Curation slugs, false friends, anti-drift guardrails
 │   ├── test_audio_utils.py     # get_audio_info, load_audio_segment, multi-format discovery, checks
-│   ├── test_export_web.py      # SQLite WASM db compilation, PRAGMA user_version, search_vocab
+│   ├── test_export_web.py      # Sharded SQLite WASM DB compilation, PRAGMA user_version, search_vocab
 │   ├── test_pipeline_integrity.py # Voiceprint scoring, turn smoothing, Pali terminology
 │   ├── test_transcription_progress.py # Progress bar, CPU prefetch lookahead, prepare_audio
 │   ├── test_lexicon_view.py    # BuddhismLexiconDatabase, core/all pagination, FTS5
 │   ├── test_dpd_guard.py       # Reversible DPD phonetic policy & valid-Pali vocabulary guard
 │   ├── test_formula_matcher.py # Accent-folding Pali formula, Nikaya & Rains Retreat tests
-│   ├── test_audio_cdn_sync.py  # Bitstream parity with Podbean CDN streams
-│   ├── test_downloader_parity.py # ID3 preservation, parity audit, and archive log management
-│   ├── test_sync_repair.py     # Remote parity audit and corrupt file repair
+│   ├── test_downloader.py      # Feed sync, ID3 preservation, parity audit & broken-header repair
 │   ├── test_stream_seek_calibration.py # VBR1 seek trailer generation & in-memory Xing patching
-│   ├── test_cross_browser_word_sync.py # Headless Firefox & Chrome real-time audio sync parity
 │   ├── test_prompt_policy.py   # Stage 1b persistent hotwords, sutta regex & scoped teacher tests
 │   ├── test_span_refine.py     # Stage 2a triage, context prompts, bounded propagation & splicing tests
 │   ├── test_refine.py          # Surgical archive refine dry-run, in-place commit & provenance tests
-│   └── test_browser_fuzzy_search.py # Multi-word fuzzy search, Damerau-Levenshtein, V8 tests
+│   └── test_browser_e2e.py     # Consolidated Chrome & Firefox E2E tests (opt-in via `pytest -m browser`)
 ├── docs/
 │   ├── design/                 # Pipeline architecture & ASR benchmark specifications
 │   └── troubleshooting/        # Modular troubleshooting guides (VBR sync, SW caching, etc.)

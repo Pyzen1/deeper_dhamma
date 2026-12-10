@@ -28,7 +28,7 @@ def test_formula_phonetic_key_accent_equivalences():
     assert formula_phonetic_key("Madjima") == formula_phonetic_key("Majjhima")
 
 
-def test_pb28931738_turn0_end_to_end_and_idempotence():
+def test_pb28931738_turn0_end_to_end_and_idempotence(postprocessor):
     """
     Verifies full cleanup of pb28931738 turn 0:
     - All 3 Namo tassa repetitions (including 'alahato', fused 'sammasambuddhasa', split 'sammasan buddhasa')
@@ -50,7 +50,7 @@ def test_pb28931738_turn0_end_to_end_and_idempotence():
     ]
     segs = [{"start": 0.0, "end": 47.0, "text": raw_text, "words": words}]
 
-    pp = TranscriptPostProcessor()
+    pp = postprocessor
     processed, changes = pp.process_segments(segs)
     expected = (
         "Namo tassa bhagavato arahato sammasambuddhassa "
@@ -76,12 +76,12 @@ def test_pb28931738_turn0_end_to_end_and_idempotence():
     assert no_op_changes == []
 
 
-def test_pb29013149_turn0_regression():
+def test_pb29013149_turn0_regression(postprocessor):
     """Ensures pb29013149 turn 0 continues to normalize identically."""
     if not DPD_DB_PATH.exists():
         pytest.skip("Local dpd.db not downloaded")
 
-    pp = TranscriptPostProcessor()
+    pp = postprocessor
     raw = (
         "Namo Uttasa Bhagavato Arhato Sama Sambutasa "
         "Namo Uttasa Bhagavato Arhato Sama Sambutasa "
@@ -146,10 +146,9 @@ def test_pb29013149_turn0_regression():
         ),
     ],
 )
-def test_corpus_chanting_variants_and_punctuation_preservation(raw_input: str, expected: str):
+def test_corpus_chanting_variants_and_punctuation_preservation(pali_formula_matcher, raw_input: str, expected: str):
     """Verifies challenging real-corpus chanting variants and trailing punctuation preservation."""
-    matcher = PaliFormulaMatcher()
-    cleaned, changes = matcher.correct_text(raw_input)
+    cleaned, changes = pali_formula_matcher.correct_text(raw_input)
     assert cleaned == expected
     assert len(changes) == 1
 
@@ -166,17 +165,16 @@ def test_corpus_chanting_variants_and_punctuation_preservation(raw_input: str, e
         "Sangha, Namassami",
     ],
 )
-def test_formula_matcher_false_positive_guards(safe_text: str):
+def test_formula_matcher_false_positive_guards(pali_formula_matcher, safe_text: str):
     """Ensures partial mentions, non-matching chants, and English prose are never rewritten."""
-    matcher = PaliFormulaMatcher()
-    cleaned, changes = matcher.correct_text(safe_text)
+    cleaned, changes = pali_formula_matcher.correct_text(safe_text)
     assert cleaned == safe_text
     assert changes == []
 
 
-def test_rains_retreat_and_false_positive_guards():
+def test_rains_retreat_and_false_positive_guards(postprocessor):
     """Verifies Rains Retreat recovery while guarding physical/idiomatic 'range retreat' phrases."""
-    pp = TranscriptPostProcessor()
+    pp = postprocessor
 
     cleaned, changes = pp.apply_collocations("During this reigns retreat and the next range retreat.")
     assert cleaned == "During this Rains Retreat and the next Rains Retreat."
@@ -207,7 +205,7 @@ def test_nikaya_title_corrector_disambiguation_and_guards():
         assert safe_ch == []
 
 
-def test_pb28872214_turn1_achim_bhamadhi_end_to_end():
+def test_pb28872214_turn1_achim_bhamadhi_end_to_end(postprocessor):
     """
     Verifies pb28872214 turn 1 (1:55):
     - 'Achim Bhamadhi,' (low-prob ASR words) -> 'Ajahn Brahmali,'
@@ -237,7 +235,7 @@ def test_pb28872214_turn1_achim_bhamadhi_end_to_end():
     ]
     segs = [{"start": 110.50, "end": 119.90, "text": raw_text, "words": words}]
 
-    pp = TranscriptPostProcessor()
+    pp = postprocessor
     processed, changes = pp.process_segments(segs)
     expected = "So anyhow, so people can leave. Ajahn Brahmali, you're by the door, aren't you? Are you already gone?"
     assert processed[0]["text"] == expected
@@ -288,10 +286,9 @@ def test_pb28872214_turn1_achim_bhamadhi_end_to_end():
         ("Myself and Bhante Bodhidatsha will go.", "Myself and Bhante Bodhidhaja will go."),
     ],
 )
-def test_monastic_name_corrector_corpus_variants(raw_input: str, expected: str):
+def test_monastic_name_corrector_corpus_variants(monastic_name_corrector, raw_input: str, expected: str):
     """Verifies generalized articulatory matching across real corpus title+name garblings."""
-    corrector = MonasticNameCorrector()
-    cleaned, changes = corrector.correct_text(raw_input)
+    cleaned, changes = monastic_name_corrector.correct_text(raw_input)
     assert cleaned == expected
     assert len(changes) >= 1
 
@@ -323,10 +320,9 @@ def test_monastic_name_corrector_corpus_variants(raw_input: str, expected: str):
         "If you invited the great Venerable Chandawisudi to a meal.",
     ],
 )
-def test_monastic_name_corrector_false_positive_guards(safe_text: str):
+def test_monastic_name_corrector_false_positive_guards(monastic_name_corrector, safe_text: str):
     """Ensures nicknames, distinct elders, canonical Pali sutta terms, and prose are never rewritten."""
-    corrector = MonasticNameCorrector()
-    cleaned, changes = corrector.correct_text(safe_text)
+    cleaned, changes = monastic_name_corrector.correct_text(safe_text)
     assert cleaned == safe_text
     assert changes == []
 
@@ -368,18 +364,16 @@ def test_monastic_name_corrector_false_positive_guards(safe_text: str):
         ),
     ],
 )
-def test_pali_formula_matcher_extended_chanting_and_homage(raw_chant: str, expected_chant: str):
+def test_pali_formula_matcher_extended_chanting_and_homage(pali_formula_matcher, raw_chant: str, expected_chant: str):
     """Verifies split namah-sami, gajami/kachami refuge, and evening homage chanting forms."""
-    matcher = PaliFormulaMatcher()
-    cleaned, changes = matcher.correct_text(raw_chant)
+    cleaned, changes = pali_formula_matcher.correct_text(raw_chant)
     assert cleaned == expected_chant
     assert len(changes) >= 1
 
 
-def test_pali_formula_matcher_does_not_rewrite_pali_grammar_discussion():
+def test_pali_formula_matcher_does_not_rewrite_pali_grammar_discussion(pali_formula_matcher):
     """Ensures non-chanting English/Pali discussion with Dhammang is left untouched."""
-    matcher = PaliFormulaMatcher()
     prose = "You need Dhammang or Dhammena or something like that. So it's very hard to find things."
-    cleaned, changes = matcher.correct_text(prose)
+    cleaned, changes = pali_formula_matcher.correct_text(prose)
     assert cleaned == prose
     assert changes == []

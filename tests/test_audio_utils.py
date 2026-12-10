@@ -117,23 +117,12 @@ def test_inspect_id3_header_issues_detects_empty_txxx_and_comm(tmp_path: Path):
     assert inspect_id3_header_issues(good_mp3) == []
 
 
-def test_load_mp3_ignores_underestimated_metadata_duration(synthetic_wav_file: Path, tmp_path: Path):
+def test_load_mp3_ignores_underestimated_metadata_duration(synthetic_vbr_mp3: Path):
     """Verifies FFmpeg full-file MP3 decoding does not truncate when container duration lies."""
-    import subprocess
-
-    mp3_path = tmp_path / "synthetic_test.mp3"
-    proc = subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", str(synthetic_wav_file), "-c:a", "libmp3lame", str(mp3_path)],
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 0:
-        pytest.skip("ffmpeg libmp3lame encoder unavailable")
-
     # Simulate an underestimated container duration header via explicit info dict while end_sec=None
     fake_info = {"samplerate": 44100, "channels": 2, "duration": 0.4, "frames": 17640, "format": "MP3", "subtype": "MP3"}
     tensor, sr = load_audio_segment(
-        mp3_path,
+        synthetic_vbr_mp3,
         start_sec=0.0,
         end_sec=None,
         target_sr=16000,
@@ -141,8 +130,8 @@ def test_load_mp3_ignores_underestimated_metadata_duration(synthetic_wav_file: P
         info=fake_info,
     )
     assert sr == 16000
-    # Full 2.0s MP3 decoded (~32,000 samples), not truncated to 0.4s (6,400 samples)
-    assert tensor.shape[1] >= 30000
+    # Full ~10s MP3 decoded (~160,000 samples), not truncated to 0.4s (6,400 samples)
+    assert tensor.shape[1] >= 150000
 
 
 

@@ -2,8 +2,8 @@
 Static Web Site & SQLite WASM Compiler for Deeper Dhamma.
 
 Compiles an immutable, serverless static web application into dist/:
-1. Consolidates dhamma_transcripts.db and buddhism_lexicon.db into a single dhamma_web.db.
-2. Stamps PRAGMA user_version = <YYYYMMDD> in the SQLite 100-byte file header.
+1. Shards dhamma_transcripts.db and buddhism_lexicon.db into gzipped SQLite shards (core.db.gz, talks_*.db.gz, words_*.db.gz).
+2. Stamps PRAGMA user_version = <YYYYMMDD> in each SQLite 100-byte file header and db_manifest.json.
 3. Bundles official SQLite WASM engine, FTS5 virtual tables, and Web Worker client.
 4. Pre-renders index.html with relative asset links and version stamps.
 """
@@ -261,83 +261,6 @@ def _compress_db_gzip(raw_db_path: Path, gz_path: Path) -> Tuple[int, int, str]:
                 gz_f.write(chunk)
                 raw_bytes += len(chunk)
     return raw_bytes, gz_path.stat().st_size, hasher.hexdigest()
-
-
-def compile_static_database(output_db_path: Path, version_int: int) -> dict:
-    """
-    Consolidates transcripts and Buddhist lexicon tables into a single vacuumed SQLite database,
-    stamping PRAGMA user_version in the file header for browser cache validation.
-    """
-    output_db_path = Path(output_db_path)
-    if output_db_path.exists():
-        try:
-            output_db_path.unlink()
-        except PermissionError:
-            # On Windows, if a preview dev server is holding a read lock,
-            # unlink fails, but SQLite backup API (src.backup(dst)) can still safely overwrite.
-            pass
-
-    logger.info(f"Cloning transcripts database from {TRANSCRIPTS_DB_PATH} ...")
-    src = sqlite3.connect(TRANSCRIPTS_DB_PATH)
-    dst = sqlite3.connect(output_db_path)
-    try:
-        src.backup(dst)
-    finally:
-        src.close()
-        dst.close()
-
-    conn = sqlite3.connect(output_db_path)
-    try:
-        conn.execute("PRAGMA foreign_keys = OFF;")
-        _copy_lexicon_to_conn(conn)
-
-        # Safety guard: ensure only playable or genuinely transcribed talks remain in the exported web DB
-        conn.execute(
-            """
-            DELETE FROM main.episodes
-            WHERE (
-                is_transcribed = 1
-                AND NOT EXISTS (SELECT 1 FROM main.speech_segments s WHERE s.episode_id = main.episodes.id)
-            )
-               OR (is_transcribed = 0 AND (media_url IS NULL OR media_url = ''));
-            """
-        )
-        conn.execute("DELETE FROM main.episode_teachers WHERE episode_id NOT IN (SELECT id FROM main.episodes);")
-
-        _build_search_vocab_into_conn(conn, conn.execute("SELECT text FROM speech_segments;"))
-
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS episode_words (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                episode_id TEXT UNIQUE NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
-                words_blob BLOB NOT NULL,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            );
-        """)
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_episode_words_episode_id ON episode_words(episode_id);")
-        conn.commit()
-
-        conn.isolation_level = None
-        conn.execute("PRAGMA journal_mode = DELETE;")
-        conn.execute(f"PRAGMA user_version = {version_int};")
-        conn.execute("VACUUM;")
-
-        episodes_count = conn.execute("SELECT COUNT(*) FROM episodes;").fetchone()[0]
-        segments_count = conn.execute("SELECT COUNT(*) FROM speech_segments;").fetchone()[0]
-        terms_count = conn.execute("SELECT COUNT(*) FROM terms;").fetchone()[0]
-        words_count = conn.execute("SELECT COUNT(*) FROM episode_words;").fetchone()[0]
-    finally:
-        conn.close()
-
-    final_size = output_db_path.stat().st_size
-    return {
-        "version": version_int,
-        "size_bytes": final_size,
-        "episodes": episodes_count,
-        "segments": segments_count,
-        "terms": terms_count,
-        "words": words_count,
-    }
 
 
 def compile_sharded_static_databases(

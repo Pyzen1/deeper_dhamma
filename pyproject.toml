@@ -34,3 +34,7 @@ include = ["deeper_dhamma*"]
 pythonpath = ["."]
 testpaths = ["tests"]
 norecursedirs = ["scratch", "archive", "databases", "dist"]
+addopts = "-m 'not browser'"
+markers = [
+    "browser: headless Chrome/Firefox end-to-end tests (opt-in via `pytest -m browser`)",
+]

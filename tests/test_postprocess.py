@@ -64,7 +64,7 @@ def test_deduplicate_stutters_collapses_low_confidence_whitelisted_boundary_stut
     assert len(changes) == 1
 
 
-def test_collocation_and_homophone_anchor_corrections():
+def test_collocation_and_homophone_anchor_corrections(postprocessor):
     """
     Verifies high-PMI spoken collocation rules fixed from benchmark errors:
     - 'sloth and twelver' / 'sloth and tulpa' -> 'sloth and torpor'
@@ -72,7 +72,7 @@ def test_collocation_and_homophone_anchor_corrections():
     - 'bear from the waist' -> 'bare from the waist'
     - 'ajahn yanadam' -> 'Ajahn Jhanadhammo'
     """
-    processor = TranscriptPostProcessor()
+    processor = postprocessor
     raw = (
         "On retreat sloth and twelver starts to disappear, or sloth and tulpa fades. "
         "However that's my ritual thinking. We were bear from the waist upwards, "
@@ -126,14 +126,14 @@ def test_confidence_gated_phonetic_lexicon_locks_high_confidence_and_fixes_low_c
     assert len(locked_changes) == 0
 
 
-def test_postprocessor_process_segments_preserves_raw_text_and_is_idempotent():
+def test_postprocessor_process_segments_preserves_raw_text_and_is_idempotent(postprocessor):
     """
     Verifies that TranscriptPostProcessor.process_segments:
     1. Preserves pristine `raw_text` on every segment.
     2. Applies stutter deduplication, collocation anchors, and Pali terminology rules.
     3. Produces identical output when re-run with `reset_from_raw=True`.
     """
-    processor = TranscriptPostProcessor()
+    processor = postprocessor
     raw_input = (
         "However that's my ritual thinking thinking on retreat when sloth and twelver "
         "arises before deep samadhi and kaya viveka in solitude in the forest."
@@ -403,6 +403,30 @@ def test_sync_word_timings_handles_collocation_delete_and_insert_opcodes():
     synced_exp = editor._sync_word_timings(words, expanded_text, orig_text)
     assert synced_exp is not None
     assert len(synced_exp) == len(expanded_text.split()) == 9
+
+
+def test_sync_word_timings_coalesces_hyphenated_subword_entries():
+    """Sub-word continuation entries (e.g. '-viveka,') coalesce cleanly even with zero lexical changes."""
+    from deeper_dhamma.terminology import TerminologyEditor
+
+    synthetic_words = [
+        {"word": " citta", "start": 60.92, "end": 64.51, "prob": 0.9},
+        {"word": "-viveka,", "start": 64.51, "end": 64.97, "prob": 0.95},
+        {"word": " citta", "start": 65.29, "end": 65.89, "prob": 0.9},
+        {"word": "-bhavana.", "start": 65.89, "end": 66.29, "prob": 0.92},
+        {"word": " is", "start": 68.09, "end": 68.31, "prob": 0.99},
+    ]
+    coalesced = TerminologyEditor._sync_word_timings(
+        synthetic_words,
+        "citta-viveka, citta-bhavana. is",
+        orig_text="citta-viveka, citta-bhavana. is",
+    )
+    assert len(coalesced) == 3
+    assert coalesced[0]["word"] == " citta-viveka,"
+    assert coalesced[0]["start"] == 60.92 and coalesced[0]["end"] == 64.97
+    assert coalesced[1]["word"] == " citta-bhavana."
+    assert coalesced[1]["start"] == 65.29 and coalesced[1]["end"] == 66.29
+    assert coalesced[2]["word"] == " is"
 
 
 
