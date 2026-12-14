@@ -6,6 +6,8 @@ Subcommands:
   voiceprints Build or inspect reference speaker embeddings gallery
   transcribe  Transcribe audio with faster-whisper, diarization, and Pali editing
   postprocess Re-run non-destructive ASR post-processing across stored transcripts
+  refine      Surgically refine suspect Pali/low-confidence spans in existing archive transcripts
+  diff        Compare site_data snapshots or live DB for transcription progress & regressions
   search      Instant full-text search across transcripts using SQLite FTS5
   export      Generate Markdown, WebVTT, or JSON on demand from database
   lexicon     Query and search the Buddhism Lexicon Database (buddhism_lexicon.db)
@@ -36,9 +38,12 @@ logger = logging.getLogger("deeper_dhamma")
 
 from deeper_dhamma.config import (
     ARCHIVE_DIR,
+    DEFAULT_FEED,
     DEFAULT_WEB_HOST,
     DEFAULT_WEB_PORT,
     DIST_DIR,
+    PODCAST_FEEDS,
+    SITE_DATA_ARCHIVE_DIR,
     TRANSCRIPTS_DB_PATH,
 )
 from deeper_dhamma.audio import discover_audio_files
@@ -47,6 +52,20 @@ from deeper_dhamma.storage import TranscriptDatabase, format_export_filename
 
 def cmd_sync(args):
     """Executes podcast sync & audio downloading."""
+    has_action = any([
+        getattr(args, "all", False),
+        args.limit is not None,
+        args.year is not None,
+        bool(args.series),
+        getattr(args, "dry_run", False),
+        getattr(args, "catalog_only", False),
+        getattr(args, "reorganize", False),
+        getattr(args, "repair", False),
+    ])
+    if not has_action:
+        args.subparser.print_help()
+        sys.exit(0)
+
     from deeper_dhamma.downloader import run_sync
     run_sync(
         limit=args.limit,
@@ -54,14 +73,16 @@ def cmd_sync(args):
         year=args.year,
         dry_run=args.dry_run,
         workers=args.workers,
-        rate_limit_mb=getattr(args, "rate_limit_mb", 10),
-        sleep_seconds=getattr(args, "sleep_seconds", 1),
+        rate_limit_mb=getattr(args, "rate_limit_mb", 50),
+        sleep_seconds=getattr(args, "sleep_seconds", 0),
         refresh_catalog=getattr(args, "refresh_catalog", False),
         catalog_only=getattr(args, "catalog_only", False),
         reorganize=getattr(args, "reorganize", False),
         allow_non_english=getattr(args, "allow_non_english", False),
+        auto_index_db=(False if getattr(args, "no_index_db", False) else None),
         retry_errors=getattr(args, "retry_errors", False),
         repair=getattr(args, "repair", False),
+        feed=getattr(args, "feed", DEFAULT_FEED),
     )
 
 
@@ -753,18 +774,21 @@ def cmd_audit(args):
     """Executes audio archive inspection, scrubbing, and reporting."""
     import time
     from deeper_dhamma.audit import (
+        _is_archive_metadata_file,
         audit_database_transcripts,
         clean_archive,
         print_audit_report,
         scan_archive,
         sync_audit_results_to_db,
     )
-    from deeper_dhamma.config import ARCHIVE_DIR, LOGS_DIR
+    from deeper_dhamma.config import ARCHIVE_DIR
 
     t0 = time.time()
     archive_dir = Path(args.target_dir) if getattr(args, "target_dir", None) else ARCHIVE_DIR
 
-    all_files = list(archive_dir.rglob("*"))
+    all_files = [
+        f for f in archive_dir.rglob("*") if not _is_archive_metadata_file(f, archive_dir)
+    ]
     all_files_count = len(all_files)
     issues = scan_archive(
         archive_dir=archive_dir,
@@ -800,7 +824,7 @@ def cmd_audit(args):
         )
 
     # Save JSON report if requested or default
-    report_path = Path(args.report) if getattr(args, "report", None) else (LOGS_DIR / "archive_audit_report.json")
+    report_path = Path(args.report) if getattr(args, "report", None) else (archive_dir / "logs" / "archive_audit_report.json")
     try:
         report_path.parent.mkdir(parents=True, exist_ok=True)
         with open(report_path, "w", encoding="utf-8") as f:
@@ -1095,6 +1119,72 @@ def cmd_refine(args):
     print("=" * 75)
 
 
+def cmd_diff(args):
+    """Compares site_data snapshots or live transcripts for progress and regressions."""
+    has_list = getattr(args, "list", False) is True
+    has_run = getattr(args, "run", False) is True
+    if not has_list and not has_run:
+        if hasattr(args, "subparser"):
+            args.subparser.print_help()
+        return
+
+    from deeper_dhamma.diff_audit import (
+        compare_corpora,
+        format_diff_report,
+        list_archived_snapshots,
+    )
+
+    site_data_dir = Path(getattr(args, "site_data_dir", SITE_DATA_ARCHIVE_DIR))
+
+    if has_list:
+        snaps = list_archived_snapshots(site_data_dir)
+        print("=" * 78)
+        print(f"Archived site_data Snapshots ({site_data_dir})")
+        print("=" * 78)
+        if not snaps:
+            print("  (No archived snapshots found)")
+        else:
+            for idx, s in enumerate(snaps, 1):
+                sha = (s.get("corpus_sha256") or "")[:12] or "-"
+                ep_n = s.get("transcribed_episodes") or s.get("episodes") or "?"
+                seg_n = s.get("segments") or "?"
+                print(
+                    f"  [{idx}] {s['name']:28s} | v{s['version']} | {s['archived_at'][:19]}Z | "
+                    f"{ep_n} talks / {seg_n} segs | sha={sha}"
+                )
+        print("=" * 78)
+        if not has_run:
+            return
+
+    target_ids = None
+    raw_ids = getattr(args, "id", None)
+    if raw_ids:
+        target_ids = []
+        id_list = raw_ids if isinstance(raw_ids, list) else [raw_ids]
+        for item in id_list:
+            for piece in str(item).replace(",", " ").split():
+                if piece.strip():
+                    target_ids.append(piece.strip())
+
+    report = compare_corpora(
+        base_spec=getattr(args, "base", "latest"),
+        target_spec=getattr(args, "target", "live"),
+        site_data_dir=site_data_dir,
+        live_db_path=Path(getattr(args, "db", TRANSCRIPTS_DB_PATH)),
+        episode_ids=target_ids,
+        check_words=bool(getattr(args, "check_words", False)),
+        max_examples=int(getattr(args, "max_examples", 10)),
+    )
+    print(format_diff_report(report, max_examples=int(getattr(args, "max_examples", 10))))
+
+    json_out = getattr(args, "json", None)
+    if json_out:
+        out_path = Path(json_out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(f"[+] Wrote JSON diff report to {out_path}")
+
+
 def cmd_serve(args):
     """Launches the in-browser static web application (redirects to web preview)."""
     if not getattr(args, "run", False):
@@ -1158,18 +1248,25 @@ def main(argv=None):
 
     # 1. Sync
     p_sync = subparsers.add_parser("sync", help="Sync podcast feed and download talks")
+    p_sync.add_argument(
+        "--feed",
+        choices=sorted(PODCAST_FEEDS.keys()),
+        default=DEFAULT_FEED,
+        help=f"Podcast feed to sync (default: {DEFAULT_FEED})",
+    )
     p_sync.add_argument("--all", "-a", action="store_true", help="Sync entire audio archive")
     p_sync.add_argument("--limit", "-n", type=int, help="Limit number of talks to download")
     p_sync.add_argument("--year", "-y", type=int, help="Filter downloads by year")
     p_sync.add_argument("--series", "-s", type=str, help="Filter downloads by series name")
     p_sync.add_argument("--dry-run", action="store_true", help="Preview downloads without fetching")
-    p_sync.add_argument("--workers", "-w", type=int, default=3, help="Concurrent download workers (default: 3)")
-    p_sync.add_argument("--rate-limit-mb", "-r", type=int, default=10, help="Download speed limit in MB/s (default: 10)")
-    p_sync.add_argument("--sleep-seconds", type=int, default=1, help="Delay between downloading episodes in seconds (default: 1)")
+    p_sync.add_argument("--workers", "-w", type=int, default=8, help="Concurrent download connections per file (default: 8)")
+    p_sync.add_argument("--rate-limit-mb", "-r", type=int, default=50, help="Download speed limit in MB/s (default: 50)")
+    p_sync.add_argument("--sleep-seconds", type=int, default=0, help="Delay between downloading episodes in seconds (default: 0)")
     p_sync.add_argument("--refresh-catalog", action="store_true", help="Force re-crawling all Podbean pages")
     p_sync.add_argument("--catalog-only", action="store_true", help="Only generate/update catalog.json without downloading")
     p_sync.add_argument("--reorganize", action="store_true", help="Reorganize existing audio files into their true date/year folders")
     p_sync.add_argument("--allow-non-english", action="store_true", help="Include non-English talks in sync")
+    p_sync.add_argument("--no-index-db", action="store_true", help="Skip indexing downloaded files into dhamma_transcripts.db")
     p_sync.add_argument("--retry-errors", action="store_true", help="Retry downloading episodes with previous recorded errors")
     p_sync.add_argument("--repair", action="store_true", help="Audit local archive against remote CDN bitstream; re-download only corrupted or byte-altered files")
     p_sync.set_defaults(func=cmd_sync, subparser=p_sync)
@@ -1281,6 +1378,50 @@ def main(argv=None):
     p_refine.add_argument("--archive-dir", default=ARCHIVE_DIR, help="Audio archive directory")
     p_refine.add_argument("--db", default=TRANSCRIPTS_DB_PATH, help="Path to SQLite transcripts database")
     p_refine.set_defaults(func=cmd_refine, subparser=p_refine)
+
+    # 3d. Diff (Corpus Progress & Regression Audit)
+    p_diff = subparsers.add_parser(
+        "diff",
+        help="Compare site_data snapshots or live DB for transcription progress & regressions",
+    )
+    p_diff.add_argument(
+        "--list",
+        action="store_true",
+        help="List archived snapshots in C:\\bswa\\site_data",
+    )
+    p_diff.add_argument(
+        "--run", "-r",
+        action="store_true",
+        help="Execute corpus progress & regression diff",
+    )
+    p_diff.add_argument(
+        "--base",
+        type=str,
+        default="latest",
+        help="Baseline source ('latest', 'previous', snapshot name, bundle dir, or .db path)",
+    )
+    p_diff.add_argument(
+        "--target",
+        type=str,
+        default="live",
+        help="Target source ('live', 'latest', snapshot name, bundle dir, or .db path)",
+    )
+    p_diff.add_argument("--id", "-i", nargs="+", help="Restrict diff to specific episode ID(s)")
+    p_diff.add_argument(
+        "--check-words",
+        action="store_true",
+        help="Also verify words_blob 1:1 token parity and VBR1 seek trailers on changed talks",
+    )
+    p_diff.add_argument(
+        "--max-examples",
+        type=int,
+        default=10,
+        help="Maximum sample examples per progress/regression category (default: 10)",
+    )
+    p_diff.add_argument("--json", type=str, help="Optional file path to write JSON diff report")
+    p_diff.add_argument("--site-data-dir", default=SITE_DATA_ARCHIVE_DIR, help="Archived site_data snapshot directory")
+    p_diff.add_argument("--db", default=TRANSCRIPTS_DB_PATH, help="Path to live SQLite transcripts database")
+    p_diff.set_defaults(func=cmd_diff, subparser=p_diff)
 
     # 4. Search
     p_search = subparsers.add_parser("search", help="Full-text search across transcripts")

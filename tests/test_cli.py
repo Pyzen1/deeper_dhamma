@@ -651,3 +651,30 @@ def test_postprocess_progress_callback_and_cli_bar(tmp_path, capsys, monkeypatch
     assert "100.0%" in out
     assert "2/2" in out
     assert "ETA:" in out
+
+
+def test_cli_sync_requires_explicit_action_and_forwards_feed():
+    """Verifies sync requires an action flag and routes --feed and --no-index-db to run_sync."""
+    with patch("deeper_dhamma.downloader.run_sync") as mock_sync:
+        with patch("sys.stdout", new_callable=StringIO) as mock_out:
+            with pytest.raises(SystemExit) as exc_info:
+                main(["sync", "--feed", "bswa_podcast"])
+            assert exc_info.value.code == 0
+            assert "usage:" in mock_out.getvalue().lower()
+        mock_sync.assert_not_called()
+
+    with patch("deeper_dhamma.downloader.run_sync") as mock_sync:
+        main(["sync", "--feed", "bswa_podcast", "--dry-run", "--limit", "5"])
+        mock_sync.assert_called_once()
+        kwargs = mock_sync.call_args.kwargs
+        assert kwargs["feed"] == "bswa_podcast"
+        assert kwargs["dry_run"] is True
+        assert kwargs["limit"] == 5
+        assert kwargs["auto_index_db"] is None
+
+    with patch("deeper_dhamma.downloader.run_sync") as mock_sync:
+        main(["sync", "--all", "--no-index-db"])
+        mock_sync.assert_called_once()
+        kwargs = mock_sync.call_args.kwargs
+        assert kwargs["feed"] == "deeperdhamma"
+        assert kwargs["auto_index_db"] is False

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
-from deeper_dhamma.config import ARCHIVE_DIR, PIPELINE_DB_PATH, TRANSCRIPTS_DB_PATH
+from deeper_dhamma.config import ARCHIVE_DIR, PIPELINE_DB_PATH, PODCAST_FEEDS, TRANSCRIPTS_DB_PATH
 
 logger = logging.getLogger("storage")
 
@@ -146,15 +146,16 @@ class PipelineStateDatabase:
         return raw_fp[:last_sep], raw_fp[last_sep + 1 :]
 
     def _seed_default_archive_roots(self, conn: sqlite3.Connection) -> None:
-        default_root = self._normalize_root_path(ARCHIVE_DIR)
-        if default_root:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO archive_roots (slug, root_path)
-                VALUES ('deeperdhamma', ?);
-                """,
-                (default_root,),
-            )
+        for slug, cfg in PODCAST_FEEDS.items():
+            default_root = self._normalize_root_path(cfg["archive_dir"])
+            if default_root:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO archive_roots (slug, root_path)
+                    VALUES (?, ?);
+                    """,
+                    (slug, default_root),
+                )
 
     def _create_indexes_and_views(self, conn: sqlite3.Connection) -> None:
         conn.executescript(
@@ -1318,6 +1319,52 @@ class PipelineStateDatabase:
                     operation=operation,
                 )
 
+    def check_preflight(
+        self,
+        episode_id: str,
+        operation: str,
+        retry_errors: bool = False,
+        auto_resolver: Optional[Any] = None,
+    ) -> Tuple[bool, Optional[str]]:
+        """
+        Pre-flight check before performing an operation on an episode/file.
+        Checks for previous errors. Returns (should_proceed, message_or_reason).
+
+        If an active error exists:
+        - If retry_errors is True: clears error and permits operation.
+        - If auto_resolver callable is supplied: attempts to resolve the error. If resolved,
+          clears the error and permits operation.
+        - Otherwise: blocks operation and returns (False, reason).
+        """
+        err_info = self.get_error(episode_id)
+        if not err_info:
+            return True, None
+
+        last_op = err_info.get("last_error_op") or "unknown"
+        last_msg = err_info.get("last_error") or ""
+        last_at = err_info.get("last_error_at") or ""
+
+        # 1. User requested retry
+        if retry_errors:
+            self.clear_error(episode_id)
+            return True, f"cleared_for_retry (was {last_op}: {last_msg})"
+
+        # 2. Automated resolution check (e.g. ghost file was deleted, file repaired)
+        if auto_resolver and callable(auto_resolver):
+            try:
+                resolved = auto_resolver(err_info)
+                if resolved:
+                    self.clear_error(episode_id)
+                    return True, f"resolved_automatically ({resolved})"
+            except Exception as e:
+                logger.debug(f"Resolver failed for {episode_id}: {e}")
+
+        # 3. Known permanent dead links (e.g. 404 removed from CDN)
+        if "404" in last_msg or "removed from cdn" in last_msg.lower():
+            return False, f"Permanent 404 (removed from CDN on {last_at[:10]}): {last_msg}"
+
+        return False, f"Active error recorded ({last_op} on {last_at[:10]}): {last_msg}"
+
     def list_errors(self, operation: Optional[str] = None) -> List[Dict[str, Any]]:
         with self._get_connection() as conn:
             if operation:
@@ -2164,6 +2211,7 @@ class TranscriptDatabase:
     def index_archive_audio_files(
         self,
         archive_dir: Path | str = ARCHIVE_DIR,
+        catalog_path: Optional[Union[Path, str]] = None,
     ) -> Dict[str, int]:
         """
         Indexes all audio files on disk into `episodes` and creates initial teacher
@@ -2180,15 +2228,16 @@ class TranscriptDatabase:
         import html
 
         archive_dir = Path(archive_dir)
+        effective_catalog = Path(catalog_path) if catalog_path is not None else CATALOG_PATH
         total_files = 0
         added_episodes = 0
         associated_teachers = 0
 
         catalog_map = {}
         catalog_by_id = {}
-        if CATALOG_PATH and Path(CATALOG_PATH).exists():
+        if effective_catalog and Path(effective_catalog).exists():
             try:
-                with open(CATALOG_PATH, "r", encoding="utf-8") as f:
+                with open(effective_catalog, "r", encoding="utf-8") as f:
                     cat_list = json.load(f)
                 for ep in cat_list:
                     ep_id_val = ep.get("id")
@@ -3158,42 +3207,14 @@ class TranscriptDatabase:
     ) -> Tuple[bool, Optional[str]]:
         """
         Pre-flight check before performing an operation on an episode/file.
-        Checks for previous errors. Returns (should_proceed, message_or_reason).
-
-        If an active error exists:
-        - If retry_errors is True: clears error and permits operation.
-        - If auto_resolver callable is supplied: attempts to resolve the error. If resolved,
-          clears the error and permits operation.
-        - Otherwise: blocks operation and returns (False, reason).
+        Delegates to `PipelineStateDatabase.check_preflight`.
         """
-        err_info = self.get_error(episode_id)
-        if not err_info:
-            return True, None
-
-        last_op = err_info.get("last_error_op") or "unknown"
-        last_msg = err_info.get("last_error") or ""
-        last_at = err_info.get("last_error_at") or ""
-
-        # 1. User requested retry
-        if retry_errors:
-            self.clear_error(episode_id)
-            return True, f"cleared_for_retry (was {last_op}: {last_msg})"
-
-        # 2. Automated resolution check (e.g. ghost file was deleted, file repaired)
-        if auto_resolver and callable(auto_resolver):
-            try:
-                resolved = auto_resolver(err_info)
-                if resolved:
-                    self.clear_error(episode_id)
-                    return True, f"resolved_automatically ({resolved})"
-            except Exception as e:
-                logger.debug(f"Resolver failed for {episode_id}: {e}")
-
-        # 3. Known permanent dead links (e.g. 404 removed from CDN)
-        if "404" in last_msg or "removed from cdn" in last_msg.lower():
-            return False, f"Permanent 404 (removed from CDN on {last_at[:10]}): {last_msg}"
-
-        return False, f"Active error recorded ({last_op} on {last_at[:10]}): {last_msg}"
+        return self.pipeline_db.check_preflight(
+            episode_id=episode_id,
+            operation=operation,
+            retry_errors=retry_errors,
+            auto_resolver=auto_resolver,
+        )
 
     def clear_error(
         self,

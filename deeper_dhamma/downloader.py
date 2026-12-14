@@ -18,7 +18,10 @@ import sys
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from functools import partial
+import threading
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 import yt_dlp
@@ -29,6 +32,10 @@ from deeper_dhamma.config import (
     ARCHIVE_LOG_PATH,
     PROJECT_ROOT,
     DEFAULT_SYNC_LOG,
+    DEFAULT_FEED,
+    DEFAULT_PODBEAN_BASE_URL,
+    SUPPORTED_AUDIO_EXTENSIONS,
+    get_feed_config,
 )
 from deeper_dhamma.catalog import (
     parse_episode_metadata,
@@ -94,6 +101,84 @@ def ensure_binary(name: str) -> bool:
     return False
 
 
+def _fmt_hms(seconds: float) -> str:
+    """Formats seconds into HH:MM:SS or MM:SS."""
+    secs_total = max(0, int(round(seconds)))
+    hrs, rem = divmod(secs_total, 3600)
+    mins, secs = divmod(rem, 60)
+    if hrs > 0:
+        return f"{hrs:02d}:{mins:02d}:{secs:02d}"
+    return f"{mins:02d}:{secs:02d}"
+
+
+def _format_byte_volume(num_bytes: int) -> str:
+    """Formats downloaded byte volume as MB or GB."""
+    safe_bytes = max(0, int(num_bytes))
+    if safe_bytes >= 1024 * 1024 * 1024:
+        return f"{safe_bytes / (1024 * 1024 * 1024):.2f} GB"
+    return f"{safe_bytes / (1024 * 1024):.1f} MB"
+
+
+def format_sync_progress(
+    completed_total: int,
+    total_in_scope: int,
+    session_done: int,
+    session_total: int,
+    session_bytes: int,
+    elapsed_sec: float,
+    error_count: int = 0,
+    width: int = 24,
+) -> str:
+    """Formats a single-line batch sync progress bar with volume, elapsed time, and ETA."""
+    safe_total = max(1, int(total_in_scope))
+    clamped_total = min(safe_total, max(0, int(completed_total)))
+    pct = min(100.0, max(0.0, (clamped_total / safe_total) * 100.0))
+    filled = int(round((pct / 100.0) * width))
+    bar = "=" * filled + "." * (width - filled)
+
+    safe_session_total = max(1, int(session_total))
+    clamped_session = min(safe_session_total, max(0, int(session_done)))
+    elapsed_clamped = max(0.0, float(elapsed_sec))
+    if clamped_session >= safe_session_total:
+        eta_str = "00:00"
+    elif clamped_session <= 0 or elapsed_clamped <= 0.0:
+        eta_str = "--:--"
+    else:
+        eta_str = _fmt_hms((elapsed_clamped / clamped_session) * (safe_session_total - clamped_session))
+
+    err_part = f", {int(error_count)} err" if error_count > 0 else ""
+    vol_str = _format_byte_volume(session_bytes)
+    return (
+        f"Batch: [{bar}] {pct:5.1f}% ({clamped_total}/{safe_total}) | "
+        f"Session: {clamped_session}/{safe_session_total}{err_part} | "
+        f"{vol_str} | Elapsed: {_fmt_hms(elapsed_clamped)} | ETA: {eta_str}"
+    )
+
+
+_ARIA2_PROGRESS_RE = re.compile(
+    r"\[#[0-9a-fA-F]+\s+([^\s/]+)/([^\s(]+)\((\d+)%\)"
+    r"(?:[^\]]*?DL:([^\s\]]+))?"
+    r"(?:[^\]]*?ETA:([^\s\]]+))?"
+)
+
+
+def format_aria2_progress(line: str, width: int = 24) -> Optional[str]:
+    """Parses an aria2c console readout line into a single-line visual progress bar."""
+    m = _ARIA2_PROGRESS_RE.search(line or "")
+    if not m:
+        return None
+    done_str, total_str, pct_raw, speed_str, eta_str = m.groups()
+    pct = min(100, max(0, int(pct_raw)))
+    filled = int(round((pct / 100.0) * width))
+    bar = "=" * filled + "." * (width - filled)
+    parts = [f"{done_str}/{total_str}"]
+    if speed_str:
+        parts.append(f"{speed_str}/s")
+    if eta_str:
+        parts.append(f"ETA {eta_str}")
+    return f"   -> [{bar}] {pct:3d}% | " + " | ".join(parts)
+
+
 class YTDLPLogAdapter:
     """
     Adapts yt-dlp messages:
@@ -112,10 +197,29 @@ class YTDLPLogAdapter:
     def __init__(self, target_logger: logging.Logger):
         self.target_logger = target_logger
         self.has_active_progress = False
+        self._last_progress_len = 0
+
+    def render_progress_line(self, text: str) -> None:
+        """Writes a single-line TTY progress bar clamped to terminal width without wrapping."""
+        if not getattr(sys.stdout, "isatty", lambda: False)():
+            return
+        max_width = max(20, shutil.get_terminal_size((80, 24)).columns - 1)
+        line = text[:max_width]
+        pad = max(0, self._last_progress_len - len(line))
+        sys.stdout.write(f"\r{line}{' ' * pad}")
+        sys.stdout.flush()
+        self._last_progress_len = len(line)
+        self.has_active_progress = True
 
     def clear_active_progress(self) -> None:
-        sys.stdout.write("\r" + " " * 90 + "\r")
-        sys.stdout.flush()
+        if (
+            self.has_active_progress
+            and self._last_progress_len > 0
+            and getattr(sys.stdout, "isatty", lambda: False)()
+        ):
+            sys.stdout.write(f"\r{' ' * self._last_progress_len}\r")
+            sys.stdout.flush()
+        self._last_progress_len = 0
         self.has_active_progress = False
 
     def _should_ignore_for_log(self, msg: str) -> bool:
@@ -129,9 +233,14 @@ class YTDLPLogAdapter:
     def debug(self, msg: str) -> None:
         clean_msg = msg.strip()
         if "[download]" in clean_msg and "%" in clean_msg and "100%" not in clean_msg:
-            sys.stdout.write(f"\r   -> {clean_msg:<75}")
-            sys.stdout.flush()
-            self.has_active_progress = True
+            if getattr(sys.stdout, "isatty", lambda: False)():
+                pct_match = re.search(r"(\d+(?:\.\d+)?)%", clean_msg)
+                bar_prefix = ""
+                if pct_match:
+                    pct_val = min(100.0, max(0.0, float(pct_match.group(1))))
+                    filled = int(round((pct_val / 100.0) * 20))
+                    bar_prefix = f"[{'=' * filled}{'.' * (20 - filled)}] "
+                self.render_progress_line(f"   -> {bar_prefix}{clean_msg}")
             return
 
         if self.has_active_progress:
@@ -160,6 +269,59 @@ class YTDLPLogAdapter:
         self.target_logger.error(f"[yt-dlp error] {msg.strip()}")
 
 
+@contextmanager
+def _capture_aria2c_progress(adapter: YTDLPLogAdapter):
+    """Temporarily captures Aria2cFD stdout to render formatted single-line progress bars."""
+    from yt_dlp.downloader.external import Aria2cFD
+
+    orig_call_process = Aria2cFD._call_process
+
+    def _wrapped_call_process(self, cmd, info_dict):
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        stderr_chunks: list[str] = []
+
+        def _drain_stderr() -> None:
+            if proc.stderr is not None:
+                stderr_chunks.append(proc.stderr.read().decode("utf-8", errors="replace"))
+
+        t_err = threading.Thread(target=_drain_stderr, daemon=True)
+        t_err.start()
+        try:
+            buf = b""
+            if proc.stdout is not None:
+                while True:
+                    chunk = proc.stdout.read(64)
+                    if not chunk:
+                        break
+                    buf += chunk
+                    while b"\r" in buf or b"\n" in buf:
+                        idxs = [i for i in (buf.find(b"\r"), buf.find(b"\n")) if i != -1]
+                        cut = min(idxs)
+                        raw_line = buf[:cut].decode("utf-8", errors="replace").strip()
+                        buf = buf[cut + 1 :]
+                        if raw_line:
+                            bar_line = format_aria2_progress(raw_line)
+                            if bar_line:
+                                adapter.render_progress_line(bar_line)
+            proc.wait()
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            t_err.join(timeout=2)
+        return "", "".join(stderr_chunks), proc.returncode
+
+    Aria2cFD._call_process = _wrapped_call_process
+    try:
+        yield
+    finally:
+        Aria2cFD._call_process = orig_call_process
+
+
 class CatalogEpisodePP(yt_dlp.postprocessor.PostProcessor):
     """Injects human title, upload date, series, and clean filename into yt-dlp info_dict."""
 
@@ -178,21 +340,27 @@ class CatalogEpisodePP(yt_dlp.postprocessor.PostProcessor):
         return [], info
 
 
-def fetch_podbean_page(page_num: int, include_store: bool = False):
-    """Fetches a single page from deeperdhamma.podbean.com and extracts episode data."""
-    url = f"https://deeperdhamma.podbean.com/page/{page_num}/" if page_num > 1 else "https://deeperdhamma.podbean.com/"
+def fetch_podbean_page(
+    page_num: int,
+    include_store: bool = False,
+    base_url: str = DEFAULT_PODBEAN_BASE_URL,
+):
+    """Fetches a single page from a Podbean site and extracts episode data."""
+    clean_base = base_url.rstrip("/")
+    url = f"{clean_base}/page/{page_num}/" if page_num > 1 else f"{clean_base}/"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
         with urllib.request.urlopen(req, timeout=12) as resp:
             html_text = resp.read().decode("utf-8", errors="ignore")
-            m = re.search(r'window\.__INITIAL_STATE__="(\{.*?\})"', html_text)
-            if not m:
-                m = re.search(r'window\.__INITIAL_STATE__=(\{.*?\});', html_text)
-            if not m:
-                return ({}, []) if include_store else []
-
-            inner_json = json.loads(f'"{m.group(1)}"')
-            data = json.loads(inner_json)
+            m_quoted = re.search(r'window\.__INITIAL_STATE__="(\{.*?\})"', html_text)
+            if m_quoted:
+                inner_json = json.loads(f'"{m_quoted.group(1)}"')
+                data = json.loads(inner_json)
+            else:
+                m_raw = re.search(r'window\.__INITIAL_STATE__=(\{.*?\});', html_text)
+                if not m_raw:
+                    return ({}, []) if include_store else []
+                data = json.loads(m_raw.group(1))
             store = data.get("store", {})
             episodes = store.get("listEpisodes", [])
             cleaned = []
@@ -215,13 +383,18 @@ def fetch_podbean_page(page_num: int, include_store: bool = False):
         return ({}, []) if include_store else []
 
 
-def crawl_full_catalog(workers: int = 8, log: Optional[logging.Logger] = None) -> List[Dict]:
+def crawl_full_catalog(
+    workers: int = 8,
+    log: Optional[logging.Logger] = None,
+    base_url: str = DEFAULT_PODBEAN_BASE_URL,
+) -> List[Dict]:
     """Dynamically discovers archive page count from Page 1 and crawls all pages in parallel."""
     l = log or logger
-    l.info("[*] Fetching Page 1 to discover archive size...")
-    store_p1, p1_eps = fetch_podbean_page(1, include_store=True)
+    clean_base = base_url.rstrip("/")
+    l.info(f"[*] Fetching Page 1 from {clean_base} to discover archive size...")
+    store_p1, p1_eps = fetch_podbean_page(1, include_store=True, base_url=clean_base)
     if not p1_eps:
-        l.error("[-] Error: Failed to fetch Page 1 from deeperdhamma.podbean.com.")
+        l.error(f"[-] Error: Failed to fetch Page 1 from {clean_base}.")
         return []
 
     total_pages = store_p1.get("listTotalPage", 166)
@@ -231,7 +404,9 @@ def crawl_full_catalog(workers: int = 8, log: Optional[logging.Logger] = None) -
 
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        pages_data = list(ex.map(fetch_podbean_page, range(2, total_pages + 1)))
+        pages_data = list(
+            ex.map(partial(fetch_podbean_page, base_url=clean_base), range(2, total_pages + 1))
+        )
 
     all_episodes = list(p1_eps)
     for eps in pages_data:
@@ -246,6 +421,7 @@ def get_or_update_catalog(
     catalog_file: Path | str = CATALOG_PATH,
     refresh: bool = False,
     log: Optional[logging.Logger] = None,
+    base_url: str = DEFAULT_PODBEAN_BASE_URL,
 ) -> List[Dict]:
     """
     Loads local catalog.json immediately if present.
@@ -255,6 +431,7 @@ def get_or_update_catalog(
     """
     l = log or logger
     catalog_path = Path(catalog_file)
+    clean_base = base_url.rstrip("/")
 
     if catalog_path.exists() and not refresh:
         try:
@@ -262,9 +439,9 @@ def get_or_update_catalog(
                 catalog = json.load(f)
             l.info(f"[+] Loaded local catalog: {len(catalog)} episodes from {catalog_path.name}")
 
-            store_p1, page1_eps = fetch_podbean_page(1, include_store=True)
+            store_p1, page1_eps = fetch_podbean_page(1, include_store=True, base_url=clean_base)
             if not store_p1 and not page1_eps:
-                l.warning("[!] Warning: Could not reach deeperdhamma.podbean.com to verify latest changes. Using cached catalog.")
+                l.warning(f"[!] Warning: Could not reach {clean_base} to verify latest changes. Using cached catalog.")
                 return catalog
 
             remote_total = store_p1.get("listTotalCount", len(catalog))
@@ -290,7 +467,7 @@ def get_or_update_catalog(
                 if len(page_new) < len(cur_page_eps):
                     break
                 page_idx += 1
-                cur_page_eps = fetch_podbean_page(page_idx)
+                cur_page_eps = fetch_podbean_page(page_idx, base_url=clean_base)
 
             if new_top_eps:
                 l.info(f"[+] Found {len(new_top_eps)} new episode(s) released on Podbean.")
@@ -298,7 +475,7 @@ def get_or_update_catalog(
 
             if len(catalog) < remote_total:
                 l.info(f"[*] Discovered missing older release(s) ({len(catalog)} vs remote {remote_total}). Crawling full archive...")
-                full_archive = crawl_full_catalog(log=l)
+                full_archive = crawl_full_catalog(log=l, base_url=clean_base)
                 if full_archive:
                     seen = set()
                     merged = []
@@ -317,8 +494,8 @@ def get_or_update_catalog(
             l.warning(f"[!] Warning reading/updating local catalog ({e}). Re-generating...")
 
     l.info(f"[*] Local catalog '{catalog_path.name}' not found or refresh requested.")
-    l.info(f"[*] Generating local catalog '{catalog_path.name}' from Podbean...")
-    catalog = crawl_full_catalog(log=l)
+    l.info(f"[*] Generating local catalog '{catalog_path.name}' from {clean_base}...")
+    catalog = crawl_full_catalog(log=l, base_url=clean_base)
     if catalog:
         catalog_path.parent.mkdir(parents=True, exist_ok=True)
         with open(catalog_path, "w", encoding="utf-8") as f:
@@ -332,6 +509,7 @@ def reorganize_existing_files(
     catalog: Optional[List[Dict]] = None,
     allow_non_english: bool = False,
     log: Optional[logging.Logger] = None,
+    catalog_file: Path | str = CATALOG_PATH,
 ) -> int:
     """
     Checks if any existing audio files on disk are located under older/transitional
@@ -341,9 +519,10 @@ def reorganize_existing_files(
     target_dir = Path(target_dir)
 
     if catalog is None:
-        if not CATALOG_PATH.exists():
+        c_path = Path(catalog_file)
+        if not c_path.exists():
             return 0
-        with open(CATALOG_PATH, "r", encoding="utf-8") as f:
+        with open(c_path, "r", encoding="utf-8") as f:
             catalog = json.load(f)
 
     ep_map = {}
@@ -503,39 +682,54 @@ def verify_remote_parity(
 
 
 def run_sync(
-    target_dir: Path | str = ARCHIVE_DIR,
-    catalog_file: Path | str = CATALOG_PATH,
-    archive_log_file: Path | str = ARCHIVE_LOG_PATH,
+    target_dir: Optional[Union[Path, str]] = None,
+    catalog_file: Optional[Union[Path, str]] = None,
+    archive_log_file: Optional[Union[Path, str]] = None,
     limit: Optional[int] = None,
     series: Optional[str] = None,
     year: Optional[Union[int, str]] = None,
     dry_run: bool = False,
-    workers: int = 3,
-    rate_limit_mb: int = 10,
-    sleep_seconds: int = 1,
+    workers: int = 8,
+    rate_limit_mb: int = 50,
+    sleep_seconds: int = 0,
     refresh_catalog: bool = False,
     catalog_only: bool = False,
     reorganize: bool = False,
     allow_non_english: bool = False,
-    log_file: Optional[Path | str] = None,
-    auto_index_db: bool = True,
+    log_file: Optional[Union[Path, str]] = None,
+    auto_index_db: Optional[bool] = None,
     retry_errors: bool = False,
     repair: bool = False,
+    feed: str = DEFAULT_FEED,
+    base_url: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Main orchestration entry point for feed syncing, catalog updating, and episode downloading.
     """
-    target_dir = Path(target_dir).resolve()
+    feed_cfg = get_feed_config(feed)
+    resolved_base_url = (base_url or str(feed_cfg["base_url"])).rstrip("/")
+
+    target_dir = Path(target_dir if target_dir is not None else feed_cfg["archive_dir"]).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    catalog_path = Path(catalog_file) if Path(catalog_file).is_absolute() else (PROJECT_ROOT / catalog_file)
-    archive_path = Path(archive_log_file) if Path(archive_log_file).is_absolute() else (PROJECT_ROOT / archive_log_file)
-    default_log = DEFAULT_SYNC_LOG
-    p_log = Path(log_file) if log_file else default_log
+    raw_catalog = catalog_file if catalog_file is not None else feed_cfg["catalog_path"]
+    raw_archive_log = archive_log_file if archive_log_file is not None else feed_cfg["archive_log_path"]
+    catalog_path = Path(raw_catalog) if Path(raw_catalog).is_absolute() else (PROJECT_ROOT / raw_catalog)
+    archive_path = Path(raw_archive_log) if Path(raw_archive_log).is_absolute() else (PROJECT_ROOT / raw_archive_log)
+    catalog_path.parent.mkdir(parents=True, exist_ok=True)
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
+
+    raw_log = log_file if log_file is not None else feed_cfg["sync_log_path"]
+    p_log = Path(raw_log) if Path(raw_log).is_absolute() else (PROJECT_ROOT / raw_log)
+
+    effective_auto_index_db = bool(feed_cfg["auto_index_db"]) if auto_index_db is None else bool(auto_index_db)
 
     l = setup_sync_logging(p_log)
     l.debug("=== Sync Session Initialized ===")
-    l.debug(f"Parameters: target_dir={target_dir}, limit={limit}, year={year}, series={series}, dry_run={dry_run}, workers={workers}")
+    l.debug(
+        f"Parameters: feed={feed_cfg['slug']}, base_url={resolved_base_url}, target_dir={target_dir}, "
+        f"limit={limit}, year={year}, series={series}, dry_run={dry_run}, workers={workers}"
+    )
 
     # Verify external tools
     for binary in ("aria2c", "ffmpeg"):
@@ -549,10 +743,21 @@ def run_sync(
 
     try:
         # Load or refresh catalog
-        catalog = get_or_update_catalog(catalog_path, refresh=refresh_catalog, log=l)
+        catalog = get_or_update_catalog(
+            catalog_path,
+            refresh=refresh_catalog,
+            log=l,
+            base_url=resolved_base_url,
+        )
 
         # Reorganize previously downloaded files
-        reorganize_existing_files(target_dir, catalog, allow_non_english=allow_non_english, log=l)
+        reorganize_existing_files(
+            target_dir,
+            catalog,
+            allow_non_english=allow_non_english,
+            log=l,
+            catalog_file=catalog_path,
+        )
         if reorganize:
             l.info("[✓] Reorganization finished.")
             return {"status": "reorganized"}
@@ -665,7 +870,10 @@ def run_sync(
 
         mode_str = "REPAIR (audit & fix corrupted/modified bytes)" if repair else "SYNC (download missing talks)"
         lang_desc = "English Only" if not allow_non_english else "All Languages"
+        l.info(f"[*] Feed:                {feed_cfg['name']} ({resolved_base_url})")
         l.info(f"[*] Target Directory:    {target_dir}")
+        l.info(f"[*] Catalog File:        {catalog_path}")
+        l.info(f"[*] Archive Log:         {archive_path}")
         l.info(f"[*] Operation Mode:      {mode_str}")
         l.info(f"[*] Script Log File:     {p_log}")
         l.info(f"[*] Language Filter:     {lang_desc}")
@@ -703,52 +911,95 @@ def run_sync(
             }
 
         rate_limit_arg = f"--max-overall-download-limit={max(1, rate_limit_mb)}M"
+        is_tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
         aria2_args = [
             f"-x{max(1, workers)}",
             f"-s{max(1, workers)}",
             "-k1M",
             "-c",
             rate_limit_arg,
+            "--connect-timeout=15",
+            "--timeout=20",
+            "--max-tries=5",
+            "--retry-wait=2",
             "--console-log-level=warn",
             "--summary-interval=0",
+            "--show-console-readout=true" if is_tty else "--show-console-readout=false",
         ]
 
-        tdb = None
-        if auto_index_db:
-            try:
-                from deeper_dhamma.storage import TranscriptDatabase
-                tdb = TranscriptDatabase()
-            except Exception as e:
-                l.debug(f"Database initialization notice: {e}")
+        pdb = None
+        try:
+            from deeper_dhamma.storage import PipelineStateDatabase
+            pdb = PipelineStateDatabase()
+        except Exception as e:
+            l.debug(f"Pipeline state database initialization notice: {e}")
 
+        session_t0 = time.time()
+        session_bytes = 0
+        session_processed = 0
+        error_count = 0
+        session_total = len(pending_episodes)
         success_count = 0
+
+        def _log_batch_progress() -> None:
+            l.info(
+                format_sync_progress(
+                    completed + success_count,
+                    total_in_scope,
+                    session_processed,
+                    session_total,
+                    session_bytes,
+                    time.time() - session_t0,
+                    error_count=error_count,
+                )
+                + "\n"
+            )
+
+        def _record_success_metrics(dest_file: Path, elapsed_sec: float, via_fallback: bool = False) -> None:
+            nonlocal success_count, session_bytes, session_processed
+            success_count += 1
+            if pdb:
+                pdb.clear_error(ep_id)
+            file_bytes = dest_file.stat().st_size if dest_file.exists() else 0
+            session_bytes += file_bytes
+            session_processed += 1
+            size_str = f" ({file_bytes / (1024 * 1024):.1f} MB)" if file_bytes > 0 else ""
+            tag_str = "repaired with exact bitstream parity" if ep.get("is_repair") else "exact bitstream copy preserved"
+            via_str = " via native fallback" if via_fallback else ""
+            l.info(f"   [✓] Completed{via_str} in {elapsed_sec:.1f}s{size_str} - {tag_str}")
+            _log_batch_progress()
+
         for idx, ep in enumerate(pending_episodes, start=1):
             current_num = completed + idx
             ep_id = ep.get("id") or ep["filename"]
+            media_url = ep.get("media_url") or ""
+            raw_ext = Path(media_url.split("?")[0]).suffix.lower() if media_url else ""
+            expected_ext = raw_ext if raw_ext in SUPPORTED_AUDIO_EXTENSIONS else ".mp3"
+
             l.info(f"[{current_num}/{total_in_scope}] Ingesting: {ep['title']}")
             l.info(f"   -> Folder: {ep['year']}/{ep['series']}/")
-            l.info(f"   -> File:   {ep['filename']}.mp3")
+            l.info(f"   -> File:   {ep['filename']}{expected_ext}")
 
             dest_folder = target_dir / ep["year"] / ep["series"]
             dest_folder.mkdir(parents=True, exist_ok=True)
             dest_mp3 = dest_folder / f"{ep['filename']}.mp3"
             dest_m4a = dest_folder / f"{ep['filename']}.m4a"
             dest_jpg = dest_folder / f"{ep['filename']}.jpg"
+            dest_expected = dest_folder / f"{ep['filename']}{expected_ext}"
 
             # Pre-cleanup: if repairing or 0-byte ghost files exist, remove them before yt-dlp sees them
             if ep.get("is_repair"):
                 l.info(f"   -> Repair action: Purging altered file & invalidating archive.log ({ep.get('repair_reason')})")
-                for old_f in (dest_mp3, dest_m4a, dest_jpg):
+                for old_f in (dest_mp3, dest_m4a, dest_jpg, dest_expected):
                     if old_f.exists():
                         try:
                             old_f.unlink()
                         except OSError:
                             pass
-                media_url = ep.get("media_url") or ""
                 url_stem = Path(media_url.split("?")[0]).stem if media_url else ""
                 remove_from_archive_log(archive_path, {ep_id, media_url, url_stem, ep.get("filename", "")})
             else:
-                for ghost in (dest_mp3, dest_m4a, dest_jpg):
+                for ghost in (dest_mp3, dest_m4a, dest_jpg, dest_expected):
                     if ghost.exists() and ghost.stat().st_size == 0:
                         try:
                             ghost.unlink()
@@ -756,33 +1007,30 @@ def run_sync(
                             pass
 
             # Pre-flight error check: inspect previous error for this episode, resolve or skip
-            if tdb:
+            if pdb:
                 def _dl_auto_resolver(err_info: dict) -> bool:
                     err_msg = (err_info.get("last_error") or "").lower()
                     if "invalid data" in err_msg or "postprocessing" in err_msg:
                         ghost_exists = any(
                             p.exists() and p.stat().st_size == 0
-                            for p in (dest_mp3, dest_m4a, dest_jpg)
+                            for p in (dest_mp3, dest_m4a, dest_jpg, dest_expected)
                         )
                         if not ghost_exists:
                             return "0-byte ghost files purged"
-                    if "elapsed" in err_msg:
-                        dest_f = dest_mp3 if dest_mp3.exists() else dest_m4a
-                        if dest_f.exists() and dest_f.stat().st_size > 1024 * 1024:
-                            return "spurious 'elapsed' error auto-resolved (audio file intact)"
-                        return "spurious 'elapsed' error reset for retry"
                     if "aria2c exited with code 16" in err_msg or "code 16" in err_msg:
                         return "aria2c path length error reset for native retry"
                     return False
 
-                can_proceed, reason = tdb.check_preflight(
+                can_proceed, reason = pdb.check_preflight(
                     episode_id=ep_id,
                     operation="download",
                     retry_errors=retry_errors,
                     auto_resolver=_dl_auto_resolver,
                 )
                 if not can_proceed:
-                    l.warning(f"   [-] Pre-flight skip: '{ep['title']}' ({reason}). Pass --retry-errors to force retry.\n")
+                    l.warning(f"   [-] Pre-flight skip: '{ep['title']}' ({reason}). Pass --retry-errors to force retry.")
+                    session_processed += 1
+                    _log_batch_progress()
                     continue
 
             ydl_adapter = YTDLPLogAdapter(l)
@@ -796,6 +1044,8 @@ def run_sync(
                 "writethumbnail": False,
                 "logger": ydl_adapter,
                 "windowsfilenames": True,
+                "socket_timeout": 15,
+                "extractor_retries": 2,
                 "retries": 10,
                 "fragment_retries": 10,
                 "paths": {"home": str(target_dir)},
@@ -804,27 +1054,44 @@ def run_sync(
                 "no_warnings": True,
             }
 
+            def _is_transient_cdn_timeout(err_text: str) -> bool:
+                lower = err_text.lower()
+                if "aria2c" in lower or "http error 404" in lower or "user-site-page-not-found" in lower:
+                    return False
+                return any(tok in lower for tok in ("timed out", "readtimeout", "timeout", "connection reset"))
+
             t0 = time.time()
             try:
-                ydl = yt_dlp.YoutubeDL(ydl_opts)
-                ydl.add_post_processor(CatalogEpisodePP(ydl, ep), when="pre_process")
-                ret = ydl.download([ep["media_url"]])
+                if is_tty:
+                    ydl_adapter.render_progress_line("   -> Connecting to Podbean CDN...")
+                else:
+                    l.debug("   -> Connecting to Podbean CDN...")
+                with _capture_aria2c_progress(ydl_adapter):
+                    try:
+                        ydl = yt_dlp.YoutubeDL(ydl_opts)
+                        ydl.add_post_processor(CatalogEpisodePP(ydl, ep), when="pre_process")
+                        ret = ydl.download([ep["media_url"]])
+                    except KeyboardInterrupt:
+                        raise
+                    except Exception as first_err:
+                        if not _is_transient_cdn_timeout(str(first_err)):
+                            raise
+                        ydl_adapter.clear_active_progress()
+                        l.warning("   [!] Podbean CDN edge node timed out; retrying via load balancer...")
+                        ydl_retry = yt_dlp.YoutubeDL(ydl_opts)
+                        ydl_retry.add_post_processor(CatalogEpisodePP(ydl_retry, ep), when="pre_process")
+                        ret = ydl_retry.download([ep["media_url"]])
                 ydl_adapter.clear_active_progress()
+                elapsed = time.time() - t0
                 if ret == 0:
-                    elapsed = time.time() - t0
-                    success_count += 1
-                    if tdb:
-                        tdb.clear_error(ep_id)
-                    dest_file = dest_mp3 if dest_mp3.exists() else dest_m4a
-                    size_str = f" ({dest_file.stat().st_size / (1024 * 1024):.1f} MB)" if dest_file.exists() else ""
-                    tag_str = "repaired with exact bitstream parity" if ep.get("is_repair") else "exact bitstream copy preserved"
-                    l.info(f"   [✓] Completed in {elapsed:.1f}s{size_str} - {tag_str}\n")
-                if sleep_seconds > 0 and idx < len(pending_episodes) and elapsed > 1.0:
-                    time.sleep(sleep_seconds)
+                    dest_file = dest_expected if dest_expected.exists() else (dest_mp3 if dest_mp3.exists() else dest_m4a)
+                    _record_success_metrics(dest_file, elapsed, via_fallback=False)
+                    if sleep_seconds > 0 and idx < len(pending_episodes) and elapsed > 1.0:
+                        time.sleep(sleep_seconds)
             except KeyboardInterrupt:
                 ydl_adapter.clear_active_progress()
                 # Immediate cleanup of any 0-byte or corrupted remnants of the interrupted download
-                for remnant in (dest_mp3, dest_m4a, dest_jpg):
+                for remnant in (dest_mp3, dest_m4a, dest_jpg, dest_expected):
                     if remnant.exists() and remnant.stat().st_size == 0:
                         try:
                             remnant.unlink()
@@ -841,15 +1108,21 @@ def run_sync(
                 l.info("\n[*] Download session interrupted by user (Ctrl+C).")
 
                 # Guarantee that any episodes successfully completed earlier in this session are preserved and indexed
-                if auto_index_db and success_count > 0:
+                if effective_auto_index_db and success_count > 0:
                     try:
-                        tdb_inst = tdb or TranscriptDatabase()
-                        idx_res = tdb_inst.index_archive_audio_files(target_dir)
+                        from deeper_dhamma.storage import TranscriptDatabase
+                        tdb_inst = TranscriptDatabase()
+                        idx_res = tdb_inst.index_archive_audio_files(target_dir, catalog_path=catalog_path)
                         l.info(f"[+] Audio database catalog refreshed: {idx_res.get('new_episodes_indexed', 0)} new file(s) indexed.")
                     except Exception as e:
                         l.debug(f"Audio database auto-index notice: {e}")
 
-                l.info("[*] Run 'python main.py sync' at any time to resume remaining downloads safely.\n")
+                resume_cmd = (
+                    "python main.py sync --all"
+                    if feed_cfg["slug"] == DEFAULT_FEED
+                    else f"python main.py sync --feed {feed_cfg['slug']} --all"
+                )
+                l.info(f"[*] Run '{resume_cmd}' at any time to resume remaining downloads safely.\n")
                 sys.exit(130)
             except Exception as e:
                 ydl_adapter.clear_active_progress()
@@ -858,7 +1131,7 @@ def run_sync(
                 # Fallback to native yt-dlp downloader if aria2c fails (e.g. Windows MAX_PATH limits, network/exit errors)
                 if "aria2c exited with code" in err_str or "aria2c" in err_str.lower():
                     l.warning(f"   [!] aria2c failed ({e}). Retrying with native downloader...")
-                    for remnant in (dest_mp3, dest_m4a, dest_jpg):
+                    for remnant in (dest_mp3, dest_m4a, dest_jpg, dest_expected):
                         if remnant.exists() and remnant.stat().st_size == 0:
                             try:
                                 remnant.unlink()
@@ -883,13 +1156,8 @@ def run_sync(
                         ydl_adapter.clear_active_progress()
                         if ret == 0:
                             elapsed = time.time() - t0
-                            success_count += 1
-                            if tdb:
-                                tdb.clear_error(ep_id)
-                            dest_file = dest_mp3 if dest_mp3.exists() else dest_m4a
-                            size_str = f" ({dest_file.stat().st_size / (1024 * 1024):.1f} MB)" if dest_file.exists() else ""
-                            tag_str = "repaired with exact bitstream parity" if ep.get("is_repair") else "exact bitstream copy preserved"
-                            l.info(f"   [✓] Completed via native fallback in {elapsed:.1f}s{size_str} - {tag_str}\n")
+                            dest_file = dest_expected if dest_expected.exists() else (dest_mp3 if dest_mp3.exists() else dest_m4a)
+                            _record_success_metrics(dest_file, elapsed, via_fallback=True)
                             if sleep_seconds > 0 and idx < len(pending_episodes) and elapsed > 1.0:
                                 time.sleep(sleep_seconds)
                             continue
@@ -900,20 +1168,20 @@ def run_sync(
                         err_str = str(fallback_e)
 
                 # Post-failure cleanup: purge any 0-byte remnants so they don't break subsequent attempts
-                for remnant in (dest_mp3, dest_m4a, dest_jpg):
+                for remnant in (dest_mp3, dest_m4a, dest_jpg, dest_expected):
                     if remnant.exists() and remnant.stat().st_size == 0:
                         try:
                             remnant.unlink()
                         except OSError:
                             pass
                 if "user-site-page-not-found" in err_str or "HTTP Error 404" in err_str:
-                    l.warning(f"[!] Podbean 404 Notice: Talk '{ep['title']}' was removed from CDN by host. Skipping.\n")
-                    if tdb:
-                        tdb.record_error(
+                    l.warning(f"[!] Podbean 404 Notice: Talk '{ep['title']}' was removed from CDN by host. Skipping.")
+                    if pdb:
+                        pdb.record_error(
                             episode_id=ep_id,
                             error_message="HTTP Error 404: Removed from CDN by host",
                             operation="download",
-                            filepath=str(dest_mp3),
+                            filepath=str(dest_expected),
                             title=ep.get("title", ""),
                         )
                     if ep.get("id"):
@@ -923,23 +1191,26 @@ def run_sync(
                         except Exception:
                             pass
                 else:
-                    l.error(f"[!] Error downloading '{ep['title']}': {e}\n")
-                    if tdb:
-                        tdb.record_error(
+                    l.error(f"[!] Error downloading '{ep['title']}': {e}")
+                    if pdb:
+                        pdb.record_error(
                             episode_id=ep_id,
                             error_message=err_str,
                             operation="download",
-                            filepath=str(dest_mp3),
+                            filepath=str(dest_expected),
                             title=ep.get("title", ""),
                         )
+                session_processed += 1
+                error_count += 1
+                _log_batch_progress()
 
         l.info(f"[✓] Sync finished: {success_count} episode(s) downloaded.")
 
-        if auto_index_db and success_count > 0:
+        if effective_auto_index_db and success_count > 0:
             try:
                 from deeper_dhamma.storage import TranscriptDatabase
                 tdb = TranscriptDatabase()
-                idx_res = tdb.index_archive_audio_files(target_dir)
+                idx_res = tdb.index_archive_audio_files(target_dir, catalog_path=catalog_path)
                 l.info(
                     f"[+] Audio database catalog refreshed: {idx_res.get('new_episodes_indexed', 0)} new file(s) indexed, "
                     f"{idx_res.get('talk_series_synced', 0)} talk series synced."

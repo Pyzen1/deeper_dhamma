@@ -9,7 +9,7 @@ Compiles an immutable, serverless static web application into dist/:
 """
 
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
 import gzip
 import hashlib
 import http.server
@@ -34,6 +34,8 @@ from deeper_dhamma.config import (
     DEFAULT_WEB_PORT,
     DIST_DIR,
     PROJECT_ROOT,
+    SITE_DATA_ARCHIVE_DIR,
+    SITE_DATA_SNAPSHOT_RETENTION,
     TRANSCRIPTS_DB_PATH,
 )
 from deeper_dhamma.status import make_progress_bar
@@ -263,6 +265,384 @@ def _compress_db_gzip(raw_db_path: Path, gz_path: Path) -> Tuple[int, int, str]:
     return raw_bytes, gz_path.stat().st_size, hasher.hexdigest()
 
 
+def _hash_core_db(conn: sqlite3.Connection) -> str:
+    """Computes a canonical SHA-256 digest of core.db domain tables independent of shard routing or PRAGMA user_version."""
+    existing_tables = {
+        r[0]
+        for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+    }
+    hasher = hashlib.sha256()
+
+    def _feed_query(table_label: str, query: str) -> None:
+        hasher.update(f"TABLE:{table_label}\n".encode("utf-8"))
+        for row in conn.execute(query):
+            line = json.dumps(list(row), ensure_ascii=False, separators=(",", ":")) + "\n"
+            hasher.update(line.encode("utf-8"))
+
+    if "episodes" in existing_tables:
+        ep_cols = [
+            r[1]
+            for r in conn.execute("PRAGMA table_info(episodes);").fetchall()
+            if r[1] not in ("talks_shard", "words_shard")
+        ]
+        if ep_cols:
+            col_sql = ", ".join(ep_cols)
+            _feed_query("episodes", f"SELECT {col_sql} FROM episodes ORDER BY id ASC;")
+
+    if "teachers" in existing_tables:
+        _feed_query(
+            "teachers",
+            "SELECT slug, display_name, default_role, color FROM teachers ORDER BY slug ASC;",
+        )
+
+    if "episode_teachers" in existing_tables and "teachers" in existing_tables:
+        _feed_query(
+            "episode_teachers",
+            "SELECT et.episode_id, t.slug, et.detection_source, et.confidence, et.share "
+            "FROM episode_teachers et "
+            "JOIN teachers t ON t.id = et.teacher_id "
+            "ORDER BY et.episode_id ASC, t.slug ASC, et.detection_source ASC;",
+        )
+
+    if "talk_series" in existing_tables:
+        _feed_query(
+            "talk_series",
+            "SELECT slug, title, year, teacher_slug, expected_parts, is_retreat "
+            "FROM talk_series ORDER BY slug ASC;",
+        )
+
+    if "series_episodes" in existing_tables and "talk_series" in existing_tables:
+        _feed_query(
+            "series_episodes",
+            "SELECT ts.slug, se.episode_id, se.part_number, se.total_parts, se.talk_date "
+            "FROM series_episodes se "
+            "JOIN talk_series ts ON ts.id = se.series_id "
+            "ORDER BY ts.slug ASC, se.episode_id ASC;",
+        )
+
+    if "terms" in existing_tables:
+        _feed_query("terms", "SELECT * FROM terms ORDER BY id ASC;")
+
+    if "phrase_rules" in existing_tables:
+        _feed_query("phrase_rules", "SELECT * FROM phrase_rules ORDER BY id ASC;")
+
+    return hasher.hexdigest()
+
+
+def _hash_talks_per_episode(conn: sqlite3.Connection) -> Dict[str, str]:
+    """Computes a canonical SHA-256 digest of speech_segments per episode_id."""
+    ep_hashes: Dict[str, str] = {}
+    cur = conn.execute(
+        "SELECT episode_id, turn_index, start_sec, end_sec, speaker_slug, speaker_display, text "
+        "FROM speech_segments ORDER BY episode_id ASC, turn_index ASC;"
+    )
+    current_ep: Optional[str] = None
+    ep_hasher = None
+    for ep_id, turn_index, start_sec, end_sec, speaker_slug, speaker_display, text in cur:
+        if ep_id != current_ep:
+            if current_ep is not None and ep_hasher is not None:
+                ep_hashes[current_ep] = ep_hasher.hexdigest()
+            current_ep = ep_id
+            ep_hasher = hashlib.sha256()
+        row_json = (
+            json.dumps(
+                [turn_index, start_sec, end_sec, speaker_slug, speaker_display, text],
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            + "\n"
+        )
+        ep_hasher.update(row_json.encode("utf-8"))
+    if current_ep is not None and ep_hasher is not None:
+        ep_hashes[current_ep] = ep_hasher.hexdigest()
+    return ep_hashes
+
+
+def _hash_words_per_episode(conn: sqlite3.Connection) -> Dict[str, str]:
+    """Computes a canonical SHA-256 digest of episode_words blobs per episode_id."""
+    ep_hashes: Dict[str, str] = {}
+    cur = conn.execute("SELECT episode_id, words_blob FROM episode_words ORDER BY episode_id ASC;")
+    for ep_id, words_blob in cur:
+        raw_bytes = bytes(words_blob) if words_blob is not None else b""
+        ep_hashes[ep_id] = hashlib.sha256(raw_bytes).hexdigest()
+    return ep_hashes
+
+
+def _combine_corpus_sha256(
+    core_sha: str,
+    talks_ep_hashes: Dict[str, str],
+    words_ep_hashes: Dict[str, str],
+) -> str:
+    """Combines core, per-episode talks, and per-episode words digests into one shard-independent corpus hash."""
+    talks_hasher = hashlib.sha256()
+    for ep_id, digest in sorted(talks_ep_hashes.items()):
+        talks_hasher.update(f"{ep_id}:{digest}\n".encode("utf-8"))
+
+    words_hasher = hashlib.sha256()
+    for ep_id, digest in sorted(words_ep_hashes.items()):
+        words_hasher.update(f"{ep_id}:{digest}\n".encode("utf-8"))
+
+    final_hasher = hashlib.sha256()
+    final_hasher.update(
+        f"core:{core_sha}\ntalks:{talks_hasher.hexdigest()}\nwords:{words_hasher.hexdigest()}\n".encode("utf-8")
+    )
+    return final_hasher.hexdigest()
+
+
+def _decompress_gz_to_file(gz_path: Path, raw_path: Path) -> None:
+    """Streams a .db.gz archive to a temporary SQLite file for inspection."""
+    with gzip.open(gz_path, "rb") as src_f, open(raw_path, "wb") as dst_f:
+        shutil.copyfileobj(src_f, dst_f, length=1024 * 1024)
+
+
+def _compute_existing_bundle_corpus_sha256(bundle_dir: Path, manifest: dict) -> str:
+    """Returns manifest['corpus_sha256'] or computes it by inspecting an existing sharded bundle."""
+    existing_sha = str(manifest.get("corpus_sha256") or "").strip()
+    if existing_sha:
+        return existing_sha
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        core_file = (manifest.get("core") or {}).get("file")
+        if not core_file:
+            raise ValueError("Manifest missing core file entry")
+        core_raw = tmp_path / "core.db"
+        _decompress_gz_to_file(bundle_dir / core_file, core_raw)
+        core_conn = sqlite3.connect(core_raw)
+        try:
+            core_sha = _hash_core_db(core_conn)
+        finally:
+            core_conn.close()
+
+        talks_ep_hashes: Dict[str, str] = {}
+        for shard_meta in manifest.get("talks", []):
+            fname = shard_meta.get("file")
+            if not fname:
+                continue
+            t_raw = tmp_path / f"{shard_meta.get('id', fname)}.db"
+            _decompress_gz_to_file(bundle_dir / fname, t_raw)
+            t_conn = sqlite3.connect(t_raw)
+            try:
+                talks_ep_hashes.update(_hash_talks_per_episode(t_conn))
+            finally:
+                t_conn.close()
+
+        words_ep_hashes: Dict[str, str] = {}
+        for shard_meta in manifest.get("words", []):
+            fname = shard_meta.get("file")
+            if not fname:
+                continue
+            w_raw = tmp_path / f"{shard_meta.get('id', fname)}.db"
+            _decompress_gz_to_file(bundle_dir / fname, w_raw)
+            w_conn = sqlite3.connect(w_raw)
+            try:
+                words_ep_hashes.update(_hash_words_per_episode(w_conn))
+            finally:
+                w_conn.close()
+
+        return _combine_corpus_sha256(core_sha, talks_ep_hashes, words_ep_hashes)
+
+
+def _format_snapshot_dirname(version_int: int, corpus_sha256: str, existing_names: set[str]) -> str:
+    """Formats a compliant yyyy-mm-dd_v<version> snapshot folder name with collision fallback."""
+    if version_int >= 1_000_000_000:
+        date_str = datetime.fromtimestamp(version_int).strftime("%Y-%m-%d")
+    elif 19900101 <= version_int <= 29991231:
+        try:
+            date_str = datetime.strptime(str(version_int), "%Y%m%d").strftime("%Y-%m-%d")
+        except ValueError:
+            date_str = datetime.now().strftime("%Y-%m-%d")
+    else:
+        date_str = datetime.now().strftime("%Y-%m-%d")
+
+    base_name = f"{date_str}_v{version_int}"
+    if base_name not in existing_names:
+        return base_name
+
+    short_hash = corpus_sha256[:8] if corpus_sha256 else "dup"
+    candidate = f"{base_name}_{short_hash}"
+    if candidate not in existing_names:
+        return candidate
+
+    counter = 2
+    while f"{candidate}_{counter}" in existing_names:
+        counter += 1
+    return f"{candidate}_{counter}"
+
+
+def _list_site_data_snapshots(archive_dir: Path) -> List[Dict]:
+    """Lists archived site_data snapshots in chronological oldest-first order."""
+    if not archive_dir.exists():
+        return []
+
+    snapshots: List[Dict] = []
+    for entry in archive_dir.iterdir():
+        if not entry.is_dir() or entry.name.startswith("."):
+            continue
+        meta_path = entry / "snapshot_meta.json"
+        manifest_path = entry / "db_manifest.json"
+        if not meta_path.exists() and not manifest_path.exists():
+            continue
+
+        meta: dict = {}
+        manifest: dict = {}
+        if meta_path.exists():
+            try:
+                loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    meta = loaded
+            except (OSError, json.JSONDecodeError):
+                pass
+        if manifest_path.exists():
+            try:
+                loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    manifest = loaded
+            except (OSError, json.JSONDecodeError):
+                pass
+
+        try:
+            version = int(meta.get("version") or manifest.get("version") or 0)
+        except (TypeError, ValueError):
+            version = 0
+
+        corpus_sha256 = str(meta.get("corpus_sha256") or manifest.get("corpus_sha256") or "").strip()
+        archived_at = str(meta.get("archived_at") or "").strip()
+        if not archived_at:
+            archived_at = datetime.fromtimestamp(
+                entry.stat().st_mtime, tz=timezone.utc
+            ).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+        snapshots.append({
+            "path": entry,
+            "name": entry.name,
+            "version": version,
+            "corpus_sha256": corpus_sha256,
+            "archived_at": archived_at,
+            "manifest": manifest,
+        })
+
+    snapshots.sort(key=lambda item: (item["archived_at"], item["version"], item["name"]))
+    return snapshots
+
+
+def _archive_previous_site_data_snapshot(
+    out_dir: Path,
+    archive_dir: Path,
+    new_corpus_sha256: str,
+    max_snapshots: int = SITE_DATA_SNAPSHOT_RETENTION,
+) -> Dict:
+    """
+    Copies the outgoing sharded DB bundle from out_dir into archive_dir before promotion,
+    deduplicating by corpus_sha256 and retaining at most max_snapshots unique prior versions.
+    """
+    if max_snapshots <= 0:
+        return {"archived": False, "reason": "disabled"}
+
+    manifest_path = out_dir / "db_manifest.json"
+    if not manifest_path.exists():
+        return {"archived": False, "reason": "no_prior_bundle"}
+
+    try:
+        old_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"archived": False, "reason": "no_prior_bundle"}
+    if not isinstance(old_manifest, dict):
+        return {"archived": False, "reason": "no_prior_bundle"}
+
+    core_file = (old_manifest.get("core") or {}).get("file")
+    if not core_file:
+        return {"archived": False, "reason": "no_prior_bundle"}
+
+    shard_files = [
+        core_file,
+        *[s["file"] for s in old_manifest.get("talks", []) if isinstance(s, dict) and s.get("file")],
+        *[s["file"] for s in old_manifest.get("words", []) if isinstance(s, dict) and s.get("file")],
+    ]
+    if any(not (out_dir / fname).exists() for fname in shard_files):
+        return {"archived": False, "reason": "no_prior_bundle"}
+
+    old_corpus_sha = _compute_existing_bundle_corpus_sha256(out_dir, old_manifest)
+    if old_corpus_sha == new_corpus_sha256:
+        return {
+            "archived": False,
+            "reason": "unchanged_corpus",
+            "corpus_sha256": old_corpus_sha,
+        }
+
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    existing_snapshots = _list_site_data_snapshots(archive_dir)
+    for snap in existing_snapshots:
+        snap_sha = snap["corpus_sha256"]
+        if not snap_sha and snap["manifest"]:
+            try:
+                snap_sha = _compute_existing_bundle_corpus_sha256(snap["path"], snap["manifest"])
+            except Exception:
+                snap_sha = ""
+        if snap_sha and snap_sha == old_corpus_sha:
+            return {
+                "archived": False,
+                "reason": "already_archived",
+                "corpus_sha256": old_corpus_sha,
+                "existing_path": str(snap["path"]),
+            }
+
+    try:
+        old_version = int(old_manifest.get("version") or 0)
+    except (TypeError, ValueError):
+        old_version = 0
+
+    existing_names = {p.name for p in archive_dir.iterdir()}
+    snap_name = _format_snapshot_dirname(old_version, old_corpus_sha, existing_names)
+    target_dir = archive_dir / snap_name
+    stage_snap_dir = archive_dir / f".snapshot_stage_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    stage_snap_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        files_to_copy = ["db_manifest.json", *shard_files]
+        for fname in files_to_copy:
+            shutil.copy2(out_dir / fname, stage_snap_dir / fname)
+
+        snapshot_meta = {
+            "version": old_version,
+            "archived_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            "corpus_sha256": old_corpus_sha,
+            "episodes": old_manifest.get("episodes"),
+            "transcribed_episodes": old_manifest.get("transcribed_episodes"),
+            "segments": old_manifest.get("segments"),
+            "terms": old_manifest.get("terms"),
+            "words_count": old_manifest.get("words_count"),
+            "total_gz_bytes": old_manifest.get("total_gz_bytes"),
+            "files": files_to_copy,
+        }
+        (stage_snap_dir / "snapshot_meta.json").write_text(
+            json.dumps(snapshot_meta, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        stage_snap_dir.replace(target_dir)
+    except Exception:
+        shutil.rmtree(stage_snap_dir, ignore_errors=True)
+        raise
+
+    snapshots_after = _list_site_data_snapshots(archive_dir)
+    pruned_names: List[str] = []
+    while len(snapshots_after) > max_snapshots:
+        oldest = snapshots_after.pop(0)
+        shutil.rmtree(oldest["path"])
+        pruned_names.append(oldest["name"])
+
+    return {
+        "archived": True,
+        "path": str(target_dir),
+        "version": old_version,
+        "corpus_sha256": old_corpus_sha,
+        "retained_count": len(snapshots_after),
+        "max_snapshots": max_snapshots,
+        "pruned": pruned_names,
+    }
+
+
 def compile_sharded_static_databases(
     output_dir: Path | str,
     version_int: int,
@@ -270,6 +650,8 @@ def compile_sharded_static_databases(
     num_words_shards: int = 4,
     transcripts_db_path: Path | str = TRANSCRIPTS_DB_PATH,
     show_progress: bool = True,
+    snapshot_archive_dir: Optional[Path | str] = None,
+    max_snapshots: int = SITE_DATA_SNAPSHOT_RETENTION,
 ) -> dict:
     """
     Compiles a PWA-ready sharded & gzipped database bundle atomically via an isolated temp stage:
@@ -438,6 +820,7 @@ def compile_sharded_static_databases(
             episodes_count = core_conn.execute("SELECT COUNT(*) FROM episodes;").fetchone()[0]
             transcribed_count = core_conn.execute("SELECT COUNT(*) FROM episodes WHERE is_transcribed = 1;").fetchone()[0]
             terms_count = core_conn.execute("SELECT COUNT(*) FROM terms;").fetchone()[0]
+            core_content_sha = _hash_core_db(core_conn)
         finally:
             core_conn.close()
 
@@ -499,6 +882,7 @@ def compile_sharded_static_databases(
                     )
 
             talks_meta = []
+            talks_ep_hashes: Dict[str, str] = {}
             for k in range(1, num_talks_shards + 1):
                 t_conn = talks_conns[k]
                 t_raw, t_gz = talks_paths[k]
@@ -527,6 +911,7 @@ def compile_sharded_static_databases(
                 t_conn.execute("PRAGMA journal_mode = DELETE;")
                 t_conn.execute(f"PRAGMA user_version = {version_int};")
                 t_conn.execute("VACUUM;")
+                talks_ep_hashes.update(_hash_talks_per_episode(t_conn))
                 t_conn.close()
                 talks_conns.pop(k, None)
 
@@ -599,6 +984,7 @@ def compile_sharded_static_databases(
                     )
 
             words_meta = []
+            words_ep_hashes: Dict[str, str] = {}
             for k in range(1, num_words_shards + 1):
                 w_conn = words_conns[k]
                 w_raw, w_gz = words_paths[k]
@@ -616,6 +1002,7 @@ def compile_sharded_static_databases(
                 w_conn.execute("PRAGMA journal_mode = DELETE;")
                 w_conn.execute(f"PRAGMA user_version = {version_int};")
                 w_conn.execute("VACUUM;")
+                words_ep_hashes.update(_hash_words_per_episode(w_conn))
                 w_conn.close()
                 words_conns.pop(k, None)
 
@@ -641,10 +1028,12 @@ def compile_sharded_static_databases(
         progress.update(98, "Publishing manifest & sharded bundle", force=True)
         total_raw_bytes = core_raw_bytes + sum(s["raw_bytes"] for s in talks_meta) + sum(s["raw_bytes"] for s in words_meta)
         total_gz_bytes = core_gz_bytes + sum(s["gz_bytes"] for s in talks_meta) + sum(s["gz_bytes"] for s in words_meta)
+        corpus_sha256 = _combine_corpus_sha256(core_content_sha, talks_ep_hashes, words_ep_hashes)
 
         manifest = {
             "format": "sharded_v1",
             "version": version_int,
+            "corpus_sha256": corpus_sha256,
             "core": {
                 "id": "core",
                 "file": core_gz_path.name,
@@ -675,6 +1064,23 @@ def compile_sharded_static_databases(
                     f"Shard '{shard_meta['file']}' is {shard_meta['gz_bytes'] / (1024 * 1024):.2f} MB gzipped "
                     f"(>= 50 MB GitHub large-file warning threshold); consider increasing shard count."
                 )
+
+        if snapshot_archive_dir is not None:
+            resolved_archive_dir: Optional[Path] = Path(snapshot_archive_dir)
+        elif out_dir.resolve() == DIST_DIR.resolve():
+            resolved_archive_dir = SITE_DATA_ARCHIVE_DIR
+        else:
+            resolved_archive_dir = None
+
+        if resolved_archive_dir is not None:
+            snapshot_info = _archive_previous_site_data_snapshot(
+                out_dir=out_dir,
+                archive_dir=resolved_archive_dir,
+                new_corpus_sha256=corpus_sha256,
+                max_snapshots=max_snapshots,
+            )
+        else:
+            snapshot_info = {"archived": False, "reason": "no_archive_dir"}
 
         # Promote staged artifacts atomically so an interrupted or blocked build never wipes prior dist/ DBs
         promoted_names = set()
@@ -718,6 +1124,7 @@ def compile_sharded_static_databases(
 
     return {
         "version": version_int,
+        "corpus_sha256": corpus_sha256,
         "size_bytes": total_gz_bytes,
         "raw_size_bytes": total_raw_bytes,
         "episodes": episodes_count,
@@ -726,6 +1133,7 @@ def compile_sharded_static_databases(
         "terms": terms_count,
         "words": words_count,
         "manifest": manifest,
+        "snapshot": snapshot_info,
     }
 
 
@@ -780,6 +1188,8 @@ def export_static_site(
     output_dir: Path | str = DIST_DIR,
     show_progress: bool = True,
     static_only: bool = False,
+    snapshot_archive_dir: Optional[Path | str] = None,
+    max_snapshots: int = SITE_DATA_SNAPSHOT_RETENTION,
 ) -> Path:
     """
     Builds the self-contained static site and SQLite WASM bundle.
@@ -819,7 +1229,15 @@ def export_static_site(
         )
     else:
         # 1. Compile sharded & gzipped SQLite PWA bundle (core + talks_1..4 + words_1..4)
-        metrics = compile_sharded_static_databases(out_path, version_int=version_int, show_progress=show_progress)
+        compile_kwargs: dict = {
+            "version_int": version_int,
+            "show_progress": show_progress,
+        }
+        if snapshot_archive_dir is not None:
+            compile_kwargs["snapshot_archive_dir"] = snapshot_archive_dir
+        if max_snapshots != SITE_DATA_SNAPSHOT_RETENTION:
+            compile_kwargs["max_snapshots"] = max_snapshots
+        metrics = compile_sharded_static_databases(out_path, **compile_kwargs)
         manifest = metrics["manifest"]
         print(
             f"[✓] Compiled sharded PWA bundle: {metrics['size_bytes'] / (1024 * 1024):.2f} MB gzipped "
@@ -834,6 +1252,16 @@ def export_static_site(
         print(f"    - Speech segments:       {metrics['segments']:,}")
         print(f"    - Buddhist Pali terms:   {metrics['terms']:,}")
         print(f"    - Word-synced talks:     {metrics.get('words', 0):,}")
+        snap = metrics.get("snapshot") or {}
+        if snap.get("archived"):
+            pruned = snap.get("pruned") or []
+            pruned_note = f", pruned {len(pruned)} oldest" if pruned else ""
+            print(
+                f"[✓] Archived prior site bundle to {snap['path']} "
+                f"({snap['retained_count']}/{snap['max_snapshots']} retained{pruned_note})"
+            )
+        elif snap.get("reason") in ("unchanged_corpus", "already_archived"):
+            print(f"[i] Skipped site_data snapshot ({snap['reason']})")
 
     # 2. Ensure SQLite WASM engine assets exist
     ensure_wasm_assets(STATIC_SRC_DIR)

@@ -467,7 +467,13 @@ class PaliFormulaMatcher:
                         continue
                     if len(acc_key) > max_len:
                         break
-                    if not _matches_tail(tk_j, comp.tail_keys, spec.tail_min_sim):
+                    tail_ok = _matches_tail(tk_j, comp.tail_keys, spec.tail_min_sim)
+                    if not tail_ok and j > i and tk_j and len(tk_j) <= 6:
+                        prev_tk = tok_keys[j - 1]
+                        if prev_tk and not _matches_tail(prev_tk, comp.tail_keys, 0.92):
+                            joined_tail = prev_tk + (tk_j[1:] if tk_j[0] == prev_tk[-1] else tk_j)
+                            tail_ok = _matches_tail(joined_tail, comp.tail_keys, spec.tail_min_sim)
+                    if not tail_ok:
                         continue
 
                     psim = difflib.SequenceMatcher(None, acc_key, fkey).ratio()

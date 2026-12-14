@@ -364,6 +364,19 @@ The full-archive surgical refinement pass (`python main.py refine --run`, proven
   - `0` newly introduced prompt-glossary leaks, `0` Whisper YouTube hallucinations, `0` non-Latin script leaks; all 3 *Namo Tassa* opening homage rescues (`pb22420656`, `pb22660354`, `pb22853125`) preserved.
   - Tracked residual known-error terms across all 2,971 talks dropped **77.9%** (`376 -> 83`, `-293`).
 
+### 9.3 Upstream Chanting Hardening, Split-Tail Matching & Corpus Diff Gate (`2026-12-10` – `2026-12-14`)
+- **Post-Refine Chanting & Split-Clause Regression Diagnosis:** Comparing the pre-refinement baseline (`2026-12-07_v1796671399`) against post-refine `v1` exposed a residual class of opening-chant regressions (e.g., `pb28872214`, `pb28585203`, `pb28585211`, `pb21017723`) caused by four upstream gaps:
+  1. **Formula-aware triage ([deeper_dhamma/span_refine.py](../../deeper_dhamma/span_refine.py)):** `_is_resolved_chant_only_span()` now skips spans already canonically resolved by `PaliFormulaMatcher` (with no unresolved low-confidence non-chant words), and `pp_density` ignores formula-only rewrites.
+  2. **Pause-safe clause splitting ([deeper_dhamma/span_refine.py](../../deeper_dhamma/span_refine.py)):** `detect_suspect_word_windows()` no longer forces an `18.0s` cut mid-word inside a continuous chant (`pause_next < 0.05s`), preferring real pauses up to `max_span_sec` (`26.0s`).
+  3. **Chant-aware dynamic prompting ([deeper_dhamma/span_refine.py](../../deeper_dhamma/span_refine.py)):** `build_dynamic_span_prompt()` prioritizes canonical Pali chanting formulas + scoped teacher names when chanting anchors appear, preventing meditation-term prompt bleed (`samadhi`, `anapanasati`, `nimitta`).
+  4. **Comparative Pass 1 vs. Pass 2 acceptance gates ([deeper_dhamma/span_refine.py](../../deeper_dhamma/span_refine.py), [deeper_dhamma/refine.py](../../deeper_dhamma/refine.py)):** `_pass2_output_is_valid()` rejects newly introduced malformed mega-tokens (`find_malformed_mega_tokens()`: `>=4`-hyphen globs, `>=24`-char glued alpha blobs, dotted initialism glitches), `formula_regression` (`count_canonical_formulas()`), and severe low-prob OOV degradations (`prob < 0.15`).
+- **Split-Tail Chanting Absorption ([deeper_dhamma/formula_matcher.py](../../deeper_dhamma/formula_matcher.py)):** `PaliFormulaMatcher.correct_text()` now handles split final syllables (`namasa amin`, `namatsa amin` -> `namassami`) via a two-token joined-tail check when the penultimate token is not already a complete tail (`>= 0.92`).
+- **Read-Only Corpus Diff & Regression Gate ([deeper_dhamma/diff_audit.py](../../deeper_dhamma/diff_audit.py), `python main.py diff`):** Compares `C:\bswa\site_data\` snapshots, sharded bundles, or live SQLite DBs across structural parity (`words_blob` 1:1 token counts, `VBR1` seek trailers, timestamps), verified progress (`+`), and regressions (`-`).
+- **Clean Archive Verification (`2026-12-07_v1796671399` -> live):**
+  - After scrubbing the 107 regressed episodes (`120` hunks reverted, `140` valid hunks preserved), restoring `pb22420656` Turn 0, reverting `pb18049649` turns `18`/`24`, and cleaning the 3 split-tail `namassami amin` episodes (`pb7122061`, `pb28652158`, `pb28872214`):
+  - `python main.py diff --run --base 2026-12-07_v1796671399 --target live --check-words` reports **`Verdict: CLEAN`** (`+7,374` progress: `+92` canonical formulas gained, `+585` residual distortions fixed, `+201` malformed tokens removed, `+6,496` lexicon Pali rescues; **`-0` regressions**; `0` structural/`words_blob`/`VBR1` mismatches).
+
+
 
 
 

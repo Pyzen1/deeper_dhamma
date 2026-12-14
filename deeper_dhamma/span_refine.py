@@ -20,6 +20,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from deeper_dhamma.formula_matcher import DEFAULT_PALI_FORMULAS, PaliFormulaMatcher
 from deeper_dhamma.lexicon import strip_diacritics
 from deeper_dhamma.postprocess import COMMON_ENGLISH_PROTECTED_WORDS, clean_word_token
 from deeper_dhamma.prompt_policy import (
@@ -29,6 +30,111 @@ from deeper_dhamma.prompt_policy import (
 )
 
 logger = logging.getLogger("span_refine")
+
+_FORMULA_MATCHER = PaliFormulaMatcher()
+_CANONICAL_FORMULA_COMBINED_RE = re.compile(
+    r"\b(?:"
+    + "|".join(
+        re.escape(spec.canonical)
+        for spec in sorted(DEFAULT_PALI_FORMULAS, key=lambda s: len(s.canonical), reverse=True)
+    )
+    + r")\b",
+    re.IGNORECASE,
+)
+_CHANTING_PROMPT_RE = re.compile(
+    r"\b(?:namo\w*|bhagav\w*|alahat\w*|arahat\w*|sambuddh\w*|namassam\w*|namasam\w*|"
+    r"saranam|gaccham\w*|veramani|sikkhapadam|sikapadang|itipi\s+so|yatha\s+vari|bhavatu)\b",
+    re.IGNORECASE,
+)
+_CANONICAL_CHANTING_TERMS: Tuple[str, ...] = (
+    "Namo tassa bhagavato arahato sammasambuddhassa",
+    "Buddham Dhammam Sangham namassami",
+    "Buddham saranam gacchami",
+    "Dhammam saranam gacchami",
+    "Sangham saranam gacchami",
+    "Itipi so bhagava araham sammasambuddho",
+    "Veramani sikkhapadam samadiyami",
+)
+_DOTTED_INITIALISM_RE = re.compile(r"(?:[A-Za-z]\.){6,}[A-Za-z]?")
+_MALFORMED_FAST_RE = re.compile(r"[A-Za-z]{24,}|(?:[A-Za-z]\.){6,}")
+_FORMULA_FAST_SUBSTRINGS = (
+    "namo", "bhagav", "bagav", "sammasamb", "sambuddh", "sambut",
+    "namas", "namam", "namat", "damat", "gacch", "gach", "gajam", "kacch", "gacam",
+)
+
+
+def count_canonical_formulas(text: str) -> int:
+    """Counts non-overlapping canonical Pali chanting formulas after accent-folded normalization."""
+    if not text or not text.strip():
+        return 0
+    low = text.lower() if text.isascii() else strip_diacritics(text.lower())
+    if not any(sub in low for sub in _FORMULA_FAST_SUBSTRINGS):
+        return 0
+    corrected, _ = _FORMULA_MATCHER.correct_text(text)
+    return len(_CANONICAL_FORMULA_COMBINED_RE.findall(strip_diacritics(corrected)))
+
+
+def find_malformed_mega_tokens(text: str) -> List[str]:
+    """
+    Detects Whisper ASR decoding degeneration tokens:
+    - dotted initialism glitches (>= 6 dotted letters like 'A.T.P.S.O.B...')
+    - hyphenated phonetic globs (non-initialisms with >= 4 hyphens, or >= 3 hyphens
+      with length >= 20 and max part >= 5, preserving 'out-of-the-body' / 'H-E-A-V-E-N')
+    - glued alphabetic blobs >= 24 chars without hyphens.
+    """
+    if not text or (text.count("-") < 3 and not _MALFORMED_FAST_RE.search(text)):
+        return []
+    malformed: List[str] = []
+    for raw_tok in text.split():
+        clean = raw_tok.strip(".,!?;:\"'()[]")
+        if not clean:
+            continue
+        if clean.count(".") >= 6 and _DOTTED_INITIALISM_RE.fullmatch(clean):
+            malformed.append(clean)
+            continue
+        if "-" in clean:
+            parts = [p for p in clean.split("-") if p]
+            is_initialism = len(parts) >= 2 and all(len(p) == 1 for p in parts)
+            if not is_initialism:
+                hyphen_count = clean.count("-")
+                max_part_len = max((len(p) for p in parts), default=0)
+                if hyphen_count >= 4 or (hyphen_count >= 3 and len(clean) >= 20 and max_part_len >= 5):
+                    malformed.append(clean)
+            continue
+        alpha_len = len(re.sub(r"[^A-Za-z]", "", clean))
+        if alpha_len >= 24:
+            malformed.append(clean)
+    return malformed
+
+
+def _is_resolved_chant_only_span(
+    seg: Dict[str, Any],
+    policy: SpanRefinementPolicy,
+) -> bool:
+    """Returns True when `seg` is canonically covered by PaliFormulaMatcher with no unresolved non-chant words."""
+    raw = (seg.get("raw_text") or seg.get("text") or "").strip()
+    if not raw:
+        return False
+    corrected, _ = _FORMULA_MATCHER.correct_text(raw)
+    if count_canonical_formulas(corrected) == 0:
+        return False
+
+    remainder = _CANONICAL_FORMULA_COMBINED_RE.sub(" ", strip_diacritics(corrected))
+    for _, pat in RESIDUAL_DISTORTION_PATTERNS:
+        if pat.search(remainder):
+            return False
+
+    words = seg.get("words") or []
+    low_prob_toks = {
+        clean_word_token(str(w.get("word", "")))
+        for w in words
+        if float(w.get("prob", 1.0)) < policy.low_word_prob_threshold
+    }
+    for tok in remainder.split():
+        ct = clean_word_token(tok)
+        if len(ct) >= 4 and ct not in _CONTEXT_STOPWORDS and (not words or ct in low_prob_toks):
+            return False
+    return True
 
 _CONTEXT_STOPWORDS: FrozenSet[str] = frozenset({
     "about", "actually", "after", "again", "against", "almost", "alone", "along",
@@ -107,6 +213,9 @@ def _segment_flag_reasons(
     seg: Dict[str, Any],
     policy: SpanRefinementPolicy,
 ) -> List[str]:
+    if _is_resolved_chant_only_span(seg, policy):
+        return []
+
     reasons: List[str] = []
     text = (seg.get("text") or "").strip()
     raw_text = (seg.get("raw_text") or "").strip()
@@ -139,12 +248,15 @@ def _segment_flag_reasons(
             break
 
     # Signal 3: High post-processing rewrite density relative to raw_text
+    # (Skip when canonical Pali formula normalization alone explains the diff.)
     if raw_text and text and raw_text != text:
-        raw_toks = [clean_word_token(t) for t in raw_text.split()]
-        cur_toks = [clean_word_token(t) for t in text.split()]
-        diffs = sum(1 for a, b in zip(raw_toks, cur_toks) if a != b) + abs(len(raw_toks) - len(cur_toks))
-        if diffs >= 2:
-            reasons.append(f"pp_density({diffs})")
+        formula_only_text, _ = _FORMULA_MATCHER.correct_text(raw_text)
+        if formula_only_text.strip() != text.strip():
+            raw_toks = [clean_word_token(t) for t in raw_text.split()]
+            cur_toks = [clean_word_token(t) for t in text.split()]
+            diffs = sum(1 for a, b in zip(raw_toks, cur_toks) if a != b) + abs(len(raw_toks) - len(cur_toks))
+            if diffs >= 2:
+                reasons.append(f"pp_density({diffs})")
 
     return reasons
 
@@ -256,6 +368,26 @@ def build_dynamic_span_prompt(
        (excluding `sutta_canon` / `dpd:sutta_info` title noise)
     """
     collected: List[str] = []
+
+    is_chant = bool(
+        neighbor_text and _CHANTING_PROMPT_RE.search(strip_diacritics(neighbor_text.lower()))
+    )
+    if is_chant:
+        collected.extend(_CANONICAL_CHANTING_TERMS)
+        if lexicon_db is not None:
+            base_str = lexicon_db.get_prompt_steering_terms(
+                teacher_slugs=teacher_slugs,
+                limit=min(4, max_terms),
+            )
+            for t in base_str.split(","):
+                ts = t.strip()
+                if ts and any(
+                    k in ts.lower()
+                    for k in ("ajahn", "bhante", "ayya", "venerable", "luang", "sayadaw")
+                ):
+                    collected.append(ts)
+        merged = _dedupe_preserve_order(collected, limit=max_terms)
+        return ", ".join(merged)
 
     if episode_title:
         collected.extend(
@@ -523,6 +655,35 @@ def _pass2_output_is_valid(
 
     if p1_tokens >= 10 and p2_tokens < max(4, int(p1_tokens * 0.55)):
         return False, f"truncated_length({p2_tokens}<{p1_tokens})"
+
+    if len(find_malformed_mega_tokens(p2_text)) > len(find_malformed_mega_tokens(p1_text)):
+        return False, "malformed_mega_token"
+
+    if count_canonical_formulas(p2_text) < count_canonical_formulas(p1_text):
+        return False, "formula_regression"
+
+    def _severe_low_prob_oovs(segs: Sequence[Dict[str, Any]]) -> List[str]:
+        found: List[str] = []
+        for s in segs:
+            for w in (s.get("words") or []):
+                if float(w.get("prob", 1.0)) >= 0.15:
+                    continue
+                plain_w = re.sub(r"[^a-z]", "", strip_diacritics(str(w.get("word", "")).lower()))
+                if len(plain_w) >= 12 and plain_w not in COMMON_ENGLISH_PROTECTED_WORDS:
+                    found.append(plain_w)
+        return found
+
+    p1_has_words = any(bool(s.get("words")) for s in pass1_slice_segs)
+    p2_severe = _severe_low_prob_oovs(pass2_segs)
+    if p2_severe:
+        p1_severe = _severe_low_prob_oovs(pass1_slice_segs)
+        p1_alpha_text = re.sub(r"[^a-z]+", "", p1_plain)
+        novel_severe = [t for t in p2_severe if t not in p1_alpha_text]
+        if novel_severe and (
+            (p1_has_words and len(p2_severe) > len(p1_severe))
+            or any(len(t) >= 18 for t in novel_severe)
+        ):
+            return False, "low_prob_degradation"
 
     return True, "ok"
 
@@ -801,11 +962,12 @@ def detect_suspect_word_windows(
             }]
         return []
 
-    # 1. Segment words into natural clauses (<= 18s) at pauses >= 0.35s or sentence breaks
+    # 1. Segment words into natural clauses (preferring real pauses over mid-chant cuts)
     clauses: List[Dict[str, Any]] = []
     c_start_idx = 0
+    idx = 0
     n_words = len(words)
-    for idx in range(n_words):
+    while idx < n_words:
         w = words[idx]
         w_txt = str(w.get("word", "")).strip()
         cl_dur = float(w.get("end", 0.0)) - float(words[c_start_idx].get("start", 0.0))
@@ -816,21 +978,46 @@ def detect_suspect_word_windows(
             else 0.0
         )
         sent_end = bool(w_txt and w_txt[-1] in ".?!")
-        if is_last or pause_next >= 0.35 or (sent_end and cl_dur >= 3.0) or cl_dur >= 18.0:
-            cl_words = words[c_start_idx : idx + 1]
+        split_here = False
+        split_idx = idx
+
+        if is_last or pause_next >= 0.35 or (sent_end and cl_dur >= 3.0):
+            split_here = True
+        elif cl_dur >= 18.0:
+            if pause_next >= 0.05:
+                split_here = True
+            elif cl_dur >= policy.max_span_sec:
+                best_k: Optional[int] = None
+                best_pause = 0.05
+                cur_end = float(w.get("end", 0.0))
+                for k in range(idx - 1, c_start_idx - 1, -1):
+                    if (cur_end - float(words[k].get("end", 0.0))) > 6.0:
+                        break
+                    k_pause = float(words[k + 1].get("start", 0.0)) - float(words[k].get("end", 0.0))
+                    if k_pause >= best_pause:
+                        best_pause = k_pause
+                        best_k = k
+                split_idx = best_k if best_k is not None else idx
+                split_here = True
+
+        if split_here:
+            cl_words = words[c_start_idx : split_idx + 1]
             cl_txt = _reconstruct_words_text(cl_words)
             cl_st = float(cl_words[0].get("start", 0.0))
             cl_en = max(cl_st, float(cl_words[-1].get("end", cl_st)))
             clauses.append({
                 "idx": len(clauses),
                 "w_start": c_start_idx,
-                "w_end": idx,
+                "w_end": split_idx,
                 "start": cl_st,
                 "end": cl_en,
                 "text": cl_txt,
                 "words": cl_words,
             })
-            c_start_idx = idx + 1
+            c_start_idx = split_idx + 1
+            idx = split_idx + 1
+        else:
+            idx += 1
 
     # 2. Flag suspect clauses
     flagged_clauses: List[Tuple[int, List[str]]] = []
@@ -905,6 +1092,7 @@ def detect_suspect_word_windows(
         cl_hi = min(len(clauses), g["cl_indices"][-1] + 2)
         neighbor_text = " ".join(clauses[k]["text"] for k in range(cl_lo, cl_hi))
         clause_text = " ".join(clauses[k]["text"] for k in g["cl_indices"])
+        clause_words = [w for k in g["cl_indices"] for w in clauses[k]["words"]]
         windows.append({
             "word_start_idx": ws,
             "word_end_idx": we,
@@ -912,6 +1100,7 @@ def detect_suspect_word_windows(
             "end": round(en, 3),
             "reasons": g["reasons"],
             "clause_text": clause_text,
+            "clause_words": clause_words,
             "neighbor_text": neighbor_text,
         })
 

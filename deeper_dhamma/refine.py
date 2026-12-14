@@ -524,7 +524,11 @@ def refine_archive_episodes(
                         prompt_policy=persistent_prompt_policy,
                         audio_info=audio_info,
                     )
-                    ok, reason = _pass2_output_is_valid([{"text": win.get("clause_text", "")}], offset_p2, prompt=span_prompt)
+                    ok, reason = _pass2_output_is_valid(
+                        [{"text": win.get("clause_text", ""), "words": win.get("clause_words") or []}],
+                        offset_p2,
+                        prompt=span_prompt,
+                    )
                     if ok:
                         p2_words = [w for s in offset_p2 for w in (s.get("words") or [])]
                         if p2_words:
@@ -608,7 +612,11 @@ def refine_archive_episodes(
                             prompt_policy=persistent_prompt_policy,
                             audio_info=audio_info,
                         )
-                        ok, reason = _pass2_output_is_valid([{"text": win.get("clause_text", "")}], offset_p2, prompt=prop_prompt)
+                        ok, reason = _pass2_output_is_valid(
+                            [{"text": win.get("clause_text", ""), "words": win.get("clause_words") or []}],
+                            offset_p2,
+                            prompt=prop_prompt,
+                        )
                         if ok:
                             p2_words = [w for s in offset_p2 for w in (s.get("words") or [])]
                             if p2_words:

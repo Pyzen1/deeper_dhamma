@@ -171,3 +171,170 @@ def test_verify_remote_parity_exact_match(tmp_path: Path):
 
     assert valid
     assert "exact bitstream parity confirmed" in reason
+
+
+def test_get_feed_config_and_validation():
+    """Verifies per-feed configuration registry for deeperdhamma and bswa_podcast."""
+    import pytest
+    from deeper_dhamma.config import get_feed_config
+
+    dd = get_feed_config("deeperdhamma")
+    assert dd["slug"] == "deeperdhamma"
+    assert dd["base_url"] == "https://deeperdhamma.podbean.com"
+    assert dd["archive_dir"] == Path(r"C:\bswa\podcast\deeperdhamma")
+    assert dd["catalog_path"] == Path(r"C:\bswa\podcast\deeperdhamma\catalog.json")
+    assert dd["archive_log_path"] == Path(r"C:\bswa\podcast\deeperdhamma\archive.log")
+    assert dd["sync_log_path"] == Path(r"C:\bswa\podcast\deeperdhamma\logs\sync.log")
+    assert dd["auto_index_db"] is True
+
+    bswa = get_feed_config("bswa_podcast")
+    assert bswa["slug"] == "bswa_podcast"
+    assert bswa["base_url"] == "https://podcast.bswa.org"
+    assert bswa["archive_dir"] == Path(r"C:\bswa\podcast\bswa")
+    assert bswa["catalog_path"] == Path(r"C:\bswa\podcast\bswa\catalog.json")
+    assert bswa["archive_log_path"] == Path(r"C:\bswa\podcast\bswa\archive.log")
+    assert bswa["sync_log_path"] == Path(r"C:\bswa\podcast\bswa\logs\sync.log")
+    assert bswa["auto_index_db"] is False
+
+    with pytest.raises(ValueError, match="Unknown podcast feed"):
+        get_feed_config("nonexistent_feed")
+
+
+def test_fetch_podbean_page_and_crawl_respect_base_url():
+    """Verifies fetch_podbean_page and crawl_full_catalog target the provided base_url."""
+    import json
+
+    def _make_html(store_dict):
+        inner = json.dumps({"store": store_dict})
+        escaped = json.dumps(inner)  # includes surrounding quotes
+        return f"<html><script>window.__INITIAL_STATE__={escaped};</script></html>".encode("utf-8")
+
+    p1_payload = _make_html({
+        "listTotalPage": 2,
+        "listTotalCount": 2,
+        "listEpisodes": [{
+            "id": "pb101",
+            "title": "Talk 1 | Ajahn Brahm | 5 December 2026",
+            "mediaUrl": "https://mcdn.podbean.com/mf/web/a/talk1.mp3",
+            "publishTimestamp": 1796808163,
+        }],
+    })
+    p2_payload = _make_html({
+        "listTotalPage": 2,
+        "listTotalCount": 2,
+        "listEpisodes": [{
+            "id": "pb100",
+            "title": "Talk 0 | Ajahn Brahm | 4 December 2026",
+            "mediaUrl": "https://mcdn.podbean.com/mf/web/b/talk0.m4a",
+            "publishTimestamp": 1796721763,
+        }],
+    })
+
+    requested_urls = []
+
+    def _fake_urlopen(req, timeout=12):
+        requested_urls.append(req.full_url)
+        resp = MagicMock()
+        resp.read.return_value = p2_payload if "/page/2/" in req.full_url else p1_payload
+        resp.__enter__.return_value = resp
+        resp.__exit__.return_value = None
+        return resp
+
+    with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+        eps = downloader.crawl_full_catalog(workers=1, base_url="https://podcast.bswa.org/")
+
+    assert requested_urls == [
+        "https://podcast.bswa.org/",
+        "https://podcast.bswa.org/page/2/",
+    ]
+    assert [ep["id"] for ep in eps] == ["pb101", "pb100"]
+
+
+def test_ytdlp_log_adapter_suppresses_cr_progress_when_non_tty():
+    """Verifies YTDLPLogAdapter skips carriage-return progress output when stdout is not a TTY."""
+    import logging
+    from io import StringIO
+
+    fake_stdout = StringIO()
+    fake_stdout.isatty = lambda: False
+    target_log = logging.getLogger("test_non_tty_adapter")
+
+    adapter = downloader.YTDLPLogAdapter(target_log)
+    with patch("sys.stdout", fake_stdout):
+        adapter.debug("[download]  42.0% of 10.00MiB at 2.00MiB/s ETA 00:03")
+        adapter.clear_active_progress()
+
+    assert fake_stdout.getvalue() == ""
+    assert adapter.has_active_progress is False
+
+
+def test_format_sync_progress_bar_and_eta():
+    """Verifies format_sync_progress renders 0%, partial MB/GB with errors, and 100% ETA."""
+    p0 = downloader.format_sync_progress(
+        completed_total=0,
+        total_in_scope=100,
+        session_done=0,
+        session_total=100,
+        session_bytes=0,
+        elapsed_sec=0.0,
+    )
+    assert p0.startswith("Batch: [........................]   0.0% (0/100)")
+    assert "0.0 MB" in p0
+    assert "ETA: --:--" in p0
+    assert "err" not in p0
+
+    p_mid = downloader.format_sync_progress(
+        completed_total=500,
+        total_in_scope=1000,
+        session_done=50,
+        session_total=100,
+        session_bytes=2 * 1024 * 1024 * 1024,
+        elapsed_sec=100.0,
+        error_count=2,
+    )
+    assert " 50.0% (500/1000)" in p_mid
+    assert "Session: 50/100, 2 err" in p_mid
+    assert "2.00 GB" in p_mid
+    assert "Elapsed: 01:40" in p_mid
+    assert "ETA: 01:40" in p_mid
+
+    p_done = downloader.format_sync_progress(
+        completed_total=100,
+        total_in_scope=100,
+        session_done=10,
+        session_total=10,
+        session_bytes=512 * 1024 * 1024,
+        elapsed_sec=25.0,
+    )
+    assert "100.0% (100/100)" in p_done
+    assert "512.0 MB" in p_done
+    assert "ETA: 00:00" in p_done
+
+
+def test_ytdlp_log_adapter_renders_progress_bar_when_tty():
+    """Verifies YTDLPLogAdapter renders a visual progress bar on TTY stdout."""
+    import logging
+    from io import StringIO
+
+    fake_stdout = StringIO()
+    fake_stdout.isatty = lambda: True
+    target_log = logging.getLogger("test_tty_adapter")
+
+    adapter = downloader.YTDLPLogAdapter(target_log)
+    with patch("sys.stdout", fake_stdout):
+        adapter.debug("[download]  50.0% of 10.00MiB at 2.00MiB/s ETA 00:03")
+        assert adapter.has_active_progress is True
+        adapter.clear_active_progress()
+
+    output = fake_stdout.getvalue()
+    assert "[==========..........]" in output
+    assert "50.0%" in output
+    assert adapter.has_active_progress is False
+
+
+def test_downloader_configures_network_timeouts():
+    """Verifies run_sync sets yt-dlp socket_timeout and aria2c connect/read timeouts."""
+    src = inspect.getsource(downloader.run_sync)
+    assert '"socket_timeout": 15' in src
+    assert "--connect-timeout=15" in src
+    assert "--timeout=20" in src

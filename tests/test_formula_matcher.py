@@ -377,3 +377,19 @@ def test_pali_formula_matcher_does_not_rewrite_pali_grammar_discussion(pali_form
     cleaned, changes = pali_formula_matcher.correct_text(prose)
     assert cleaned == prose
     assert changes == []
+
+
+def test_pali_formula_matcher_consumes_split_tail_amin_without_swallowing_prose(pali_formula_matcher):
+    """Verifies split 'namasa amin' / 'namatsa amin' tails are absorbed cleanly while complete 'namassami so ...' stays intact."""
+    out1, ch1 = pali_formula_matcher.correct_text("Swagato bhagavata dhammo dhammang namatsa amin")
+    assert out1 == "Swagato bhagavata dhammo Dhammam namassami"
+    assert len(ch1) == 1
+
+    out2, ch2 = pali_formula_matcher.correct_text("buddhantamang sangha namasa amin There is so much missing.")
+    assert out2 == "Buddham Dhammam Sangham namassami There is so much missing."
+    assert len(ch2) == 1
+
+    safe = "Buddham Dhammam Sangham namassami so today we talk"
+    out3, ch3 = pali_formula_matcher.correct_text(safe)
+    assert out3 == safe
+    assert ch3 == []

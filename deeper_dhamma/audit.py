@@ -27,6 +27,22 @@ from deeper_dhamma.config import ARCHIVE_DIR, TRANSCRIPTS_DB_PATH
 
 logger = logging.getLogger("deeper_dhamma_audit")
 
+ARCHIVE_METADATA_FILES = frozenset({"catalog.json", "archive.log"})
+
+
+def _is_archive_metadata_file(file_path: Path, archive_dir: Path) -> bool:
+    """Returns True for per-feed catalog, tracker, or log files stored inside an archive root."""
+    try:
+        rel = file_path.resolve().relative_to(archive_dir.resolve())
+    except ValueError:
+        return False
+    parts = rel.parts
+    if not parts:
+        return False
+    if len(parts) == 1 and parts[0].lower() in ARCHIVE_METADATA_FILES:
+        return True
+    return parts[0].lower() == "logs"
+
 
 def probe_single_file(
     file_path: Path,
@@ -35,6 +51,8 @@ def probe_single_file(
     verify_decode: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Inspects a single file on disk and returns an issue dict if anomalous, else None."""
+    if _is_archive_metadata_file(file_path, archive_dir):
+        return None
     try:
         stat = file_path.stat()
     except OSError as e:
@@ -206,7 +224,11 @@ def scan_archive(
         print(f"[-] Archive directory not found: {archive_path}")
         return []
 
-    all_files = [f for f in archive_path.rglob("*") if f.is_file()]
+    all_files = [
+        f
+        for f in archive_path.rglob("*")
+        if f.is_file() and not _is_archive_metadata_file(f, archive_path)
+    ]
     total_files = len(all_files)
     if total_files == 0:
         return []

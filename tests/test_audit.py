@@ -204,3 +204,22 @@ def test_audit_database_transcripts_flags_untranscribable_zero_token_episode(tmp
     )
     assert "pb_zero" in checked
     assert any(i["issue"] == "untranscribable_no_speech" and i["episode_id"] == "pb_zero" for i in issues)
+
+
+def test_audit_ignores_archive_metadata_and_logs(tmp_path: Path):
+    """Verifies probe_single_file and scan_archive ignore catalog.json, archive.log, and logs/."""
+    from deeper_dhamma.audit import scan_archive
+
+    (tmp_path / "catalog.json").touch()
+    (tmp_path / "archive.log").touch()
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir()
+    (logs_dir / "sync.log").touch()
+    (logs_dir / "sync.log.1").write_text("log entry", encoding="utf-8")
+
+    assert probe_single_file(tmp_path / "catalog.json", archive_dir=tmp_path, deep_probe=False) is None
+    assert probe_single_file(tmp_path / "archive.log", archive_dir=tmp_path, deep_probe=False) is None
+    assert probe_single_file(logs_dir / "sync.log", archive_dir=tmp_path, deep_probe=False) is None
+
+    issues = scan_archive(archive_dir=tmp_path, deep_probe=False, progress=False)
+    assert issues == []

@@ -25,6 +25,7 @@ from deeper_dhamma.export_web import (
     StaticPreviewHandler,
     _assign_balanced_shards,
     _is_dist_stale,
+    _list_site_data_snapshots,
     compile_sharded_static_databases,
     deploy_to_github_pages,
     export_static_site,
@@ -756,3 +757,281 @@ def test_deploy_to_github_pages_excludes_staging_raw_db_and_crlf_warnings(tmp_pa
             branch="gh-pages",
             repo_root=repo_dir,
         )
+
+
+def _update_sample_episode_text(db_path: Path, ep_id: str, new_text: str) -> None:
+    """Updates one episode's speech segment text and word blob to produce a distinct corpus."""
+    tdb = TranscriptDatabase(db_path=db_path, pipeline_db_path=db_path.with_name("sample_pipe.db"))
+    tdb.save_episode(
+        episode_metadata={
+            "id": ep_id,
+            "title": "Mindfulness of Breathing | Ajahn Brahm",
+            "upload_date": "20200101",
+            "primary_teacher": "ajahn_brahm",
+            "primary_display": "Ajahn Brahm",
+            "media_url": f"https://example.com/{ep_id}.mp3",
+        },
+        attributed_segments=[
+            {
+                "start": 0.0,
+                "end": 5.0,
+                "speaker_slug": "ajahn_brahm",
+                "speaker_display": "Ajahn Brahm",
+                "text": new_text,
+            }
+        ],
+        duration_sec=120.0,
+        year="2020",
+        filename_stem=ep_id,
+    )
+    words = [
+        {"word": f" {tok}", "start": i * 0.4, "end": i * 0.4 + 0.35}
+        for i, tok in enumerate(new_text.split())
+    ]
+    tdb.save_episode_words(ep_id, pack_words_blob(words))
+
+
+def test_site_data_snapshot_preserves_full_sharded_bundle(tmp_path: Path):
+    """Rebuilding with changed corpus archives outgoing db_manifest + core/talks/words shards into site_data."""
+    if not BUDDHISM_LEXICON_DB_PATH.exists():
+        pytest.skip("Lexicon database not present")
+
+    src_db_path = _seed_sample_transcripts_db(tmp_path)
+    out_dir = tmp_path / "dist"
+    archive_dir = tmp_path / "site_data"
+
+    res1 = compile_sharded_static_databases(
+        out_dir,
+        version_int=1796800001,
+        num_talks_shards=2,
+        num_words_shards=2,
+        transcripts_db_path=src_db_path,
+        show_progress=False,
+        snapshot_archive_dir=archive_dir,
+    )
+    assert res1["snapshot"]["archived"] is False
+    assert res1["snapshot"]["reason"] == "no_prior_bundle"
+
+    v1_bytes = {
+        p.name: p.read_bytes()
+        for p in out_dir.iterdir()
+        if p.name == "db_manifest.json" or p.name.endswith(".db.gz")
+    }
+
+    _update_sample_episode_text(
+        src_db_path,
+        "pb10001",
+        "Mindfulness of breathing leads to deep samadhi, piti, and sukha.",
+    )
+    res2 = compile_sharded_static_databases(
+        out_dir,
+        version_int=1796800002,
+        num_talks_shards=2,
+        num_words_shards=2,
+        transcripts_db_path=src_db_path,
+        show_progress=False,
+        snapshot_archive_dir=archive_dir,
+    )
+    assert res2["snapshot"]["archived"] is True
+    assert res2["snapshot"]["retained_count"] == 1
+    assert res2["corpus_sha256"] != res1["corpus_sha256"]
+
+    snap_dir = Path(res2["snapshot"]["path"])
+    assert snap_dir.parent == archive_dir
+    assert re.match(r"^\d{4}-\d{2}-\d{2}_v1796800001$", snap_dir.name)
+    for fname, expected_bytes in v1_bytes.items():
+        assert (snap_dir / fname).read_bytes() == expected_bytes
+
+    meta = json.loads((snap_dir / "snapshot_meta.json").read_text(encoding="utf-8"))
+    assert meta["version"] == 1796800001
+    assert meta["corpus_sha256"] == res1["corpus_sha256"]
+    assert set(meta["files"]) == set(v1_bytes)
+
+    active_manifest = json.loads((out_dir / "db_manifest.json").read_text(encoding="utf-8"))
+    assert active_manifest["version"] == 1796800002
+    assert active_manifest["corpus_sha256"] == res2["corpus_sha256"]
+
+
+def test_site_data_snapshot_skips_unchanged_and_historical_duplicates(tmp_path: Path):
+    """Repeated no-op rebuilds and rollbacks to already-archived corpora do not create duplicate snapshots."""
+    if not BUDDHISM_LEXICON_DB_PATH.exists():
+        pytest.skip("Lexicon database not present")
+
+    src_db_path = _seed_sample_transcripts_db(tmp_path)
+    v1_backup_db = tmp_path / "sample_v1_backup.db"
+    with sqlite3.connect(src_db_path) as src_c, sqlite3.connect(v1_backup_db) as dst_c:
+        src_c.backup(dst_c)
+
+    out_dir = tmp_path / "dist"
+    archive_dir = tmp_path / "site_data"
+    v2_text = "Mindfulness of breathing leads to deep jhana and stillness."
+    v4_text = "Mindfulness of breathing leads to serene insight."
+
+    res1 = compile_sharded_static_databases(
+        out_dir, version_int=20261201, num_talks_shards=2, num_words_shards=2,
+        transcripts_db_path=src_db_path, show_progress=False, snapshot_archive_dir=archive_dir,
+    )
+    # No-op rebuild with new version_int
+    res_noop = compile_sharded_static_databases(
+        out_dir, version_int=20261202, num_talks_shards=2, num_words_shards=2,
+        transcripts_db_path=src_db_path, show_progress=False, snapshot_archive_dir=archive_dir,
+    )
+    assert res_noop["snapshot"]["archived"] is False
+    assert res_noop["snapshot"]["reason"] == "unchanged_corpus"
+    assert _list_site_data_snapshots(archive_dir) == []
+
+    # Change to v2 -> archives v1
+    _update_sample_episode_text(src_db_path, "pb10001", v2_text)
+    res2 = compile_sharded_static_databases(
+        out_dir, version_int=20261203, num_talks_shards=2, num_words_shards=2,
+        transcripts_db_path=src_db_path, show_progress=False, snapshot_archive_dir=archive_dir,
+    )
+    assert res2["snapshot"]["archived"] is True
+
+    # Rollback DB to exact v1 backup -> archives v2
+    res3 = compile_sharded_static_databases(
+        out_dir, version_int=20261204, num_talks_shards=2, num_words_shards=2,
+        transcripts_db_path=v1_backup_db, show_progress=False, snapshot_archive_dir=archive_dir,
+    )
+    assert res3["snapshot"]["archived"] is True
+    assert res3["corpus_sha256"] == res1["corpus_sha256"]
+
+    # Advance to v4 -> outgoing v3 matches already-archived v1, so skip archiving
+    _update_sample_episode_text(src_db_path, "pb10001", v4_text)
+    res4 = compile_sharded_static_databases(
+        out_dir, version_int=20261205, num_talks_shards=2, num_words_shards=2,
+        transcripts_db_path=src_db_path, show_progress=False, snapshot_archive_dir=archive_dir,
+    )
+    assert res4["snapshot"]["archived"] is False
+    assert res4["snapshot"]["reason"] == "already_archived"
+
+    snaps = _list_site_data_snapshots(archive_dir)
+    assert len(snaps) == 2
+    hashes = [s["corpus_sha256"] for s in snaps]
+    assert len(set(hashes)) == len(hashes)
+
+
+def test_site_data_snapshot_prunes_to_five_and_preserves_unrelated_entries(tmp_path: Path):
+    """Retains only the 5 most recent unique prior snapshots and leaves unrelated files/dirs intact."""
+    if not BUDDHISM_LEXICON_DB_PATH.exists():
+        pytest.skip("Lexicon database not present")
+
+    src_db_path = _seed_sample_transcripts_db(tmp_path)
+    out_dir = tmp_path / "dist"
+    archive_dir = tmp_path / "site_data"
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    unrelated_file = archive_dir / "notes.txt"
+    unrelated_file.write_text("keep me", encoding="utf-8")
+    unrelated_dir = archive_dir / "custom_dir"
+    unrelated_dir.mkdir()
+    (unrelated_dir / "keep.txt").write_text("keep me too", encoding="utf-8")
+
+    for step in range(1, 8):
+        _update_sample_episode_text(src_db_path, "pb10001", f"Unique transcript revision number {step}.")
+        compile_sharded_static_databases(
+            out_dir,
+            version_int=20261200 + step,
+            num_talks_shards=2,
+            num_words_shards=2,
+            transcripts_db_path=src_db_path,
+            show_progress=False,
+            snapshot_archive_dir=archive_dir,
+            max_snapshots=5,
+        )
+
+    snaps = _list_site_data_snapshots(archive_dir)
+    assert [s["version"] for s in snaps] == [20261202, 20261203, 20261204, 20261205, 20261206]
+    assert not (archive_dir / "2026-12-01_v20261201").exists()
+    assert unrelated_file.read_text(encoding="utf-8") == "keep me"
+    assert (unrelated_dir / "keep.txt").read_text(encoding="utf-8") == "keep me too"
+
+
+def test_site_data_snapshot_handles_legacy_bundle_without_corpus_sha256(tmp_path: Path):
+    """Legacy dist/ bundles lacking corpus_sha256 are hashed from disk for dedup and archived cleanly."""
+    if not BUDDHISM_LEXICON_DB_PATH.exists():
+        pytest.skip("Lexicon database not present")
+
+    src_db_path = _seed_sample_transcripts_db(tmp_path)
+    out_dir = tmp_path / "dist"
+    archive_dir = tmp_path / "site_data"
+
+    res1 = compile_sharded_static_databases(
+        out_dir,
+        version_int=20261201,
+        num_talks_shards=2,
+        num_words_shards=2,
+        transcripts_db_path=src_db_path,
+        show_progress=False,
+        snapshot_archive_dir=archive_dir,
+    )
+    manifest_path = out_dir / "db_manifest.json"
+    legacy_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    legacy_manifest.pop("corpus_sha256", None)
+    legacy_manifest_bytes = (json.dumps(legacy_manifest, indent=2) + "\n").encode("utf-8")
+    manifest_path.write_bytes(legacy_manifest_bytes)
+
+    # Unchanged rebuild should detect identical corpus from legacy shards and skip archiving
+    res_unchanged = compile_sharded_static_databases(
+        out_dir,
+        version_int=20261202,
+        num_talks_shards=2,
+        num_words_shards=2,
+        transcripts_db_path=src_db_path,
+        show_progress=False,
+        snapshot_archive_dir=archive_dir,
+    )
+    assert res_unchanged["snapshot"]["archived"] is False
+    assert res_unchanged["snapshot"]["reason"] == "unchanged_corpus"
+
+    # Strip corpus_sha256 again to test archiving a legacy bundle when corpus changes
+    manifest_path.write_bytes(legacy_manifest_bytes)
+    _update_sample_episode_text(src_db_path, "pb10001", "Legacy bundle followed by updated talk text.")
+    res_changed = compile_sharded_static_databases(
+        out_dir,
+        version_int=20261203,
+        num_talks_shards=2,
+        num_words_shards=2,
+        transcripts_db_path=src_db_path,
+        show_progress=False,
+        snapshot_archive_dir=archive_dir,
+    )
+    assert res_changed["snapshot"]["archived"] is True
+    snap_dir = Path(res_changed["snapshot"]["path"])
+    assert (snap_dir / "db_manifest.json").read_bytes() == legacy_manifest_bytes
+    meta = json.loads((snap_dir / "snapshot_meta.json").read_text(encoding="utf-8"))
+    assert meta["corpus_sha256"] == res1["corpus_sha256"]
+
+
+def test_compile_sharded_non_dist_dir_does_not_write_default_site_data(tmp_path: Path, monkeypatch):
+    """Compiling into a non-DIST_DIR output path must not touch SITE_DATA_ARCHIVE_DIR unless requested."""
+    if not BUDDHISM_LEXICON_DB_PATH.exists():
+        pytest.skip("Lexicon database not present")
+
+    import deeper_dhamma.export_web as ew
+
+    sentinel_archive = tmp_path / "unexpected_site_data"
+    monkeypatch.setattr(ew, "SITE_DATA_ARCHIVE_DIR", sentinel_archive)
+
+    src_db_path = _seed_sample_transcripts_db(tmp_path)
+    out_dir = tmp_path / "custom_dist"
+
+    compile_sharded_static_databases(
+        out_dir,
+        version_int=20261201,
+        num_talks_shards=2,
+        num_words_shards=2,
+        transcripts_db_path=src_db_path,
+        show_progress=False,
+    )
+    _update_sample_episode_text(src_db_path, "pb10001", "Updated text in custom output dir.")
+    res2 = compile_sharded_static_databases(
+        out_dir,
+        version_int=20261202,
+        num_talks_shards=2,
+        num_words_shards=2,
+        transcripts_db_path=src_db_path,
+        show_progress=False,
+    )
+    assert res2["snapshot"]["archived"] is False
+    assert res2["snapshot"]["reason"] == "no_archive_dir"
+    assert not sentinel_archive.exists()

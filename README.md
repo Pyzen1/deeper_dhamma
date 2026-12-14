@@ -21,7 +21,7 @@ In accordance with the monastic Vinaya and the living Buddhist tradition of gene
   - Float16 on NVIDIA CUDA (RTX 5070 Ti, 16 GB GDDR7) running **single-worker sequential transcription (`model="turbo"`, `batch_size=1` by default)** with the full 32-layer `large-v3` Audio Encoder + 4-layer distilled Text Decoder (8x less GDDR7 decoder weight traffic per token, achieving **63x–99x real-time** speed and outperforming `large-v3` on gold-standard WER when paired with `TranscriptPostProcessor`; see [docs/design/asr_architecture_benchmarks_2026-11-13.md](docs/design/asr_architecture_benchmarks_2026-11-13.md) for the Parakeet-TDT ONNX CPU/GPU & hybrid cascade comparison).
   - **1-Slot Lookahead CPU Prefetch Pipeline & Ryzen 7 9800X3D Tuning (`cpu_threads=8`)**: Overlaps Talk $N+1$'s CPU-bound 16 kHz audio decoding, Silero VAD speech chunk detection, 128-bin log-Mel spectrogram STFT (`Transcriber.prepare_audio`), and VBR1 seek table scanning (`TranscriptionPipeline.prefetch_file`) in a background thread while the GPU is executing Talk $N$'s ASR pass, eliminating the ~7.7s inter-talk CPU stall with 100% bit-for-bit output parity.
   - In-memory waveform caching for zero-disk acoustic profiling and speaker attribution.
-  - Teacher-specific persistent prompt steering with scoped monastic profiles and title-enriched Pāḷi lexicon conditioning (`--prompt-mode persistent` default, reversible via `--prompt-mode initial_only`), plus Stage 2a suspect-span `large-v3` Pass 2 refinement (`--refine-spans` and `python main.py refine --run`) protected by hardened Pass 2 validation guardrails (raw-comma prompt-leakage, YouTube hallucination, repetition-loop with 3× *Namo Tassa* homage exemption, non-Latin script, and token-truncation guards) with rejection-reason telemetry; see [docs/design/asr_pali_accuracy_roadmap_2026-12-07.md](docs/design/asr_pali_accuracy_roadmap_2026-12-07.md).
+  - Teacher-specific persistent prompt steering with scoped monastic profiles and title-enriched Pāḷi lexicon conditioning (`--prompt-mode persistent` default, reversible via `--prompt-mode initial_only`), plus Stage 2a suspect-span `large-v3` Pass 2 refinement (`--refine-spans` and `python main.py refine --run`) protected by formula-aware triage, pause-safe clause boundaries, chant-aware dynamic prompting, and hardened Pass 2 validation guardrails (malformed mega-tokens, canonical formula-regression, low-prob OOV degradation, raw-comma prompt-leakage, YouTube hallucination, repetition-loop with 3× *Namo Tassa* homage exemption, non-Latin script, and token-truncation guards) with rejection-reason telemetry; see [docs/design/asr_pali_accuracy_roadmap_2026-12-07.md](docs/design/asr_pali_accuracy_roadmap_2026-12-07.md).
   - Live interactive CLI progress bar (`TranscriptionProgressBar`) reporting real-time factor (RTF), percentage, elapsed/total audio time, ETA, turn count, and recognized speech snippets.
 - **Era-Tagged Voiceprint Gallery & Continuous Diarization (`speechbrain/spkrec-ecapa-voxceleb`)**:
   - 192-d ECAPA-TDNN embeddings cataloging monastics across eras (`1997_2003`, `2004_2014`, `2015_2026`) with historical recording year detection (`extract_recording_year`) to handle backfilled audio uploads.
@@ -31,7 +31,7 @@ In accordance with the monastic Vinaya and the living Buddhist tradition of gene
   - Word-level conversational pause change-point detection: splits multi-speaker exchanges grouped by ASR at natural speech pauses ($\ge 0.45\text{s}$) while preserving pristine Whisper text on un-split turns and adhering word punctuation tokens.
 - **Buddhist Reference Terminology Editor & Canonical Authority Documents**:
   - 6,167 canonical Pali entries & multi-word phrases covering doctrinal concepts, Tipiṭaka text titles, and Vinaya monastic law across Theravada traditions (with local `dpd.db` enrichment; 2,482 curated baseline if built without `dpd.db`).
-  - Non-destructive context-aware phrase disambiguation (using non-consuming lookaheads for multi-word misrecognitions like `vassa`, `jhana`, `nimitta`, `yoniso manasikara`, `noble eightfold path`, `patimokkha`, and `Rains Retreat`), generalized articulatory accent-folding Pāḷi formula & Nikāya title matching (`PaliFormulaMatcher` handling British/Australian and Thai-forest pronunciation shifts such as `l`/`r`, final `-ng`/`-m`, voicing/aspiration, and split/fused tokens across *Namakkāra*, *Buddham Dhammam Sangham namassami*, *Ratanattayam namassami*, and Triple Refuge chants, plus `NikayaTitleCorrector` in [formula_matcher.py](deeper_dhamma/formula_matcher.py)), and sutta-number-anchored title correction (`DpdSuttaCitationCorrector`), backed by modular, reversible `DpdPhoneticPolicy` and `DpdValidVocabularyGuard` ([dpd_guard.py](deeper_dhamma/dpd_guard.py)) protecting valid Pāḷi forms and monastic names during post-processing, plus a live CLI progress bar with ETA on `python main.py postprocess --run`.
+  - Non-destructive context-aware phrase disambiguation (using non-consuming lookaheads for multi-word misrecognitions like `vassa`, `jhana`, `nimitta`, `yoniso manasikara`, `noble eightfold path`, `patimokkha`, and `Rains Retreat`), generalized articulatory accent-folding Pāḷi formula & Nikāya title matching (`PaliFormulaMatcher` handling British/Australian and Thai-forest pronunciation shifts such as `l`/`r`, final `-ng`/`-m`, voicing/aspiration, and split/fused tokens including split-tail `namasa amin` -> `namassami` across *Namakkāra*, *Buddham Dhammam Sangham namassami*, *Ratanattayam namassami*, and Triple Refuge chants, plus `NikayaTitleCorrector` in [formula_matcher.py](deeper_dhamma/formula_matcher.py)), and sutta-number-anchored title correction (`DpdSuttaCitationCorrector`), backed by modular, reversible `DpdPhoneticPolicy` and `DpdValidVocabularyGuard` ([dpd_guard.py](deeper_dhamma/dpd_guard.py)) protecting valid Pāḷi forms and monastic names during post-processing, plus a live CLI progress bar with ETA on `python main.py postprocess --run`.
   - Automated word-timing array synchronization (`_sync_word_timings`) maintaining 1:1 parity with binary synchronization BLOBs (`words/<id>.bin`) when multi-word misrecognitions are merged into canonical tokens.
   - Deterministically compiled from pristine local upstream sources (`databases/sources/`) with authentic external links (`source_url`) and mirrored offline verification copies (`dist/sources/`, excluding local-only `dpd.db*`).
   - Five bitstream-verified offline authority reference texts stored with SHA-256 integrity hashes:
@@ -95,7 +95,7 @@ The entire application runs through `python main.py` with standard subcommands:
 python main.py search "hindrances OR obstacles"
 
 # 2. Transcribe Audio (single file, specific year, series, or full archive across MP3/M4A/etc.)
-python main.py transcribe --file C:\bswa\archive\deeperdhamma\2001\standalone\2001-08-15_the_five_hindrances_ajahn_brahm_15_august_2001.mp3
+python main.py transcribe --file C:\bswa\podcast\deeperdhamma\2001\standalone\2001-08-15_the_five_hindrances_ajahn_brahm_15_august_2001.mp3
 python main.py transcribe --year 2001 --limit 5
 python main.py transcribe --all                 # Transcribe all pending archive talks (MP3 & M4A)
 python main.py transcribe --id pb10484679 --refine-spans  # Stage 2a suspect-span large-v3 Pass 2 refinement
@@ -112,6 +112,12 @@ python main.py refine --run --id pb5847689     # Surgical Pass 2 refinement on a
 python main.py postprocess --run --dry-run    # Preview stutter dedup, collocations, and lexicon updates
 python main.py postprocess --run              # Apply non-destructive post-processing across stored talks
 python main.py postprocess -r --year 2006     # Re-process talks for a specific year or --id pbXXXX
+
+# 2d. Compare Transcript Snapshots & Audit Regressions (Read-Only)
+python main.py diff --list                                           # List archived snapshots in C:\bswa\site_data\
+python main.py diff --run --check-words                              # Diff latest snapshot vs. live DB (+ words_blob/VBR1 parity)
+python main.py diff --run --base 2026-12-07_v1796671399 --target live --check-words  # Diff specific baseline vs. live
+python main.py diff --run --id pb28872214 --json diff_report.json   # Inspect one talk and export JSON audit report
 
 # 3. Export Transcripts on demand
 python main.py export --list
@@ -134,7 +140,7 @@ python main.py lexicon --search "breathing mindfulness stillness"
 
 # 6. Autonomous Self-Correction & Synthetic Reference Curation
 python main.py curate --list            # List verified references and pending candidates
-python main.py curate C:\bswa\archive\deeperdhamma\1997\1997_9_day_retreat\1997-05-23_...mp3 --duration 300 --auto-approve
+python main.py curate C:\bswa\podcast\deeperdhamma\1997\1997_9_day_retreat\1997-05-23_...mp3 --duration 300 --auto-approve
 python main.py curate --approve 1997-05-23_1997_9_day_retreat_day_01_part_2_the_method_for_jhana_ajahn_brahmavamso
 
 # 7. Evaluate Accuracy against Gold-Standard Transcripts
@@ -187,7 +193,7 @@ deeper_dhamma/
 │   ├── pipeline_state.db       # Local operational state (normalized archive_roots/archive_files/episode_states FK schema)
 │   └── voiceprints.db          # Reference speaker embeddings gallery
 ├── deeper_dhamma/              # Consolidated Python package
-│   ├── config.py               # Model cache env vars, Windows CUDA DLLs & external archive path (C:\bswa\archive\deeperdhamma, overridable via DEEPER_DHAMMA_ARCHIVE_DIR)
+│   ├── config.py               # Model cache env vars, Windows CUDA DLLs & external archive path (C:\bswa\podcast\deeperdhamma, overridable via DEEPER_DHAMMA_ARCHIVE_DIR)
 │   ├── cli.py                  # Subcommand router
 │   ├── build_lexicon.py        # Deterministic lexicon compiler from databases/sources/
 │   ├── catalog.py              # Monastic catalog & era determination
@@ -199,6 +205,7 @@ deeper_dhamma/
 │   ├── prompt_policy.py        # Modular persistent per-window & title-enriched prompt policy
 │   ├── span_refine.py          # Opt-in Stage 2a suspect-span large-v3 Pass 2 refiner
 │   ├── refine.py               # Surgical in-place archive Pass 2 refiner (episode_raw_asr -> DB)
+│   ├── diff_audit.py           # Read-only corpus progress & regression diff auditor (main.py diff)
 │   ├── aligner.py              # Speaker assignment & monologue fast-path
 │   ├── postprocess.py          # Modular ASR post-processor (stutter dedup, collocations, phonetic)
 │   ├── formula_matcher.py      # Articulatory accent-folding Pali chant & Nikaya title matcher
@@ -239,6 +246,7 @@ deeper_dhamma/
 │   ├── test_prompt_policy.py   # Stage 1b persistent hotwords, sutta regex & scoped teacher tests
 │   ├── test_span_refine.py     # Stage 2a triage, context prompts, bounded propagation & splicing tests
 │   ├── test_refine.py          # Surgical archive refine dry-run, in-place commit & provenance tests
+│   ├── test_diff_audit.py      # Snapshot resolution, progress/regression scoring & CLI diff tests
 │   └── test_browser_e2e.py     # Consolidated Chrome & Firefox E2E tests (opt-in via `pytest -m browser`)
 ├── docs/
 │   ├── design/                 # Pipeline architecture & ASR benchmark specifications

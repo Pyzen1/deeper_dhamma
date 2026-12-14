@@ -12,7 +12,10 @@ from deeper_dhamma.span_refine import (
     SpanRefinementPolicy,
     _pass2_output_is_valid,
     build_dynamic_span_prompt,
+    count_canonical_formulas,
     detect_suspect_spans,
+    detect_suspect_word_windows,
+    find_malformed_mega_tokens,
     refine_suspect_spans,
 )
 
@@ -591,6 +594,164 @@ def test_pass2_output_is_valid_rejects_prompt_leak_hallucinations_truncation_and
         prompt=brahm_prompt,
     )
     assert not ok and reason == "repetition_loop"
+
+
+def test_formula_aware_triage_skips_resolved_chant_and_keeps_real_defects():
+    """Resolved canonical Pali chanting spans must not trigger Pass 2 even at low raw prob."""
+    policy = SpanRefinementPolicy(enabled=True)
+    resolved_chant = {
+        "start": 0.0,
+        "end": 22.0,
+        "raw_text": (
+            "Namo tasa bhagavato alahato sama sambuddhasa "
+            "Namo tasa bhagavato alahato sama sambuddhasa "
+            "Namo tasa bhagavato alahato sama sambuddhasa "
+            "Buddham Dhammam Sangham namassami"
+        ),
+        "text": (
+            "Namo tassa bhagavato arahato sammasambuddhassa "
+            "Namo tassa bhagavato arahato sammasambuddhassa "
+            "Namo tassa bhagavato arahato sammasambuddhassa "
+            "Buddham Dhammam Sangham namassami"
+        ),
+        "words": [
+            {"word": " Namo", "start": 0.0, "end": 1.0, "prob": 0.42},
+            {"word": " tasa", "start": 1.0, "end": 2.0, "prob": 0.41},
+            {"word": " bhagavato", "start": 2.0, "end": 3.4, "prob": 0.90},
+            {"word": " alahato", "start": 3.4, "end": 5.0, "prob": 0.40},
+            {"word": " sama", "start": 5.0, "end": 5.6, "prob": 0.44},
+            {"word": " sambuddhasa", "start": 5.6, "end": 7.0, "prob": 0.39},
+        ],
+    }
+    assert detect_suspect_spans([resolved_chant], policy=policy) == []
+
+    # Mixed chant + unresolved low-prob speech outside the chant still flags cleanly
+    mixed_seg = dict(resolved_chant)
+    mixed_seg["raw_text"] = resolved_chant["raw_text"] + " Look at Tatargata"
+    mixed_seg["text"] = resolved_chant["text"] + " Look at Tatargata"
+    mixed_seg["words"] = list(resolved_chant["words"]) + [
+        {"word": " Look", "start": 22.1, "end": 22.4, "prob": 0.95},
+        {"word": " at", "start": 22.4, "end": 22.6, "prob": 0.95},
+        {"word": " Tatargata", "start": 22.6, "end": 23.5, "prob": 0.38},
+    ]
+    spans = detect_suspect_spans([mixed_seg], policy=policy)
+    assert len(spans) == 1
+
+
+def test_pause_safe_clause_splitting_avoids_mid_chant_18s_cut():
+    """Continuous 22s chant without a 0.35s pause must not be chopped mid-word at 18.0s."""
+    # Simulate pb28872214 Turn 0 timing (0..22s zero-gap chant, then pause before English)
+    chant_tokens = [
+        ("Namo", 0.0, 0.98, 0.73), ("tasa", 0.98, 2.0, 0.63), ("bhagavato", 2.0, 3.46, 0.92),
+        ("alahato", 3.46, 5.02, 0.82), ("sama", 5.02, 5.68, 0.66), ("sambuddhasa", 5.68, 7.04, 0.73),
+        ("Namo", 7.04, 7.56, 0.67), ("tasa", 7.56, 8.40, 0.99), ("bhagavato", 8.40, 9.90, 0.99),
+        ("alahato", 9.90, 10.98, 0.99), ("sama", 10.98, 11.54, 0.83), ("sambuddhasa", 11.54, 13.02, 0.99),
+        ("Namo", 13.02, 14.04, 0.51), ("tasa", 14.04, 14.94, 0.99), ("bhagavato", 14.94, 16.08, 0.99),
+        ("alahato", 16.08, 17.56, 0.99), ("sama", 17.56, 18.22, 0.97), ("sambuddhasa", 18.22, 19.56, 0.31),
+        ("buddham", 19.56, 20.10, 0.30), ("dhammam", 20.10, 20.52, 0.30), ("sangham", 20.52, 21.00, 0.32),
+        ("namassami", 21.00, 21.98, 0.29),
+    ]
+    words = [
+        {"word": (" " + t if i else t), "start": st, "end": en, "prob": pr}
+        for i, (t, st, en, pr) in enumerate(chant_tokens)
+    ]
+    turn = {
+        "start": 0.0,
+        "end": 21.98,
+        "raw_text": " ".join(t for t, _, _, _ in chant_tokens),
+        "text": " ".join(t for t, _, _, _ in chant_tokens),
+        "raw_words": words,
+        "words": [dict(w) for w in words],
+    }
+    # Resolved chant is skipped entirely
+    assert detect_suspect_word_windows(turn, policy=SpanRefinementPolicy(enabled=True)) == []
+
+    # Even if an unresolvable distortion is placed at 19.56s inside the continuous chant,
+    # the window must NOT start at 18.22s mid-formula; it keeps the whole continuous chant intact.
+    words[18] = {"word": " Tatargata", "start": 19.56, "end": 20.10, "prob": 0.30}
+    turn["raw_text"] = " ".join(w["word"].strip() for w in words)
+    turn["text"] = turn["raw_text"]
+    wins = detect_suspect_word_windows(turn, policy=SpanRefinementPolicy(enabled=True))
+    assert len(wins) == 1
+    assert wins[0]["word_start_idx"] == 0
+    assert wins[0]["start"] == 0.0
+
+
+def test_chant_aware_dynamic_prompt_prioritizes_formulas_without_meditation_bleed():
+    lex_db = BuddhismLexiconDatabase()
+    chant_prompt = build_dynamic_span_prompt(
+        lexicon_db=lex_db,
+        neighbor_text="Namo tasa bhagavato alahato sama sambuddhasa",
+        teacher_slugs=["ajahn_brahm"],
+        episode_title="2026 Rains Retreat (11/12) | Bamboozled Bliss | Ajahn Brahm",
+        max_terms=20,
+    )
+    assert "Namo tassa bhagavato arahato sammasambuddhassa" in chant_prompt
+    assert "Buddham Dhammam Sangham namassami" in chant_prompt
+    assert "Ajahn Brahm" in chant_prompt
+    assert "anapanasati" not in chant_prompt.lower()
+    assert "nimitta" not in chant_prompt.lower()
+
+
+def test_pass2_output_is_valid_rejects_mega_tokens_formula_regression_and_low_prob_degradation():
+    brahm_prompt = "Ajahn Brahm, Dhamma, Sangha, samadhi, anapanasati, nimitta"
+
+    # 1. Hyphenated phonetic glob (pb28872214 Turn 0) rejected; normal English hyphenations allowed
+    assert find_malformed_mega_tokens("out-of-the-body H-E-A-V-E-N stay-in-your-seat") == []
+    assert find_malformed_mega_tokens("maha-sambuddha-sabuddhan-dhamman-sangha-namassa-ami") == [
+        "maha-sambuddha-sabuddhan-dhamman-sangha-namassa-ami"
+    ]
+    assert find_malformed_mega_tokens("samasambuddhasabuddhamdhammamsangam") == [
+        "samasambuddhasabuddhamdhammamsangam"
+    ]
+    assert find_malformed_mega_tokens("A.T.P.S.O.B.H.R.Y.A.W.A.R.H.A.N.S.A.M.A.S.A.M.B.U.T.O") == [
+        "A.T.P.S.O.B.H.R.Y.A.W.A.R.H.A.N.S.A.M.A.S.A.M.B.U.T.O"
+    ]
+
+    for bad_p2 in [
+        "Namo tasa bhagavato alahato sama maha-sambuddha-sabuddhan-dhamman-sangha-namassa-ami",
+        "Namo tasa bhagavato alahato samasambuddhasabuddhamdhammamsangam namasami",
+        "Namo tasa bhagavato alahato A.T.P.S.O.B.H.R.Y.A.W.A.R.H.A.N.S.A.M.A.S.A.M.B.U.T.O",
+    ]:
+        ok, reason = _pass2_output_is_valid(
+            [{"text": "Namo tasa bhagavato alahato sama sambuddhasa Buddham Dhammam Sangham namassami"}],
+            [{"text": bad_p2}],
+            prompt=brahm_prompt,
+        )
+        assert not ok and reason == "malformed_mega_token"
+
+    # 2. Formula regression (pb21017723: Namo Tassa lost to 'samadhi, anapanasati')
+    assert count_canonical_formulas("Namo tassa bhagavato arahato sammasambuddhassa") == 1
+    ok, reason = _pass2_output_is_valid(
+        [{"text": "Namo tasa bhagavato alahato sama sambuddhasa Namo tasa bhagavato alahato sama sambuddhasa"}],
+        [{"text": "Namo tassa bhagavato arahato sammasambuddhassa Namo tasa bhagavato ala-hatu dhamma"}],
+        prompt=brahm_prompt,
+    )
+    assert not ok and reason == "formula_regression"
+
+    # 3. Severe low-confidence OOV degradation rejected when Pass 2 introduces <0.15 prob long OOV
+    ok, reason = _pass2_output_is_valid(
+        [{
+            "text": "sotapanna sakadagami anagami arahat",
+            "words": [
+                {"word": "sotapanna", "start": 0.0, "end": 0.5, "prob": 0.45},
+                {"word": " sakadagami", "start": 0.5, "end": 1.0, "prob": 0.45},
+                {"word": " anagami", "start": 1.0, "end": 1.5, "prob": 0.45},
+                {"word": " arahat", "start": 1.5, "end": 2.0, "prob": 0.45},
+            ],
+        }],
+        [{
+            "text": "sotapanna sakadagaminoanagami arahat",
+            "words": [
+                {"word": "sotapanna", "start": 0.0, "end": 0.5, "prob": 0.90},
+                {"word": " sakadagaminoanagami", "start": 0.5, "end": 1.5, "prob": 0.08},
+                {"word": " arahat", "start": 1.5, "end": 2.0, "prob": 0.90},
+            ],
+        }],
+        prompt=brahm_prompt,
+    )
+    assert not ok and reason == "low_prob_degradation"
+
 
 
 

@@ -836,7 +836,7 @@ def test_pipeline_state_legacy_schema_migration(tmp_path: Path):
             );
             """
         )
-        shared_fp = r"C:\bswa\archive\deeperdhamma\2012\standalone\2012-01-01_talk.mp3"
+        shared_fp = r"C:\bswa\podcast\deeperdhamma\2012\standalone\2012-01-01_talk.mp3"
         conn.execute(
             """
             INSERT INTO episode_states (
@@ -895,3 +895,31 @@ def test_pipeline_state_legacy_schema_migration(tmp_path: Path):
         assert c2.execute("PRAGMA foreign_key_check;").fetchall() == []
         assert c2.execute("SELECT COUNT(*) FROM archive_files;").fetchone()[0] == 1
         assert c2.execute("SELECT COUNT(*) FROM episode_states;").fetchone()[0] == 2
+
+
+def test_pipeline_state_seeds_all_feed_roots_and_check_preflight(tmp_path: Path):
+    """Verifies default seeding of deeperdhamma & bswa_podcast roots and direct check_preflight."""
+    pdb = PipelineStateDatabase(tmp_path / "seeded_pipe.db")
+    roots = {r["slug"]: r["root_path"] for r in pdb.list_archive_roots()}
+    assert "deeperdhamma" in roots
+    assert "bswa_podcast" in roots
+
+    can_run, reason = pdb.check_preflight("pb_clean", operation="download")
+    assert can_run is True
+    assert reason is None
+
+    pdb.record_error(
+        episode_id="pb_404",
+        error_message="HTTP Error 404: Removed from CDN by host",
+        operation="download",
+        filepath=r"C:\bswa\podcast\bswa\2026\standalone\2026-01-01_test.mp3",
+        title="Removed Talk",
+    )
+    can_run_err, err_reason = pdb.check_preflight("pb_404", operation="download")
+    assert can_run_err is False
+    assert "404" in (err_reason or "")
+
+    can_retry, retry_reason = pdb.check_preflight("pb_404", operation="download", retry_errors=True)
+    assert can_retry is True
+    assert "cleared_for_retry" in (retry_reason or "")
+    assert pdb.get_error("pb_404") is None

@@ -139,7 +139,7 @@ While consolidating these files under a single `databases/` folder makes discove
 ```
 
 * **Key Tables:**
-  * `archive_roots`: Canonical archive base directories keyed by `slug` (`'deeperdhamma'` -> `C:\bswa\archive\deeperdhamma`, extensible to additional feeds such as `'bswa_podcast'`). Relocating an archive root via `register_archive_root(slug, root_path)` updates every derived path in one row.
+  * `archive_roots`: Canonical archive base directories keyed by `slug` (`'deeperdhamma'` -> `C:\bswa\podcast\deeperdhamma`, `'bswa_podcast'` -> `C:\bswa\podcast\bswa`). Relocating an archive root via `register_archive_root(slug, root_path)` updates every derived path in one row.
   * `archive_files`: Deduplicated relative file paths (`archive_root_id`, `relative_path`, `filename_stem`) with `UNIQUE(archive_root_id, relative_path)`.
   * `episode_states`: Per-episode operational state (`episode_uid`, `archive_file_id` FK -> `archive_files(id)`, `is_transcribed`, `is_excluded`, `exclusion_reason`, `last_error*`, `asr_pipeline_version`, `asr_metadata_json`). Decoupling local operational state from `dhamma_transcripts.db` ensures the domain database contains only genuinely transcribed talks and is always ready for static web publication without post-hoc scrubbing.
   * `episode_raw_asr`: Zlib-compressed pristine pre-postprocessing ASR segments and word probabilities (`episode_state_id` FK UNIQUE -> `episode_states(id) ON DELETE CASCADE`).
@@ -197,6 +197,7 @@ While `buddhism_lexicon.db`, `voiceprints.db`, `pipeline_state.db`, and `dhamma_
 
 * **Why Shard & Compress for Web?** The browser is 100% read-only (zero write lock contention) and does not perform acoustic inference or local filesystem operations (`voiceprints.db` and `pipeline_state.db` are excluded). Splitting `dhamma_transcripts.db` + `buddhism_lexicon.db` into a compact `core.db.gz` (~3.14 MB gzipped) plus sharded `talks_1..4.db.gz` and `words_1..4.db.gz` allows fast initial boot (loading core search & metadata immediately) while hydrating dialogue turns and word-sync shards in OPFS/IndexedDB.
 * **Cache Validation**: Each build stamps a Unix timestamp into `PRAGMA user_version` and emits `db_manifest.json` (`sharded_v1`) with per-shard `sha256` checksums and versions so `db_worker.js` can detect updates and atomically hot-swap changed shards (retaining a `Range: bytes=0-99` probe on `./dhamma_web.db` only as a legacy fallback).
+* **Site-Data Version Archiving**: Before overwriting production `dist/`, `compile_sharded_static_databases()` automatically archives the outgoing shard bundle (`db_manifest.json`, `core.db.gz`, `talks_*.db.gz`, `words_*.db.gz`) into `C:\bswa\site_data\<yyyy-mm-dd>_v<version>\` (override via `DEEPER_DHAMMA_SITE_DATA_ARCHIVE_DIR`), deduplicated by `corpus_sha256` and retaining the 5 most recent unique prior builds.
 
 ## Serverless Web Architecture: Pure SQLite WASM & Service Worker
 
