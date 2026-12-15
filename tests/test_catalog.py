@@ -176,3 +176,47 @@ def test_parse_series_info_patterns():
     assert s3["expected_parts"] is None
 
     assert parse_series_info("Happiness and Peace | Ajahn Brahm", "20240101") is None
+
+
+def test_is_english_talk_allows_thai_forest_tradition_talks():
+    """English talks referencing the Thai Forest Tradition must not be rejected as non-English."""
+    from deeper_dhamma.catalog import is_english_talk
+
+    assert is_english_talk("The Thai Forest Tradition: A Modern Buddhist Renaissance | Steven Towler") is True
+    assert is_english_talk("Venerable Kassapa | Thai Tradition Sources | Monday Night Meditation") is True
+    assert is_english_talk("Dhamma Talk in Thai | Ajahn Brahm") is False
+    assert is_english_talk("Finding Meaning in Uncertainty (talk with a Chinese translator) | Ajahn Brahmavamso") is False
+
+
+def test_identify_bswa_teachers_diacritics_and_pali_false_positive_guards():
+    """Verifies diacritic folding, BSWA monastic/lay additions, and Pali word guards."""
+    from deeper_dhamma.catalog import identify_all_teachers, identify_primary_teacher
+
+    # Diacritic folding and spelling variants
+    assert identify_primary_teacher("Mindfulness | Venerable Rādha | 2024") == ("venerable_radha", "Venerable Radha")
+    assert identify_primary_teacher("Clarity | Venerable Jhāyako") == ("venerable_jhayako", "Venerable Jhayako")
+    assert identify_primary_teacher("Restoring the Sangha - Ayya Tathālokā") == ("ayya_tathaaloka", "Ayya Tathaaloka")
+    assert identify_all_teachers("Opening Talk | Venerables Candā and Upekkhā") == [
+        ("ajahn_canda", "Ajahn Canda"),
+        ("venerable_upekkha", "Venerable Upekkha"),
+    ]
+    assert identify_primary_teacher("Power of the Mind | Ajahn Brahamvamso") == ("ajahn_brahm", "Ajahn Brahm")
+    assert identify_primary_teacher("Friday Meditation | AjahnBrahm") == ("ajahn_brahm", "Ajahn Brahm")
+    assert identify_primary_teacher("Friday Guided Meditation | Ajahn Brahmi") == ("ajahn_brahm", "Ajahn Brahm")
+
+    # New BSWA monastics & lay teachers
+    assert identify_primary_teacher("Wise Attention | Ajahn Nyanadhammo") == ("ajahn_nyanadhammo", "Ajahn Nyanadhammo")
+    assert identify_primary_teacher("Mindfulness | Ajahn Sampasadana") == ("ajahn_sampasadana", "Ajahn Sampasadana")
+    assert identify_primary_teacher("Helpful | Venerable Jenti") == ("ajahn_jenti", "Ajahn Jenti")
+    assert identify_primary_teacher("Giving From The Heart - Bhikkhu Mettaji") == ("venerable_mettaji", "Venerable Mettaji")
+    assert identify_primary_teacher("Sutta Q&A | Venerable Patipada") == ("venerable_patipada", "Venerable Patipada")
+    assert identify_primary_teacher("Re-normalisation | Denis Sheppard | BM") == ("dennis_sheppard", "Dennis Sheppard")
+    assert identify_primary_teacher("Meditation | Steven Towler") == ("steven_towler", "Steven Towler")
+    assert identify_primary_teacher("Right View | Viveka | The Armadale Meditation Group") == ("upasika_viveka", "Upasika Viveka")
+    assert identify_primary_teacher("Inner Peace | Sandra Henville") == ("sandra_henville", "Sandra Henville")
+
+    # Common Pali words in talk subjects must NOT trigger false-positive teacher attribution
+    assert identify_primary_teacher("On Upekkha and Equanimity | 12 May 2020") == ("unknown_teacher", "Unknown Teacher")
+    assert identify_primary_teacher("The Patipada of Practice | Guided Talk") == ("unknown_teacher", "Unknown Teacher")
+    assert identify_primary_teacher("Nirodha and Cessation | Friday Evening") == ("unknown_teacher", "Unknown Teacher")
+    assert identify_primary_teacher("On Viveka (Seclusion) | Meditation") == ("unknown_teacher", "Unknown Teacher")

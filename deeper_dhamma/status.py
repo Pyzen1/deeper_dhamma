@@ -12,7 +12,14 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-from deeper_dhamma.config import ARCHIVE_DIR, CATALOG_PATH, ARCHIVE_LOG_PATH, TRANSCRIPTS_DB_PATH
+from deeper_dhamma.config import (
+    ARCHIVE_DIR,
+    ARCHIVE_LOG_PATH,
+    CATALOG_PATH,
+    DEFAULT_FEED,
+    TRANSCRIPTS_DB_PATH,
+    get_feed_config,
+)
 from deeper_dhamma.catalog import (
     determine_era,
     identify_primary_teacher,
@@ -53,11 +60,22 @@ def collect_status(
     catalog_path: Path = CATALOG_PATH,
     archive_log_path: Path = ARCHIVE_LOG_PATH,
     year_filter: Optional[int] = None,
+    feed: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Collects comprehensive statistics across catalog, archive, and database,
     strictly aligned with deeper_dhamma.catalog matching logic.
     """
+    feed_cfg = get_feed_config(feed) if feed else None
+    if feed_cfg is not None:
+        if archive_dir == ARCHIVE_DIR:
+            archive_dir = Path(feed_cfg["archive_dir"])
+        if catalog_path == CATALOG_PATH:
+            catalog_path = Path(feed_cfg["catalog_path"])
+        if archive_log_path == ARCHIVE_LOG_PATH:
+            archive_log_path = Path(feed_cfg["archive_log_path"])
+    feed_slug = str(feed_cfg["slug"]) if feed_cfg is not None else None
+    feed_name = str(feed_cfg["name"]) if feed_cfg is not None else "BSWA Deeper Dhamma"
     # ---------------------------------------------------------
     # 1. Read archive.log (records completed downloads)
     # ---------------------------------------------------------
@@ -99,7 +117,7 @@ def collect_status(
             tdb = TranscriptDatabase(db_path=db_path)
             pipeline_db = tdb.pipeline_db
             fp_map = pipeline_db.get_filepath_map()
-            raw_excluded = pipeline_db.get_excluded_episodes()
+            raw_excluded = pipeline_db.get_excluded_episodes(archive_root_slug=feed_slug)
             for ex in raw_excluded:
                 ey = int(ex.get("year") or 0)
                 if not ey and ex.get("filepath"):
@@ -121,16 +139,31 @@ def collect_status(
                         excluded_stems.add(ex_fn)
 
             with tdb._get_connection() as conn:
-                rows = conn.execute(
-                    "SELECT id, title, year, date, primary_teacher, primary_display, duration_sec FROM episodes WHERE is_transcribed = 1 ORDER BY date ASC;"
-                ).fetchall()
+                ep_cols = {r[1] for r in conn.execute("PRAGMA table_info(episodes);").fetchall()}
+                archive_id = tdb._resolve_archive_id(conn, feed_slug) if (feed_slug and "archive_id" in ep_cols) else None
+
+                if archive_id is not None:
+                    rows = conn.execute(
+                        "SELECT id, title, year, date, primary_teacher, primary_display, duration_sec FROM episodes WHERE is_transcribed = 1 AND archive_id = ? ORDER BY date ASC;",
+                        (archive_id,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT id, title, year, date, primary_teacher, primary_display, duration_sec FROM episodes WHERE is_transcribed = 1 ORDER BY date ASC;"
+                    ).fetchall()
                 db_episodes = [dict(r) for r in rows]
                 for ep in db_episodes:
                     ep["filepath"] = fp_map.get(ep["id"])
 
-                res_rows = conn.execute(
-                    "SELECT id, title, primary_display FROM episodes WHERE primary_teacher != 'unknown_teacher' AND primary_display IS NOT NULL;"
-                ).fetchall()
+                if archive_id is not None:
+                    res_rows = conn.execute(
+                        "SELECT id, title, primary_display FROM episodes WHERE archive_id = ? AND primary_teacher != 'unknown_teacher' AND primary_display IS NOT NULL;",
+                        (archive_id,),
+                    ).fetchall()
+                else:
+                    res_rows = conn.execute(
+                        "SELECT id, title, primary_display FROM episodes WHERE primary_teacher != 'unknown_teacher' AND primary_display IS NOT NULL;"
+                    ).fetchall()
                 for r in res_rows:
                     disp = r["primary_display"]
                     db_resolved_teachers[r["id"]] = disp
@@ -143,18 +176,37 @@ def collect_status(
                     if r["title"]:
                         db_resolved_teachers[clean_slug(r["title"])] = disp
 
-                cur = conn.execute("SELECT COUNT(*) FROM speech_segments;")
+                if archive_id is not None:
+                    cur = conn.execute(
+                        "SELECT COUNT(*) FROM speech_segments s JOIN episodes e ON e.id = s.episode_id WHERE e.archive_id = ?;",
+                        (archive_id,),
+                    )
+                else:
+                    cur = conn.execute("SELECT COUNT(*) FROM speech_segments;")
                 seg_row = cur.fetchone()
                 if seg_row:
                     total_db_segments = seg_row[0]
 
-                ep_year_map = {
-                    r["id"]: r["year"]
-                    for r in conn.execute("SELECT id, year FROM episodes;").fetchall()
-                }
+                if archive_id is not None:
+                    ep_year_map = {
+                        r["id"]: r["year"]
+                        for r in conn.execute(
+                            "SELECT id, year FROM episodes WHERE archive_id = ?;",
+                            (archive_id,),
+                        ).fetchall()
+                    }
+                else:
+                    ep_year_map = {
+                        r["id"]: r["year"]
+                        for r in conn.execute("SELECT id, year FROM episodes;").fetchall()
+                    }
 
             error_years = Counter()
             for ed in pipeline_db.list_errors():
+                if feed_slug and ed.get("archive_root_slug") and ed.get("archive_root_slug") != feed_slug:
+                    continue
+                if feed_slug and not ed.get("archive_root_slug") and ed.get("id") not in ep_year_map:
+                    continue
                 ey = ep_year_map.get(ed["id"], 0) or 0
                 ed["year"] = ey
                 if not ey and ed.get("filepath"):
@@ -403,6 +455,9 @@ def collect_status(
             "count": len(excluded_episodes),
             "episodes": excluded_episodes,
         },
+        "feed": feed_slug or DEFAULT_FEED,
+        "feed_name": feed_name,
+        "archive_dir": archive_dir,
         "all_years": all_years,
         "all_teachers": all_teachers,
         "year_filter": year_filter,
@@ -420,6 +475,8 @@ def print_summary(data: Dict[str, Any]) -> None:
     arch = data["archive_disk"]
     tr = data["transcripts"]
     yf = data["year_filter"]
+    feed_slug = data.get("feed") or DEFAULT_FEED
+    feed_name = data.get("feed_name") or "BSWA Deeper Dhamma"
 
     year_label = f" (Year {yf})" if yf else ""
     arch_gb = arch["total_bytes"] / (1024 ** 3)
@@ -431,13 +488,15 @@ def print_summary(data: Dict[str, Any]) -> None:
     sync_bar = make_progress_bar(cat["synced_count"], cat["total_in_scope"], width=18)
     tr_bar = make_progress_bar(arch["transcribed_on_disk"], cov_denom, width=18)
 
+    sync_cmd = "python main.py sync --all" if feed_slug == DEFAULT_FEED else f"python main.py sync --feed {feed_slug} --all"
+
     print("=" * 80)
-    print(f"BSWA Deeper Dhamma: Transcription Progress & Archive Status{year_label}")
+    print(f"{feed_name}: Transcription Progress & Archive Status{year_label}")
     print("=" * 80)
     print("Podcast Catalog & Audio Archive Sync:")
     print(f"  - Feed Catalog Total:       {cat['total_raw']:,} published talks ({cat['total_in_scope']:,} in scope, {cat['non_english']} non-English)")
     print(f"  - Catalog Sync Status:      {cat['synced_count']:,} / {cat['total_in_scope']:,} synced {sync_bar}")
-    print(f"  - Pending Audio Downloads:  {cat['pending_download_count']:,} talks (fetch with: python main.py sync --all)")
+    print(f"  - Pending Audio Downloads:  {cat['pending_download_count']:,} talks (fetch with: {sync_cmd})")
     print(f"  - Audio Files on Disk:      {arch['total_files']:,} files ({arch['mp3_files']:,} MP3, {arch['m4a_files']:,} M4A | {arch_gb:.2f} GB)")
 
     print("\nTranscription & Processing Health:")
@@ -617,8 +676,9 @@ def print_pending_files(data: Dict[str, Any], limit: int = 25) -> None:
         return
 
     sample = pending[:limit]
+    base_archive_dir = Path(data.get("archive_dir") or ARCHIVE_DIR)
     for idx, item in enumerate(sample, 1):
-        rel = item["path"].relative_to(ARCHIVE_DIR) if item["path"].is_relative_to(ARCHIVE_DIR) else item["path"]
+        rel = item["path"].relative_to(base_archive_dir) if item["path"].is_relative_to(base_archive_dir) else item["path"]
         print(f"  {idx:>2}. [{item['year']}] {rel.name} ({item['teacher']})")
 
     if len(pending) > limit:

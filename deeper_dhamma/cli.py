@@ -42,9 +42,12 @@ from deeper_dhamma.config import (
     DEFAULT_WEB_HOST,
     DEFAULT_WEB_PORT,
     DIST_DIR,
+    DIST_SITES_DIR,
     PODCAST_FEEDS,
     SITE_DATA_ARCHIVE_DIR,
     TRANSCRIPTS_DB_PATH,
+    get_feed_config,
+    get_site_config,
 )
 from deeper_dhamma.audio import discover_audio_files
 from deeper_dhamma.storage import TranscriptDatabase, format_export_filename
@@ -88,16 +91,92 @@ def cmd_sync(args):
 
 def cmd_voiceprints(args):
     """Builds, lists, or inspects reference speaker embeddings."""
+    from datetime import datetime, timezone
     from deeper_dhamma.voiceprints import (
         VoiceprintDatabase,
         bootstrap_voiceprints,
+        compute_known_teachers_signature,
         inspect_unknown_audio,
     )
 
+    raw_feed = getattr(args, "feed", None)
+    explicit_feed = raw_feed.strip() if isinstance(raw_feed, str) and raw_feed.strip() else None
+    raw_arch_dir = getattr(args, "archive_dir", None)
+
+    identify_slug = getattr(args, "identify", None)
+    if identify_slug:
+        new_name = getattr(args, "name", None)
+        merge_target = getattr(args, "merge_into", None)
+        explicit_new_slug = getattr(args, "new_slug", None)
+        explicit_role = getattr(args, "role", None)
+        if not new_name and not merge_target and not explicit_new_slug:
+            print("[-] --identify requires --name, --new-slug, or --merge-into.")
+            sys.exit(1)
+
+        tdb = TranscriptDatabase()
+        vp_db = VoiceprintDatabase()
+        try:
+            res = tdb.rename_speaker(
+                old_slug=identify_slug,
+                new_display_name=new_name,
+                new_slug=explicit_new_slug,
+                new_role=explicit_role,
+                merge_into_slug=merge_target,
+            )
+        except ValueError as err:
+            print(f"[-] {err}")
+            sys.exit(1)
+
+        vp_updated = vp_db.rename_speaker(
+            old_slug=identify_slug,
+            new_slug=res["new_slug"],
+            new_display_name=res["new_display_name"],
+            new_role=res["new_role"],
+        )
+        action = "Merged" if res.get("merged") else "Renamed"
+        print(
+            f"[✓] {action} speaker '{res['old_slug']}' -> '{res['new_slug']}' "
+            f"('{res['new_display_name']}', role={res['new_role']}): "
+            f"{res['segments_updated']} segment(s), {res['episodes_updated']} episode(s), "
+            f"{vp_updated} voiceprint(s) updated."
+        )
+        print("[*] Run `python main.py web --build` when ready to refresh static site shards.")
+        return
+
+    if getattr(args, "list_unknowns", False):
+        tdb = TranscriptDatabase()
+        vp_db = VoiceprintDatabase()
+        db_unks = {u["slug"]: u for u in tdb.list_unknown_speakers()}
+        vp_unks = {u["slug"]: u for u in vp_db.list_unknown_speakers()}
+        all_slugs = sorted(
+            set(db_unks) | set(vp_unks),
+            key=lambda s: (0, int(s.split("_")[1])) if s.startswith("unknown_") and s.split("_")[1].isdigit() else (1, s),
+        )
+        print(f"\n[*] Persistent unidentified speakers: {len(all_slugs)}")
+        if not all_slugs:
+            print("    (None enrolled yet.)\n")
+            return
+        for slug in all_slugs:
+            du = db_unks.get(slug, {})
+            vu = vp_unks.get(slug, {})
+            disp = du.get("display_name") or vu.get("display_name") or slug
+            ep_cnt = du.get("episode_count", 0)
+            seg_cnt = du.get("segment_count", 0)
+            vp_cnt = vu.get("sample_count", 0)
+            print(f"  - {slug:<14} ({disp}): {ep_cnt} episode(s), {seg_cnt} segment(s), {vp_cnt} voiceprint(s)")
+            for ep in du.get("episodes", [])[:3]:
+                print(f"      * [{ep['id']}] {ep['title']}")
+        print()
+        return
+
     if getattr(args, "inspect_unknown", False):
+        feed_slug = explicit_feed or DEFAULT_FEED
+        feed_cfg = get_feed_config(feed_slug)
+        archive_dir = Path(raw_arch_dir) if raw_arch_dir else Path(feed_cfg["archive_dir"])
         print("=" * 80)
-        print("BSWA Deeper Dhamma: Voiceprint Speaker Identification on Unknown Audio")
+        print(f"BSWA Deeper Dhamma: Voiceprint Speaker Identification on Unknown Audio ({feed_slug})")
         print("=" * 80)
+        print(f"[*] Feed archive:         {feed_cfg['name']} ({archive_dir})")
         print(f"[*] Confidence threshold: {args.threshold:.2f}")
         print(f"[*] Acoustic scan window: up to {args.max_scan_duration:.0f}s (stride: {args.stride:.0f}s)")
         print(f"[*] Compute device:       {args.device}")
@@ -106,14 +185,27 @@ def cmd_voiceprints(args):
         print("-" * 80)
 
         results = inspect_unknown_audio(
-            archive_dir=args.archive_dir,
+            archive_dir=archive_dir,
             threshold=args.threshold,
             stride_sec=args.stride,
             max_scan_sec=args.max_scan_duration,
             limit=args.limit,
             device=args.device,
             update_db=not getattr(args, "dry_run", False),
+            feed=feed_slug,
         )
+
+        if not getattr(args, "dry_run", False) and not getattr(args, "limit", None) and archive_dir.exists():
+            vp_db = VoiceprintDatabase()
+            if vp_db.count_voiceprints() > 0:
+                vp_db.upsert_archive_state(
+                    archive_slug=feed_slug,
+                    archive_dir=archive_dir,
+                    teachers_signature=compute_known_teachers_signature(),
+                    audio_file_count=len(discover_audio_files(archive_dir)),
+                    enrolled_teachers=vp_db.count_teachers(),
+                    unknown_inspected_at=datetime.now(timezone.utc).isoformat(),
+                )
 
         if not results:
             print("[✓] No unknown audio files to inspect.")
@@ -141,13 +233,78 @@ def cmd_voiceprints(args):
         return
 
     if args.rebuild:
-        print("[*] Rebuilding voiceprints gallery from audio archive...")
-        count = bootstrap_voiceprints(
-            archive_dir=args.archive_dir,
-            samples_per_teacher_era=args.samples_per_cluster,
-            device=args.device,
-        )
-        print(f"[✓] Voiceprint gallery populated with {count} embeddings.")
+        vp_db = VoiceprintDatabase()
+        teachers_sig = compute_known_teachers_signature()
+        sample_duration_sec = float(getattr(args, "sample_duration", 12.0))
+        vad_trim = not getattr(args, "no_vad_trim", False)
+        min_clip_purity = float(getattr(args, "min_clip_purity", 0.40))
+        if explicit_feed:
+            feed_cfg = get_feed_config(explicit_feed)
+            archive_dir = Path(raw_arch_dir) if raw_arch_dir else Path(feed_cfg["archive_dir"])
+            print(f"[*] Appending voiceprints for '{explicit_feed}' from {archive_dir} (preserving existing gallery)...")
+            count = bootstrap_voiceprints(
+                archive_dir=archive_dir,
+                samples_per_teacher_era=args.samples_per_cluster,
+                sample_duration_sec=sample_duration_sec,
+                device=args.device,
+                clear_existing=False,
+                vad_trim=vad_trim,
+                min_clip_purity=min_clip_purity,
+            )
+            if archive_dir.exists():
+                vp_db.upsert_archive_state(
+                    archive_slug=explicit_feed,
+                    archive_dir=archive_dir,
+                    teachers_signature=teachers_sig,
+                    audio_file_count=len(discover_audio_files(archive_dir)),
+                    enrolled_teachers=vp_db.count_teachers(),
+                )
+            print(f"[✓] Added {count} net voiceprint embedding(s) for '{explicit_feed}'.")
+            return
+
+        if raw_arch_dir:
+            print(f"[*] Rebuilding voiceprints gallery from {raw_arch_dir}...")
+            count = bootstrap_voiceprints(
+                archive_dir=raw_arch_dir,
+                samples_per_teacher_era=args.samples_per_cluster,
+                sample_duration_sec=sample_duration_sec,
+                device=args.device,
+                clear_existing=True,
+                vad_trim=vad_trim,
+                min_clip_purity=min_clip_purity,
+            )
+            print(f"[✓] Voiceprint gallery populated with {count} embeddings.")
+            return
+
+        print("[*] Rebuilding voiceprints gallery across all configured archives...")
+        ordered_feeds = [DEFAULT_FEED] + [s for s in sorted(PODCAST_FEEDS) if s != DEFAULT_FEED]
+        first_written = True
+        total_count = 0
+        for f_slug in ordered_feeds:
+            f_dir = Path(PODCAST_FEEDS[f_slug]["archive_dir"])
+            if not f_dir.exists():
+                print(f"[-] Skipping '{f_slug}' (directory missing: {f_dir}).")
+                continue
+            print(f"  -> Scanning '{f_slug}' ({f_dir})...")
+            added = bootstrap_voiceprints(
+                archive_dir=f_dir,
+                samples_per_teacher_era=args.samples_per_cluster,
+                sample_duration_sec=sample_duration_sec,
+                device=args.device,
+                clear_existing=first_written,
+                vad_trim=vad_trim,
+                min_clip_purity=min_clip_purity,
+            )
+            first_written = False
+            total_count += added
+            vp_db.upsert_archive_state(
+                archive_slug=f_slug,
+                archive_dir=f_dir,
+                teachers_signature=teachers_sig,
+                audio_file_count=len(discover_audio_files(f_dir)),
+                enrolled_teachers=vp_db.count_teachers(),
+            )
+        print(f"[✓] Voiceprint gallery populated with {total_count} net embeddings.")
         return
 
     # List mode
@@ -196,7 +353,12 @@ def cmd_transcribe(args):
     from deeper_dhamma.pipeline import TranscriptionPipeline
     from deeper_dhamma.storage import TranscriptDatabase, format_export_filename
 
-    archive_dir = Path(args.archive_dir)
+    raw_feed = getattr(args, "feed", DEFAULT_FEED)
+    feed_slug = raw_feed if isinstance(raw_feed, str) and raw_feed.strip() else DEFAULT_FEED
+    feed_cfg = get_feed_config(feed_slug)
+    raw_arch_dir = getattr(args, "archive_dir", None)
+    archive_dir = Path(raw_arch_dir) if raw_arch_dir else Path(feed_cfg["archive_dir"])
+    catalog_path = Path(feed_cfg["catalog_path"])
     tdb = TranscriptDatabase()
     target_id_flag = getattr(args, "id", None)
     is_explicit_id = bool(target_id_flag)
@@ -213,7 +375,10 @@ def cmd_transcribe(args):
                     target_ids.append(piece.strip())
 
         for tid in target_ids:
-            audio_path, err = tdb.resolve_audio_path(tid, archive_dir=archive_dir)
+            if feed_slug != DEFAULT_FEED:
+                audio_path, err = tdb.resolve_audio_path(tid, archive_dir=archive_dir, catalog_path=catalog_path)
+            else:
+                audio_path, err = tdb.resolve_audio_path(tid, archive_dir=archive_dir)
             if err:
                 print(f"[-] {err}")
                 sys.exit(1)
@@ -248,31 +413,39 @@ def cmd_transcribe(args):
     skipped_excluded = 0
     for f in files:
         if not force_run:
-            if tdb.has_episode(f.stem):
+            has_ep = tdb.has_episode(f.stem, archive=feed_slug) if feed_slug != DEFAULT_FEED else tdb.has_episode(f.stem)
+            if has_ep:
                 skipped_transcribed += 1
                 continue
-            excl_reason = tdb.is_excluded(f.stem)
+            excl_reason = tdb.is_excluded(f.stem, archive=feed_slug) if feed_slug != DEFAULT_FEED else tdb.is_excluded(f.stem)
             if excl_reason is True or (isinstance(excl_reason, str) and bool(excl_reason)):
                 skipped_excluded += 1
                 continue
         to_process.append(f)
 
+    total_pending = len(to_process)
     if args.limit:
         to_process = to_process[: args.limit]
 
     print("=" * 75)
-    print("BSWA Deeper Dhamma Transcription Pipeline")
+    print(f"{feed_cfg['name']} Transcription Pipeline")
     print("=" * 75)
     print(f"[*] Total files matched: {len(files)}")
     if is_explicit_id:
         print(f"[*] Targeted episode mode: Re-transcribing {len(to_process)} specified episode(s)")
     else:
-        skip_detail = (
-            f"{skipped_transcribed} transcribed, {skipped_excluded} excluded"
-            if skipped_excluded
-            else f"{len(files) - len(to_process)} existing"
+        skip_parts = []
+        if skipped_transcribed:
+            skip_parts.append(f"{skipped_transcribed} transcribed")
+        if skipped_excluded:
+            skip_parts.append(f"{skipped_excluded} excluded")
+        skip_detail = ", ".join(skip_parts) if skip_parts else "0 existing"
+        pending_detail = (
+            f"{len(to_process)} of {total_pending}"
+            if (args.limit and total_pending > len(to_process))
+            else f"{len(to_process)}"
         )
-        print(f"[*] Pending processing: {len(to_process)} (skipping {skip_detail})")
+        print(f"[*] Pending processing: {pending_detail} (skipping {skip_detail})")
     if args.max_duration:
         print(f"[*] Testing mode active: duration capped at {args.max_duration:.1f}s per file.")
     print("-" * 75)
@@ -293,14 +466,30 @@ def cmd_transcribe(args):
     span_refinement_policy = SpanRefinementPolicy(
         enabled=(getattr(args, "refine_spans", False) is True),
     )
-    pipeline = TranscriptionPipeline(
-        device=args.device,
-        model_size=getattr(args, "model_size", "turbo"),
-        batch_size=getattr(args, "batch_size", 1),
-        check_updates=getattr(args, "check_updates", False),
-        prompt_policy=prompt_policy,
-        span_refinement_policy=span_refinement_policy,
-    )
+    pipeline_kwargs: Dict[str, Any] = {
+        "device": args.device,
+        "model_size": getattr(args, "model_size", "turbo"),
+        "batch_size": getattr(args, "batch_size", 1),
+        "check_updates": getattr(args, "check_updates", False),
+        "prompt_policy": prompt_policy,
+        "span_refinement_policy": span_refinement_policy,
+    }
+    if feed_slug != DEFAULT_FEED:
+        pipeline_kwargs["feed"] = feed_slug
+        pipeline_kwargs["catalog_path"] = catalog_path
+    pipeline = TranscriptionPipeline(**pipeline_kwargs)
+
+    if hasattr(pipeline, "prepare_voiceprints"):
+        prep = pipeline.prepare_voiceprints(archive_dir=archive_dir, feed=feed_slug)
+        if isinstance(prep, dict):
+            if prep.get("ran_bootstrap") or prep.get("ran_inspect_unknown"):
+                print(
+                    f"[✓] Pre-transcription speaker prep ({feed_slug}): "
+                    f"+{prep.get('voiceprints_added', 0)} voiceprint(s), "
+                    f"{prep.get('unknowns_resolved', 0)}/{prep.get('unknowns_inspected', 0)} unknown track(s) resolved."
+                )
+            elif prep.get("already_ready"):
+                print(f"[✓] Pre-transcription speaker voiceprints already up to date for '{feed_slug}'.")
 
     completed = 0
     excluded = 0
@@ -393,7 +582,12 @@ def cmd_transcribe(args):
         try:
             from deeper_dhamma.export_web import export_static_site
             print("\n[*] Updating static distribution...")
-            export_static_site(DIST_DIR)
+            if feed_slug == DEFAULT_FEED:
+                export_static_site(DIST_DIR)
+            else:
+                site_code = str(feed_cfg["url_code"])
+                site_cfg = get_site_config(site_code)
+                export_static_site(output_dir=site_cfg["dist_dir"], site=site_code)
             print("[✓] Static web distribution updated.")
         except Exception as e:
             logger.debug(f"Could not auto-update static distribution: {e}")
@@ -403,7 +597,12 @@ def cmd_search(args):
     """Runs instant full-text search across transcripts with tiered query expansion."""
     db = TranscriptDatabase(args.db)
     exact = getattr(args, "exact", False)
-    results, meta = db.search_fts(args.query, limit=args.limit, return_meta=True, exact=exact)
+    raw_feed = getattr(args, "feed", None)
+    feed_filter = raw_feed if isinstance(raw_feed, str) and raw_feed.strip() else None
+    if feed_filter:
+        results, meta = db.search_fts(args.query, limit=args.limit, return_meta=True, exact=exact, archive=feed_filter)
+    else:
+        results, meta = db.search_fts(args.query, limit=args.limit, return_meta=True, exact=exact)
     if not results:
         print(f"\n[*] Searching transcripts for: \"{args.query}\" ...\n")
         print("[-] No matching speech segments found.")
@@ -680,14 +879,30 @@ def cmd_test(args):
     span_refinement_policy = SpanRefinementPolicy(
         enabled=(getattr(args, "refine_spans", False) is True),
     )
-    pipeline = TranscriptionPipeline(
-        device=args.device,
-        model_size=getattr(args, "model_size", "turbo"),
-        batch_size=getattr(args, "batch_size", 1),
-        check_updates=getattr(args, "check_updates", False),
-        prompt_policy=prompt_policy,
-        span_refinement_policy=span_refinement_policy,
-    )
+    pipeline_kwargs: Dict[str, Any] = {
+        "device": args.device,
+        "model_size": getattr(args, "model_size", "turbo"),
+        "batch_size": getattr(args, "batch_size", 1),
+        "check_updates": getattr(args, "check_updates", False),
+        "prompt_policy": prompt_policy,
+        "span_refinement_policy": span_refinement_policy,
+    }
+    if feed_slug != DEFAULT_FEED:
+        pipeline_kwargs["feed"] = feed_slug
+        pipeline_kwargs["catalog_path"] = catalog_path
+    pipeline = TranscriptionPipeline(**pipeline_kwargs)
+
+    if hasattr(pipeline, "prepare_voiceprints"):
+        prep = pipeline.prepare_voiceprints(archive_dir=archive_dir, feed=feed_slug)
+        if isinstance(prep, dict):
+            if prep.get("ran_bootstrap") or prep.get("ran_inspect_unknown"):
+                print(
+                    f"[✓] Pre-transcription speaker prep ({feed_slug}): "
+                    f"+{prep.get('voiceprints_added', 0)} voiceprint(s), "
+                    f"{prep.get('unknowns_resolved', 0)}/{prep.get('unknowns_inspected', 0)} unknown track(s) resolved."
+                )
+            elif prep.get("already_ready"):
+                print(f"[✓] Pre-transcription speaker voiceprints already up to date for '{feed_slug}'.")
 
     result = pipeline.process_file(
         audio_path=sample_file,
@@ -725,7 +940,9 @@ def cmd_status(args):
         print_errors,
     )
 
-    data = collect_status(year_filter=args.year)
+    raw_feed = getattr(args, "feed", None)
+    feed_slug = raw_feed if isinstance(raw_feed, str) and raw_feed.strip() else None
+    data = collect_status(year_filter=args.year, feed=feed_slug) if feed_slug else collect_status(year_filter=args.year)
 
     if args.json:
         def json_default(obj):
@@ -783,8 +1000,10 @@ def cmd_audit(args):
     )
     from deeper_dhamma.config import ARCHIVE_DIR
 
+    raw_feed = getattr(args, "feed", DEFAULT_FEED)
+    feed_slug = raw_feed if isinstance(raw_feed, str) and raw_feed.strip() else DEFAULT_FEED
     t0 = time.time()
-    archive_dir = Path(args.target_dir) if getattr(args, "target_dir", None) else ARCHIVE_DIR
+    archive_dir = Path(args.target_dir) if getattr(args, "target_dir", None) else Path(get_feed_config(feed_slug)["archive_dir"])
 
     all_files = [
         f for f in archive_dir.rglob("*") if not _is_archive_metadata_file(f, archive_dir)
@@ -1204,35 +1423,116 @@ def cmd_web(args):
     has_build_static = getattr(args, "build_static", False)
     has_run = getattr(args, "run", False)
     has_deploy = getattr(args, "deploy", False)
+    site = getattr(args, "site", None)
 
     if not has_build and not has_build_static and not has_run and not has_deploy:
         if hasattr(args, "subparser"):
             args.subparser.print_help()
         return
 
-    out_dir = getattr(args, "output_dir", None) or DIST_DIR
+    if site is None:
+        out_dir = getattr(args, "output_dir", None) or DIST_DIR
 
+        if has_build:
+            from deeper_dhamma.export_web import export_static_site
+            export_static_site(output_dir=out_dir)
+        elif has_build_static:
+            from deeper_dhamma.export_web import export_static_site
+            export_static_site(output_dir=out_dir, static_only=True)
+        elif has_deploy:
+            from deeper_dhamma.export_web import export_static_site
+            export_static_site(output_dir=out_dir)
+
+        if has_deploy:
+            from deeper_dhamma.export_web import deploy_to_github_pages
+            deploy_to_github_pages(dist_dir=out_dir)
+
+        if has_run:
+            from deeper_dhamma.export_web import run_web_preview
+            run_web_preview(
+                host=args.host,
+                port=args.port,
+                dist_dir=out_dir,
+                check_stale=not (has_build_static and not has_build),
+            )
+        return
+
+    if site == "all":
+        if has_deploy:
+            print(
+                "[-] Refusing '--site all --deploy': deploy each site explicitly "
+                "(e.g. `python main.py web --site dd --deploy`)."
+            )
+            sys.exit(2)
+
+        root_dir = Path(args.output_dir) if getattr(args, "output_dir", None) else DIST_SITES_DIR
+        from deeper_dhamma.export_web import export_portal_site, export_static_site, run_multi_site_preview
+
+        if has_build:
+            export_static_site(output_dir=root_dir / "dd", site="dd")
+            export_static_site(output_dir=root_dir / "bp", site="bp")
+            export_portal_site(
+                output_dir=root_dir / "portal",
+                dd_dir=root_dir / "dd",
+                bp_dir=root_dir / "bp",
+            )
+        elif has_build_static:
+            export_static_site(output_dir=root_dir / "dd", static_only=True, site="dd")
+            export_static_site(output_dir=root_dir / "bp", static_only=True, site="bp")
+            export_portal_site(
+                output_dir=root_dir / "portal",
+                dd_dir=root_dir / "dd",
+                bp_dir=root_dir / "bp",
+            )
+
+        if has_run:
+            run_multi_site_preview(
+                host=args.host,
+                port=args.port,
+                dist_root=root_dir,
+                check_stale=not (has_build_static and not has_build),
+            )
+        return
+
+    site_cfg = get_site_config(site)
+    out_dir = getattr(args, "output_dir", None) or site_cfg["dist_dir"]
+    remote = getattr(args, "remote", None) or str(site_cfg.get("default_remote", "origin"))
+    branch = getattr(args, "branch", None) or str(site_cfg.get("default_branch", "gh-pages"))
+
+    if site == "portal":
+        from deeper_dhamma.export_web import deploy_to_github_pages, export_portal_site, run_web_preview
+        if has_build or has_build_static or has_deploy:
+            export_portal_site(output_dir=out_dir)
+        if has_deploy:
+            deploy_to_github_pages(dist_dir=out_dir, remote=remote, branch=branch, site="portal")
+        if has_run:
+            run_web_preview(
+                host=args.host,
+                port=args.port,
+                dist_dir=out_dir,
+                check_stale=not (has_build_static and not has_build),
+                site="portal",
+            )
+        return
+
+    from deeper_dhamma.export_web import deploy_to_github_pages, export_static_site, run_web_preview
     if has_build:
-        from deeper_dhamma.export_web import export_static_site
-        export_static_site(output_dir=out_dir)
+        export_static_site(output_dir=out_dir, site=site)
     elif has_build_static:
-        from deeper_dhamma.export_web import export_static_site
-        export_static_site(output_dir=out_dir, static_only=True)
+        export_static_site(output_dir=out_dir, static_only=True, site=site)
     elif has_deploy:
-        from deeper_dhamma.export_web import export_static_site
-        export_static_site(output_dir=out_dir)
+        export_static_site(output_dir=out_dir, site=site)
 
     if has_deploy:
-        from deeper_dhamma.export_web import deploy_to_github_pages
-        deploy_to_github_pages(dist_dir=out_dir)
+        deploy_to_github_pages(dist_dir=out_dir, remote=remote, branch=branch, site=site)
 
     if has_run:
-        from deeper_dhamma.export_web import run_web_preview
         run_web_preview(
             host=args.host,
             port=args.port,
             dist_dir=out_dir,
             check_stale=not (has_build_static and not has_build),
+            site=site,
         )
 
 
@@ -1276,14 +1576,29 @@ def main(argv=None):
     p_vp.add_argument("--inspect-unknown", "-u", action="store_true", help="Inspect archive audio with unknown teacher using voiceprint gallery")
     p_vp.add_argument("--rebuild", action="store_true", help="Rebuild voiceprint gallery from archive")
     p_vp.add_argument("--list", "-l", action="store_true", help="List reference voiceprints in gallery")
+    p_vp.add_argument("--list-unknowns", action="store_true", help="List persistent unknown_N speakers across transcripts and voiceprints")
+    p_vp.add_argument("--identify", type=str, help="Rename or merge a persistent unknown speaker slug (e.g. unknown_1)")
+    p_vp.add_argument("--name", type=str, help="Display name when identifying an unknown speaker (e.g. 'Ajahn Example')")
+    p_vp.add_argument("--new-slug", type=str, help="Explicit slug override when identifying an unknown speaker")
+    p_vp.add_argument("--role", choices=["monastic_primary", "lay_teacher"], default=None, help="Role override when identifying an unknown speaker")
+    p_vp.add_argument("--merge-into", type=str, help="Merge --identify slug into an existing teacher slug")
     p_vp.add_argument("--threshold", type=float, default=0.40, help="Confidence threshold for speaker identification (default: 0.40)")
     p_vp.add_argument("--max-scan-duration", type=float, default=300.0, help="Max duration in seconds to scan per file (default: 300.0)")
     p_vp.add_argument("--stride", type=float, default=20.0, help="Stride interval in seconds between acoustic samples (default: 20.0)")
     p_vp.add_argument("--limit", "-n", type=int, help="Limit number of unknown files to inspect")
     p_vp.add_argument("--dry-run", action="store_true", help="Preview identification without updating database")
     p_vp.add_argument("--samples-per-cluster", type=int, default=6, help="Samples per teacher/era cluster")
+    p_vp.add_argument("--sample-duration", type=float, default=12.0, help="Target active-speech duration in seconds per voiceprint slice (default: 12.0)")
+    p_vp.add_argument("--no-vad-trim", action="store_true", help="Disable Silero VAD silence trimming during --rebuild (reverts to raw fixed-length slices)")
+    p_vp.add_argument("--min-clip-purity", type=float, default=0.40, help="Minimum intra-clip sub-window cosine similarity to reject multi-speaker clips (default: 0.40; 0 to disable)")
     p_vp.add_argument("--era", type=str, help="Filter listing by era (1997_2003, 2004_2014, 2015_2026)")
-    p_vp.add_argument("--archive-dir", default=ARCHIVE_DIR, help="Audio archive directory")
+    p_vp.add_argument(
+        "--feed",
+        choices=sorted(PODCAST_FEEDS.keys()),
+        default=None,
+        help="Podcast feed to operate on (for --rebuild: appends feed without clearing others; omit to rebuild across all feeds)",
+    )
+    p_vp.add_argument("--archive-dir", default=None, help="Audio archive directory (defaults to feed's archive_dir)")
     p_vp.add_argument("--device", default="cuda:0", help="Compute device (default: cuda:0)")
     p_vp.set_defaults(func=cmd_voiceprints, subparser=p_vp)
 
@@ -1301,7 +1616,13 @@ def main(argv=None):
     p_trans.add_argument("--force", action="store_true", help="Re-transcribe files even if already in DB")
     p_trans.add_argument("--batch-size", "-b", type=int, default=1, help="Batch size for inference (default: 1 for maximum quality)")
     p_trans.add_argument("--model-size", "-m", type=str, default="turbo", help="Whisper model size (default: turbo)")
-    p_trans.add_argument("--archive-dir", default=ARCHIVE_DIR, help="Audio archive directory")
+    p_trans.add_argument(
+        "--feed",
+        choices=sorted(PODCAST_FEEDS.keys()),
+        default=DEFAULT_FEED,
+        help=f"Podcast feed to transcribe (default: {DEFAULT_FEED})",
+    )
+    p_trans.add_argument("--archive-dir", default=None, help="Audio archive directory (defaults to feed's archive_dir)")
     p_trans.add_argument("--device", default="cuda:0", help="Compute device (default: cuda:0)")
     p_trans.add_argument("--retry-errors", action="store_true", help="Retry transcribing episodes with previous recorded errors")
     p_trans.add_argument("--no-progress", action="store_true", help="Disable the live updating transcription progress bar")
@@ -1429,6 +1750,12 @@ def main(argv=None):
     p_search.add_argument("--limit", "-n", type=int, default=20, help="Max results (default: 20)")
     p_search.add_argument("--exact", "-x", action="store_true", help="Strict literal match only (disables auto-correction and proximity expansion)")
     p_search.add_argument("--db", default=TRANSCRIPTS_DB_PATH, help="Path to SQLite transcripts database")
+    p_search.add_argument(
+        "--feed",
+        choices=sorted(PODCAST_FEEDS.keys()),
+        default=None,
+        help="Restrict search to a specific podcast feed",
+    )
     p_search.set_defaults(func=cmd_search, subparser=p_search)
 
     # 5. Export
@@ -1509,6 +1836,12 @@ def main(argv=None):
     p_status.add_argument("--limit", "-n", type=int, help="Limit number of items to show in listings (e.g. --pending, --completed, --teachers)")
     p_status.add_argument("--errors", "-e", action="store_true", help="List archive files with active recorded errors")
     p_status.add_argument("--json", action="store_true", help="Output raw metrics as JSON")
+    p_status.add_argument(
+        "--feed",
+        choices=sorted(PODCAST_FEEDS.keys()),
+        default=None,
+        help=f"Podcast feed to inspect (default: {DEFAULT_FEED})",
+    )
     p_status.set_defaults(func=cmd_status, subparser=p_status)
 
     # 11. Audit & Scrubbing
@@ -1526,6 +1859,12 @@ def main(argv=None):
     p_audit.add_argument("--dry-run", action="store_true", help="Simulate cleaning actions without modifying files")
     p_audit.add_argument("--workers", "-w", type=int, default=8, help="Concurrent audit worker threads (default: 8)")
     p_audit.add_argument("--target-dir", "-t", type=str, help="Custom archive directory path to inspect")
+    p_audit.add_argument(
+        "--feed",
+        choices=sorted(PODCAST_FEEDS.keys()),
+        default=DEFAULT_FEED,
+        help=f"Podcast feed archive to audit (default: {DEFAULT_FEED})",
+    )
     p_audit.add_argument("--report", "-r", type=str, help="Custom JSON report output file path")
     p_audit.set_defaults(func=cmd_audit, subparser=p_audit)
 
@@ -1590,9 +1929,25 @@ def main(argv=None):
         help=f"Host address to bind (default: {DEFAULT_WEB_HOST})",
     )
     p_web.add_argument(
+        "--site",
+        choices=["dd", "bp", "portal", "all"],
+        default=None,
+        help="Target subdomain site ('dd', 'bp', 'portal', or 'all' for local multi-site build/preview)",
+    )
+    p_web.add_argument(
+        "--remote",
+        default=None,
+        help="Git remote name for --deploy (defaults to site config remote)",
+    )
+    p_web.add_argument(
+        "--branch",
+        default=None,
+        help="Git branch name for --deploy (defaults to 'gh-pages')",
+    )
+    p_web.add_argument(
         "--output-dir", "-o",
-        default=str(DIST_DIR),
-        help=f"Target distribution directory for build (default: {DIST_DIR})",
+        default=None,
+        help=f"Target distribution directory for build (default: {DIST_DIR}, or {DIST_SITES_DIR}/<site> with --site)",
     )
     p_web.set_defaults(func=cmd_web, subparser=p_web)
 

@@ -4,19 +4,23 @@ Voiceprint Database & Reference Gallery Bootstrapper.
 
 import deeper_dhamma.config  # Configure model cache paths and CUDA DLLs
 from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import json
 import logging
 import re
 import sqlite3
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 import numpy as np
 import torch
 
-from deeper_dhamma.config import ARCHIVE_DIR, VOICEPRINTS_DB_PATH
+from deeper_dhamma.config import ARCHIVE_DIR, DEFAULT_FEED, VOICEPRINTS_DB_PATH
 from deeper_dhamma.catalog import (
     KNOWN_TEACHERS,
     determine_era,
     extract_recording_year,
+    identify_all_teachers,
     identify_primary_teacher,
 )
 from deeper_dhamma.audio import discover_audio_files, load_audio_segment, get_audio_info
@@ -27,6 +31,21 @@ logger = logging.getLogger("voiceprints")
 LEGACY_SLUG_MAP: Dict[str, Tuple[str, str]] = {
     "ajahn_sujato": ("bhante_sujato", "Bhante Sujato"),
 }
+
+
+def compute_known_teachers_signature() -> str:
+    """Returns a deterministic SHA-256 digest of the canonical KNOWN_TEACHERS registry."""
+    payload = [
+        [
+            t["slug"],
+            t["display_name"],
+            t.get("default_role", "monastic_primary"),
+            list(t.get("patterns", ())),
+        ]
+        for t in KNOWN_TEACHERS
+    ]
+    encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 class VoiceprintDatabase:
@@ -74,6 +93,81 @@ class VoiceprintDatabase:
                 """
             )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_teacher_era ON voiceprints(teacher_slug, era);")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS voiceprint_archive_state (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    archive_slug TEXT UNIQUE NOT NULL,
+                    archive_dir TEXT NOT NULL,
+                    teachers_signature TEXT NOT NULL,
+                    audio_file_count INTEGER NOT NULL DEFAULT 0,
+                    enrolled_teachers INTEGER NOT NULL DEFAULT 0,
+                    unknown_inspected_at TEXT,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            conn.commit()
+
+    def count_voiceprints(self) -> int:
+        with self._get_connection() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM voiceprints;").fetchone()
+            return int(row[0]) if row else 0
+
+    def count_teachers(self) -> int:
+        with self._get_connection() as conn:
+            row = conn.execute("SELECT COUNT(DISTINCT teacher_slug) FROM voiceprints;").fetchone()
+            return int(row[0]) if row else 0
+
+    def get_archive_state(self, archive_slug: str) -> Optional[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM voiceprint_archive_state WHERE archive_slug = ?;",
+                (archive_slug,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def upsert_archive_state(
+        self,
+        archive_slug: str,
+        archive_dir: Path | str,
+        teachers_signature: str,
+        audio_file_count: int,
+        enrolled_teachers: int,
+        unknown_inspected_at: Optional[str] = None,
+    ) -> None:
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO voiceprint_archive_state (
+                    archive_slug, archive_dir, teachers_signature, audio_file_count,
+                    enrolled_teachers, unknown_inspected_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(archive_slug) DO UPDATE SET
+                    archive_dir = excluded.archive_dir,
+                    teachers_signature = excluded.teachers_signature,
+                    audio_file_count = excluded.audio_file_count,
+                    enrolled_teachers = excluded.enrolled_teachers,
+                    unknown_inspected_at = COALESCE(
+                        excluded.unknown_inspected_at,
+                        voiceprint_archive_state.unknown_inspected_at
+                    ),
+                    updated_at = CURRENT_TIMESTAMP;
+                """,
+                (
+                    archive_slug,
+                    str(archive_dir),
+                    teachers_signature,
+                    int(audio_file_count),
+                    int(enrolled_teachers),
+                    unknown_inspected_at,
+                ),
+            )
+            conn.commit()
+
+    def clear_archive_states(self) -> None:
+        with self._get_connection() as conn:
+            conn.execute("DELETE FROM voiceprint_archive_state;")
             conn.commit()
 
     def insert_voiceprint(
@@ -197,12 +291,12 @@ class VoiceprintDatabase:
         era: Optional[str] = None,
         top_k: int = 3,
         threshold: float = 0.40,
+        include_unknowns: bool = True,
+        unknown_threshold: float = 0.52,
+        known_preference_margin: float = 0.05,
     ) -> Dict:
-        gallery = self.load_gallery(era=era)
-        if not gallery and era:
-            gallery = self.load_gallery(era=None)
-
-        if not gallery:
+        all_entries = self.load_gallery(era=None)
+        if not all_entries:
             return {
                 "identified": False,
                 "teacher_slug": "unregistered_speaker",
@@ -211,44 +305,78 @@ class VoiceprintDatabase:
                 "role": "guest_or_qa",
             }
 
+        era_entries = [g for g in all_entries if g["era"] == era] if era else list(all_entries)
+        known_entries = [g for g in era_entries if g.get("role") != "unknown_speaker"]
+        if not known_entries and era:
+            known_entries = [g for g in all_entries if g.get("role") != "unknown_speaker"]
+
+        unknown_entries = [g for g in era_entries if g.get("role") == "unknown_speaker"]
+        if not unknown_entries and era:
+            unknown_entries = [g for g in all_entries if g.get("role") == "unknown_speaker"]
+
         q_norm = float(np.linalg.norm(query_embedding))
         q_vec = query_embedding / q_norm if q_norm > 0 else query_embedding
 
-        # Group gallery entries by teacher
-        teacher_sims: Dict[str, Dict] = {}
-        for entry in gallery:
-            v_normed = entry.get("embedding_normed")
-            if v_normed is None:
-                vec = entry["embedding"]
-                v_norm = float(np.linalg.norm(vec))
-                v_normed = vec / v_norm if v_norm > 0 else vec
-            sim = float(np.dot(q_vec, v_normed))
-            slug = entry["teacher_slug"]
-            if slug not in teacher_sims:
-                teacher_sims[slug] = {
-                    "slug": slug,
-                    "display_name": entry["display_name"],
-                    "role": entry["role"],
-                    "era": entry["era"],
-                    "sims": [],
-                }
-            teacher_sims[slug]["sims"].append(sim)
+        def _score_pool(entries: List[Dict]) -> Optional[Tuple[float, float, Dict]]:
+            if not entries:
+                return None
+            grouped: Dict[str, Dict] = {}
+            for entry in entries:
+                v_normed = entry.get("embedding_normed")
+                if v_normed is None:
+                    vec = entry["embedding"]
+                    v_norm = float(np.linalg.norm(vec))
+                    v_normed = vec / v_norm if v_norm > 0 else vec
+                sim = float(np.dot(q_vec, v_normed))
+                slug = entry["teacher_slug"]
+                if slug not in grouped:
+                    grouped[slug] = {
+                        "slug": slug,
+                        "display_name": entry["display_name"],
+                        "role": entry["role"],
+                        "era": entry["era"],
+                        "sims": [],
+                    }
+                grouped[slug]["sims"].append(sim)
 
-        # Score teachers by outlier-resistant composite similarity
-        ranked = []
-        for slug, tinfo in teacher_sims.items():
-            composite_score, max_s = self._compute_teacher_composite(tinfo["sims"], top_k=top_k)
-            ranked.append((composite_score, max_s, tinfo))
+            ranked = []
+            for _slug, tinfo in grouped.items():
+                comp, max_s = self._compute_teacher_composite(tinfo["sims"], top_k=top_k)
+                ranked.append((comp, max_s, tinfo))
+            ranked.sort(key=lambda x: x[0], reverse=True)
+            return ranked[0] if ranked else None
 
-        ranked.sort(key=lambda x: x[0], reverse=True)
-        best_composite, best_max, best_tinfo = ranked[0]
+        best_known_score = 0.0
+        known_best = _score_pool(known_entries)
+        if known_best is not None:
+            best_known_score = known_best[0]
 
-        if best_composite >= threshold:
+        best_unk_score = 0.0
+        unk_best = _score_pool(unknown_entries) if (include_unknowns and unknown_entries) else None
+        if unk_best is not None:
+            best_unk_score = unk_best[0]
+
+        known_qualifies = known_best is not None and best_known_score >= threshold
+        unk_qualifies = unk_best is not None and best_unk_score >= unknown_threshold
+
+        if unk_qualifies and (not known_qualifies or best_unk_score > best_known_score + known_preference_margin):
+            _u_comp, _u_max, best_unk_info = unk_best
+            return {
+                "identified": True,
+                "teacher_slug": best_unk_info["slug"],
+                "display_name": best_unk_info["display_name"],
+                "confidence": round(best_unk_score, 4),
+                "role": "unknown_speaker",
+                "era": best_unk_info["era"],
+            }
+
+        if known_qualifies:
+            _k_comp, _k_max, best_tinfo = known_best
             return {
                 "identified": True,
                 "teacher_slug": best_tinfo["slug"],
                 "display_name": best_tinfo["display_name"],
-                "confidence": round(best_composite, 4),
+                "confidence": round(best_known_score, 4),
                 "role": best_tinfo["role"],
                 "era": best_tinfo["era"],
             }
@@ -257,67 +385,427 @@ class VoiceprintDatabase:
             "identified": False,
             "teacher_slug": "unregistered_speaker",
             "display_name": "Unregistered Speaker",
-            "confidence": round(best_composite, 4),
+            "confidence": round(max(best_known_score, best_unk_score), 4),
             "role": "guest_or_qa",
         }
+
+    def allocate_next_unknown_slug(
+        self,
+        extra_existing_slugs: Optional[Set[str]] = None,
+    ) -> Tuple[str, str]:
+        """Allocates the next sequential `unknown_N` slug across voiceprints and extra DB slugs."""
+        max_n = 0
+        with self._get_connection() as conn:
+            rows = conn.execute("SELECT DISTINCT teacher_slug FROM voiceprints;").fetchall()
+            slugs = {str(r[0]) for r in rows if r and r[0]}
+        if extra_existing_slugs:
+            slugs.update(str(s) for s in extra_existing_slugs if s)
+        for s in slugs:
+            m = re.match(r"^unknown_(\d+)$", s)
+            if m:
+                max_n = max(max_n, int(m.group(1)))
+        next_n = max_n + 1
+        return f"unknown_{next_n}", f"Unknown {next_n}"
+
+    def enroll_or_match_unknown_speaker(
+        self,
+        cluster_embeddings: List[np.ndarray],
+        era: str,
+        source_file: str,
+        start_sec: float = 0.0,
+        end_sec: float = 0.0,
+        min_windows: int = 3,
+        min_coherence: float = 0.55,
+        match_threshold: float = 0.52,
+        max_samples_per_era: int = 6,
+        existing_slugs: Optional[Set[str]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Matches a substantial (>= `min_windows`) coherent speech cluster against existing
+        known or `unknown_N` speakers, or mints a new persistent `unknown_N` voiceprint.
+        """
+        if not cluster_embeddings or len(cluster_embeddings) < min_windows:
+            return None
+
+        normed_vecs: List[np.ndarray] = []
+        for vec in cluster_embeddings:
+            arr = np.asarray(vec, dtype=np.float32).reshape(-1)
+            norm = float(np.linalg.norm(arr))
+            if norm <= 0.0:
+                continue
+            normed_vecs.append(arr / norm)
+
+        if len(normed_vecs) < min_windows:
+            return None
+
+        mat = np.array(normed_vecs, dtype=np.float32)
+        sim_mat = mat @ mat.T
+        tri_u = sim_mat[np.triu_indices(len(normed_vecs), k=1)]
+        coherence = float(np.mean(tri_u)) if len(tri_u) > 0 else 1.0
+        if coherence < min_coherence:
+            return None
+
+        centroid = np.mean(mat, axis=0)
+        c_norm = float(np.linalg.norm(centroid))
+        if c_norm <= 0.0:
+            return None
+        centroid = centroid / c_norm
+
+        id_res = self.identify_speaker(
+            centroid,
+            era=era,
+            threshold=0.40,
+            include_unknowns=True,
+            unknown_threshold=match_threshold,
+        )
+        if id_res["identified"]:
+            matched_slug = id_res["teacher_slug"]
+            matched_display = id_res["display_name"]
+            matched_role = id_res["role"]
+            if matched_role == "unknown_speaker":
+                with self._get_connection() as conn:
+                    era_count = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM voiceprints WHERE teacher_slug = ? AND era = ?;",
+                            (matched_slug, era),
+                        ).fetchone()[0]
+                    )
+                    src_exists = (
+                        conn.execute(
+                            "SELECT 1 FROM voiceprints WHERE teacher_slug = ? AND source_file = ? LIMIT 1;",
+                            (matched_slug, source_file),
+                        ).fetchone()
+                        is not None
+                    )
+                if era_count < max_samples_per_era and not src_exists:
+                    self.insert_voiceprint(
+                        teacher_slug=matched_slug,
+                        display_name=matched_display,
+                        era=era,
+                        role="unknown_speaker",
+                        source_file=source_file,
+                        start_sec=start_sec,
+                        end_sec=end_sec,
+                        embedding=centroid,
+                    )
+            return {
+                "teacher_slug": matched_slug,
+                "display_name": matched_display,
+                "role": matched_role,
+                "confidence": float(id_res["confidence"]),
+                "coherence": round(coherence, 4),
+                "created": False,
+            }
+
+        new_slug, new_display = self.allocate_next_unknown_slug(extra_existing_slugs=existing_slugs)
+        self.insert_voiceprint(
+            teacher_slug=new_slug,
+            display_name=new_display,
+            era=era,
+            role="unknown_speaker",
+            source_file=source_file,
+            start_sec=start_sec,
+            end_sec=end_sec,
+            embedding=centroid,
+        )
+        return {
+            "teacher_slug": new_slug,
+            "display_name": new_display,
+            "role": "unknown_speaker",
+            "confidence": round(coherence, 4),
+            "coherence": round(coherence, 4),
+            "created": True,
+        }
+
+    def rename_speaker(
+        self,
+        old_slug: str,
+        new_slug: str,
+        new_display_name: str,
+        new_role: str = "monastic_primary",
+    ) -> int:
+        """Renames/promotes a speaker slug across all stored voiceprint embeddings."""
+        with self._get_connection() as conn:
+            cur = conn.execute(
+                """
+                UPDATE voiceprints
+                SET teacher_slug = ?, display_name = ?, role = ?
+                WHERE teacher_slug = ?;
+                """,
+                (new_slug, new_display_name, new_role, old_slug),
+            )
+            conn.commit()
+            updated = int(cur.rowcount or 0)
+        if updated > 0:
+            self.invalidate_cache()
+        return updated
+
+    def list_unknown_speakers(self) -> List[Dict[str, Any]]:
+        """Lists persistent `unknown_N` speakers enrolled in the voiceprint gallery."""
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    teacher_slug,
+                    display_name,
+                    COUNT(*) AS sample_count,
+                    GROUP_CONCAT(DISTINCT era) AS eras,
+                    GROUP_CONCAT(source_file, ' | ') AS sample_files
+                FROM voiceprints
+                WHERE role = 'unknown_speaker'
+                GROUP BY teacher_slug, display_name
+                ORDER BY
+                    CASE WHEN teacher_slug GLOB 'unknown_[0-9]*'
+                         THEN CAST(substr(teacher_slug, 9) AS INTEGER)
+                         ELSE 999999 END ASC,
+                    teacher_slug ASC;
+                """
+            ).fetchall()
+        out = []
+        for r in rows:
+            files_list = [f.strip() for f in (r["sample_files"] or "").split("|") if f.strip()]
+            eras_list = [e.strip() for e in (r["eras"] or "").split(",") if e.strip()]
+            out.append({
+                "slug": r["teacher_slug"],
+                "display_name": r["display_name"],
+                "sample_count": int(r["sample_count"]),
+                "eras": eras_list,
+                "sample_files": list(dict.fromkeys(files_list)),
+            })
+        return out
+
+
+def _extract_active_speech_clip(
+    audio_f: Path,
+    dur: float,
+    cand_t: float,
+    target_duration_sec: float = 12.0,
+    vad_trim: bool = True,
+) -> Tuple[Optional[torch.Tensor], float, float, float]:
+    """
+    Loads a speech clip starting at `cand_t`. When `vad_trim=True`, scans a wider lookahead
+    window, removes pauses via Silero VAD, and returns up to `target_duration_sec` of dense speech.
+    Falls back to the raw slice if VAD finds < 3s of speech or is unavailable.
+    """
+    max_avail = dur - 5.0 - cand_t
+    if max_avail <= min(target_duration_sec, 6.0):
+        return None, 0.0, 0.0, 0.0
+
+    search_span = (
+        min(max_avail, max(target_duration_sec * 2.5, 30.0))
+        if vad_trim
+        else min(max_avail, target_duration_sec)
+    )
+    seg_wave, _ = load_audio_segment(
+        audio_f,
+        start_sec=cand_t,
+        end_sec=cand_t + search_span,
+    )
+    if seg_wave.dim() == 1:
+        seg_wave = seg_wave.unsqueeze(0)
+    if seg_wave.shape[-1] == 0:
+        return None, 0.0, 0.0, 0.0
+
+    target_samples = max(1, int(round(target_duration_sec * 16000)))
+    clip_wave = seg_wave[:, :target_samples]
+
+    if vad_trim:
+        try:
+            from faster_whisper.vad import VadOptions, collect_chunks, get_speech_timestamps
+
+            audio_np = seg_wave.squeeze(0).detach().cpu().numpy().astype(np.float32)
+            vad_opts = VadOptions(
+                threshold=0.45,
+                min_speech_duration_ms=250,
+                min_silence_duration_ms=400,
+                speech_pad_ms=100,
+            )
+            speech_ts = get_speech_timestamps(audio_np, vad_opts, sampling_rate=16000)
+            if speech_ts:
+                chunks, _ = collect_chunks(audio_np, speech_ts, sampling_rate=16000)
+                if chunks:
+                    voiced_np = np.concatenate(chunks, axis=0).astype(np.float32)
+                    if len(voiced_np) >= int(3.0 * 16000):
+                        trimmed_np = voiced_np[:target_samples]
+                        clip_wave = torch.from_numpy(trimmed_np).unsqueeze(0)
+        except Exception as vad_err:
+            logger.debug(f"VAD trim fallback on {audio_f.name}@{cand_t:.0f}s: {vad_err}")
+
+    if clip_wave.shape[-1] == 0:
+        return None, 0.0, 0.0, 0.0
+
+    actual_speech_sec = round(float(clip_wave.shape[-1]) / 16000.0, 3)
+    mean_energy = float(torch.mean(torch.abs(clip_wave)).item())
+    max_energy = float(torch.max(torch.abs(clip_wave)).item())
+    return clip_wave, actual_speech_sec, mean_energy, max_energy
+
+
+def _score_clip_purity(
+    clip_wave: torch.Tensor,
+    encoder: SpeakerEncoder,
+    sample_rate: int = 16000,
+    sub_window_sec: float = 4.0,
+) -> float:
+    """
+    Verifies intra-clip speaker homogeneity by splitting `clip_wave` into non-overlapping
+    sub-windows and returning the minimum pairwise cosine similarity among their embeddings.
+    """
+    if clip_wave.dim() == 1:
+        clip_wave = clip_wave.unsqueeze(0)
+    n_samples = int(clip_wave.shape[-1])
+    chunk_len = int(round(sub_window_sec * sample_rate))
+
+    if n_samples >= 3 * chunk_len:
+        sub_waves = [clip_wave[:, i * chunk_len : (i + 1) * chunk_len] for i in range(3)]
+    elif n_samples >= 2 * int(3.0 * sample_rate):
+        half = n_samples // 2
+        sub_waves = [clip_wave[:, :half], clip_wave[:, half : 2 * half]]
+    else:
+        return 1.0
+
+    use_batch = type(encoder).__name__ == "SpeakerEncoder" and hasattr(encoder, "encode_waveforms_batch")
+    if use_batch:
+        embs = encoder.encode_waveforms_batch(sub_waves)
+    else:
+        embs = [encoder.encode_waveform(sw) for sw in sub_waves]
+
+    normed: List[np.ndarray] = []
+    for vec in embs:
+        arr = np.asarray(vec, dtype=np.float32).reshape(-1)
+        norm = float(np.linalg.norm(arr))
+        normed.append(arr / norm if norm > 0.0 else arr)
+
+    min_sim = 1.0
+    for i in range(len(normed)):
+        for j in range(i + 1, len(normed)):
+            sim = float(np.dot(normed[i], normed[j]))
+            if sim < min_sim:
+                min_sim = sim
+    return min_sim
 
 
 def bootstrap_voiceprints(
     archive_dir: Path | str = ARCHIVE_DIR,
     db_path: Path | str = VOICEPRINTS_DB_PATH,
     samples_per_teacher_era: int = 6,
-    sample_duration_sec: float = 6.0,
+    sample_duration_sec: float = 12.0,
     device: str = "cuda:0",
     clear_existing: bool = True,
+    encoder: Optional[SpeakerEncoder] = None,
+    vad_trim: bool = True,
+    min_samples_rare_teacher: int = 3,
+    exclude_files: Optional[Set[str]] = None,
+    min_clip_purity: float = 0.40,
 ) -> int:
     """Populates the reference gallery from standalone audio talks."""
     archive_p = Path(archive_dir)
     db = VoiceprintDatabase(db_path)
+    excluded_names = set(exclude_files) if exclude_files else set()
 
     if clear_existing:
         with db.connection() as conn:
             conn.execute("DELETE FROM voiceprints;")
             conn.execute("DROP TABLE IF EXISTS speaker_gallery;")
             conn.commit()
+        db.clear_archive_states()
+        db.invalidate_cache()
         logger.info("Cleared previous voiceprints before bootstrapping clean gallery.")
 
-    encoder = SpeakerEncoder(device=device)
+    active_encoder = encoder if encoder is not None else SpeakerEncoder(device=device)
 
-    # Load existing counts from voiceprints table if not cleared
-    counts = {}
+    # Load existing counts, filenames, and offsets if incremental
+    counts: Dict[Tuple[str, str], int] = {}
+    existing_sources: Set[Tuple[str, str]] = set()
+    enrolled_offsets: Dict[Tuple[str, str], List[float]] = {}
     if not clear_existing:
         with db.connection() as conn:
             cur = conn.execute("SELECT teacher_slug, era, COUNT(*) FROM voiceprints GROUP BY teacher_slug, era;")
             counts = {(row[0], row[1]): row[2] for row in cur.fetchall()}
+            src_cur = conn.execute("SELECT teacher_slug, source_file, start_sec FROM voiceprints;")
+            for row in src_cur.fetchall():
+                key = (row[0], row[1])
+                existing_sources.add(key)
+                enrolled_offsets.setdefault(key, []).append(float(row[2]))
+
+    role_map = {t["slug"]: t.get("default_role", "monastic_primary") for t in KNOWN_TEACHERS}
 
     all_files = discover_audio_files(archive_p)
     total_added = 0
 
-    # Group files by teacher so that monastics with few talks are prioritized
+    # Group files by single-speaker teacher so that monastics with few talks are prioritized
     teacher_files: Dict[str, List] = {}
     for f in all_files:
-        # Skip multi-teacher / co-taught recordings for bootstrapping exemplar reference voiceprints
-        matched_monastics = set()
-        lower_name = f.name.lower().replace("_", " ")
-        for t in KNOWN_TEACHERS:
-            for pat in t["patterns"]:
-                if re.search(pat, lower_name):
-                    matched_monastics.add(t["slug"])
-                    break
-        if len(matched_monastics) > 1:
+        if f.name in excluded_names:
             continue
-
-        tslug, tdisplay = identify_primary_teacher(f.name)
-        if tslug != "unknown_teacher":
-            teacher_files.setdefault(tslug, []).append((f, tdisplay))
+        matched_teachers = identify_all_teachers(f.name)
+        if len(matched_teachers) != 1:
+            continue
+        tslug, tdisplay = matched_teachers[0]
+        teacher_files.setdefault(tslug, []).append((f, tdisplay))
 
     logger.info(f"Scanning {len(all_files)} audio files across archive ({len(teacher_files)} known teachers represented)...")
 
+    def _select_best_clip(
+        audio_f: Path,
+        dur: float,
+        candidate_times: List[float],
+    ) -> Tuple[Optional[torch.Tensor], float, float]:
+        best_waveform: Optional[torch.Tensor] = None
+        best_energy = -1.0
+        best_start_t = candidate_times[0] if candidate_times else 180.0
+        best_speech_sec = 0.0
+        min_fast_accept_sec = min(sample_duration_sec * 0.75, 8.0)
+
+        for cand_t in candidate_times:
+            clip_wave, speech_sec, mean_energy, max_energy = _extract_active_speech_clip(
+                audio_f,
+                dur=dur,
+                cand_t=cand_t,
+                target_duration_sec=sample_duration_sec,
+                vad_trim=vad_trim,
+            )
+            if clip_wave is None or mean_energy < 0.003:
+                continue
+
+            if min_clip_purity > 0.0:
+                purity = _score_clip_purity(clip_wave, active_encoder)
+                if purity < min_clip_purity:
+                    logger.debug(
+                        f"Rejected impure clip {audio_f.name}@{cand_t:.0f}s "
+                        f"(min sub-window sim {purity:.3f} < {min_clip_purity:.2f})."
+                    )
+                    continue
+
+            enough_speech = (speech_sec >= min_fast_accept_sec) if vad_trim else True
+            if enough_speech and mean_energy >= 0.012 and max_energy >= 0.06:
+                return clip_wave, cand_t, speech_sec
+
+            if mean_energy > best_energy:
+                best_energy = mean_energy
+                best_waveform = clip_wave
+                best_start_t = cand_t
+                best_speech_sec = speech_sec
+
+        if best_waveform is None or best_energy < 0.003:
+            return None, 0.0, 0.0
+        return best_waveform, best_start_t, best_speech_sec
+
+    era_files: Dict[Tuple[str, str], List[Tuple[Path, str]]] = {}
+    dur_cache: Dict[Path, float] = {}
+
+    def _talk_priority(fname: str) -> int:
+        lname = fname.lower()
+        if re.search(r"(?:^|_)(?:q_a|qa|interview|panel|discussion|conversation)(?:_|\.|$)", lname):
+            return 2
+        if "guided_meditation" in lname:
+            return 1
+        return 0
+
+    # Pass 1: Cross-file diversity (at most 1 clip per audio file)
     for tslug, files in teacher_files.items():
-        # Prioritize standalone / non-Q&A monologue talks over Q&A sessions
         files_sorted = sorted(
             files,
-            key=lambda item: (1 if re.search(r"(?:^|_)(?:q_a|qa)(?:_|\.|$)", item[0].name.lower()) else 0, item[0].name),
+            key=lambda item: (_talk_priority(item[0].name), item[0].name),
         )
         for audio_f, display_name in files_sorted:
             year_val = None
@@ -331,57 +819,34 @@ def bootstrap_voiceprints(
             rec_year = extract_recording_year(audio_f.name, fallback_year=year_val)
             era = determine_era(rec_year)
             cluster_key = (tslug, era)
+            era_files.setdefault(cluster_key, []).append((audio_f, display_name))
+
             current_count = counts.get(cluster_key, 0)
             if current_count >= samples_per_teacher_era:
+                continue
+            if (tslug, audio_f.name) in existing_sources:
                 continue
 
             try:
                 info = get_audio_info(audio_f)
-                dur = info["duration"]
+                dur = float(info["duration"])
+                dur_cache[audio_f] = dur
                 if dur < 30.0:
                     continue
 
-                # Candidate time offsets deeper into the talk to avoid opening introductions/bells
                 candidate_times = [180.0, 240.0, 300.0, 420.0, 600.0, 120.0, 60.0]
-                best_waveform = None
-                best_energy = -1.0
-                best_start_t = 180.0
-
-                for cand_t in candidate_times:
-                    if cand_t + sample_duration_sec > dur - 5.0:
-                        continue
-                    seg_wave, _ = load_audio_segment(
-                        audio_f,
-                        start_sec=cand_t,
-                        end_sec=cand_t + sample_duration_sec,
-                    )
-                    mean_energy = float(torch.mean(torch.abs(seg_wave)).item())
-                    max_energy = float(torch.max(torch.abs(seg_wave)).item())
-
-                    # If this segment has strong speech energy, accept immediately
-                    if mean_energy >= 0.012 and max_energy >= 0.06:
-                        best_waveform = seg_wave
-                        best_start_t = cand_t
-                        best_energy = mean_energy
-                        break
-
-                    if mean_energy > best_energy:
-                        best_energy = mean_energy
-                        best_waveform = seg_wave
-                        best_start_t = cand_t
-
-                # Skip file if no candidate has minimum speech energy
-                if best_waveform is None or best_energy < 0.003:
+                best_waveform, best_start_t, best_speech_sec = _select_best_clip(audio_f, dur, candidate_times)
+                if best_waveform is None:
                     continue
 
-                end_t = best_start_t + sample_duration_sec
-                emb = encoder.encode_waveform(best_waveform)
+                end_t = best_start_t + (best_speech_sec if best_speech_sec > 0 else sample_duration_sec)
+                emb = active_encoder.encode_waveform(best_waveform)
 
                 db.insert_voiceprint(
                     teacher_slug=tslug,
                     display_name=display_name,
                     era=era,
-                    role="monastic_primary",
+                    role=role_map.get(tslug, "monastic_primary"),
                     source_file=audio_f.name,
                     start_sec=best_start_t,
                     end_sec=end_t,
@@ -389,9 +854,65 @@ def bootstrap_voiceprints(
                 )
 
                 counts[cluster_key] = current_count + 1
+                existing_sources.add((tslug, audio_f.name))
+                enrolled_offsets.setdefault((tslug, audio_f.name), []).append(best_start_t)
                 total_added += 1
             except Exception as e:
                 logger.debug(f"Error processing {audio_f.name}: {e}")
+
+    # Pass 2: Multi-offset stabilization for rare (teacher, era) clusters with < min_samples_rare_teacher
+    rare_target = min(max(1, int(min_samples_rare_teacher)), int(samples_per_teacher_era))
+    if rare_target > 1:
+        extra_offsets = [480.0, 900.0, 1320.0, 1800.0, 720.0, 1080.0, 1500.0]
+        for cluster_key, cluster_list in era_files.items():
+            tslug, era = cluster_key
+            while counts.get(cluster_key, 0) < rare_target:
+                added_in_round = False
+                for audio_f, display_name in cluster_list:
+                    if counts.get(cluster_key, 0) >= rare_target:
+                        break
+                    try:
+                        dur = dur_cache.get(audio_f)
+                        if dur is None:
+                            dur = float(get_audio_info(audio_f)["duration"])
+                            dur_cache[audio_f] = dur
+                        if dur < 120.0:
+                            continue
+
+                        prior_offs = enrolled_offsets.get((tslug, audio_f.name), [])
+                        valid_offs = [
+                            t for t in extra_offsets
+                            if t + min(sample_duration_sec, 6.0) < dur - 5.0
+                            and all(abs(t - p) >= 60.0 for p in prior_offs)
+                        ]
+                        if not valid_offs:
+                            continue
+
+                        best_waveform, best_start_t, best_speech_sec = _select_best_clip(audio_f, dur, valid_offs)
+                        if best_waveform is None:
+                            continue
+
+                        end_t = best_start_t + (best_speech_sec if best_speech_sec > 0 else sample_duration_sec)
+                        emb = active_encoder.encode_waveform(best_waveform)
+
+                        db.insert_voiceprint(
+                            teacher_slug=tslug,
+                            display_name=display_name,
+                            era=era,
+                            role=role_map.get(tslug, "monastic_primary"),
+                            source_file=audio_f.name,
+                            start_sec=best_start_t,
+                            end_sec=end_t,
+                            embedding=emb,
+                        )
+                        counts[cluster_key] = counts.get(cluster_key, 0) + 1
+                        enrolled_offsets.setdefault((tslug, audio_f.name), []).append(best_start_t)
+                        total_added += 1
+                        added_in_round = True
+                    except Exception as e:
+                        logger.debug(f"Error extracting multi-offset clip for {audio_f.name}: {e}")
+                if not added_in_round:
+                    break
 
     pruned = sanitize_and_prune_voiceprints(db_path=db_path)
     logger.info(f"[✓] Voiceprint bootstrap complete: {total_added} added, {pruned} outliers/duplicates pruned.")
@@ -493,28 +1014,38 @@ def inspect_unknown_audio(
     limit: Optional[int] = None,
     device: str = "cuda:0",
     update_db: bool = True,
+    feed: str = DEFAULT_FEED,
+    trans_db=None,
+    vp_db: Optional[VoiceprintDatabase] = None,
+    encoder: Optional[SpeakerEncoder] = None,
+    profiler=None,
 ) -> List[Dict]:
     """
     Scans archive audio files where the teacher is unknown, extracts speaker embeddings
     using ECAPA-TDNN, compares against the reference voiceprint gallery, and associates
-    identified teachers in dhamma_transcripts.db.
+    identified teachers in dhamma_transcripts.db scoped to `feed`.
     """
     from deeper_dhamma.storage import TranscriptDatabase
     from deeper_dhamma.profiler import SpeakerProfiler
 
-    trans_db = TranscriptDatabase()
-    trans_db.index_archive_audio_files(archive_dir)
+    active_trans_db = trans_db if trans_db is not None else TranscriptDatabase()
+    active_trans_db.index_archive_audio_files(archive_dir, feed=feed)
+    archive_id = active_trans_db.get_archive_id(feed)
 
-    with trans_db._get_connection() as conn:
+    with active_trans_db._get_connection() as conn:
         rows = conn.execute(
             """
             SELECT id, title, year
             FROM episodes
-            WHERE primary_teacher = 'unknown_teacher'
-               OR identified_teachers = 'Unknown Teacher'
-               OR identified_teachers IS NULL
+            WHERE archive_id = ?
+              AND (
+                    primary_teacher = 'unknown_teacher'
+                 OR identified_teachers = 'Unknown Teacher'
+                 OR identified_teachers IS NULL
+              )
             ORDER BY year ASC, title ASC;
-            """
+            """,
+            (archive_id,),
         ).fetchall()
         unknown_candidates = [dict(r) for r in rows]
 
@@ -526,14 +1057,19 @@ def inspect_unknown_audio(
         unknown_candidates = unknown_candidates[:limit]
 
     logger.info(f"[*] Initializing SpeakerEncoder on {device}...")
-    vp_db = VoiceprintDatabase()
-    encoder = SpeakerEncoder(device=device)
-    profiler = SpeakerProfiler(vp_db, encoder)
+    active_vp_db = vp_db if vp_db is not None else VoiceprintDatabase()
+    active_encoder = encoder if encoder is not None else SpeakerEncoder(device=device)
+    active_profiler = profiler if profiler is not None else SpeakerProfiler(active_vp_db, active_encoder)
+    existing_unk_slugs = (
+        active_trans_db.get_unknown_speaker_slugs()
+        if hasattr(active_trans_db, "get_unknown_speaker_slugs")
+        else set()
+    )
 
     results = []
     for ep in unknown_candidates:
         ep_id = ep["id"]
-        filepath_str = trans_db.pipeline_db.get_filepath(ep_id)
+        filepath_str = active_trans_db.pipeline_db.get_filepath(ep_id, archive_root_slug=feed)
         file_path = Path(filepath_str) if filepath_str else None
 
         if not file_path or not file_path.exists():
@@ -546,12 +1082,14 @@ def inspect_unknown_audio(
 
         era = determine_era(ep.get("year", 2010) or 2010)
         try:
-            profile = profiler.profile_audio(
+            profile = active_profiler.profile_audio(
                 file_path,
                 stride_sec=stride_sec,
                 window_sec=3.0,
                 era=era,
                 max_scan_duration_sec=max_scan_sec,
+                auto_enroll_unknowns=bool(update_db),
+                existing_unknown_slugs=existing_unk_slugs,
             )
         except Exception as e:
             logger.warning(f"Error profiling {file_path.name}: {e}")
@@ -601,21 +1139,164 @@ def inspect_unknown_audio(
         results.append(item_result)
 
         if identified_speaker and update_db:
-            trans_db.associate_teacher(
+            active_trans_db.associate_teacher(
                 episode_id=ep_id,
                 teacher_slug=identified_speaker["slug"],
                 detection_source=detection_source,
                 confidence=confidence,
                 share=share,
             )
-            with trans_db._get_connection() as conn:
-                conn.execute(
-                    """
-                    UPDATE episodes
-                    SET primary_teacher = ?, primary_display = ?
-                    WHERE id = ?;
-                    """,
-                    (identified_speaker["slug"], identified_speaker["display_name"], ep_id),
-                )
+            with active_trans_db._get_connection() as conn:
+                with conn:
+                    speaker_id = active_trans_db._ensure_speaker_id(
+                        conn,
+                        identified_speaker["slug"],
+                        identified_speaker["display_name"],
+                        default_role=identified_speaker.get("role"),
+                    )
+                    conn.execute(
+                        """
+                        UPDATE episodes
+                        SET primary_teacher = ?,
+                            primary_teacher_id = ?,
+                            primary_display = ?,
+                            identified_teachers = CASE
+                                WHEN identified_teachers IS NULL
+                                  OR identified_teachers = ''
+                                  OR identified_teachers = 'Unknown Teacher'
+                                THEN ?
+                                ELSE identified_teachers
+                            END
+                        WHERE id = ?;
+                        """,
+                        (
+                            identified_speaker["slug"],
+                            speaker_id,
+                            identified_speaker["display_name"],
+                            identified_speaker["display_name"],
+                            ep_id,
+                        ),
+                    )
 
     return results
+
+
+def ensure_voiceprints_ready(
+    archive_dir: Path | str = ARCHIVE_DIR,
+    feed: str = DEFAULT_FEED,
+    voiceprint_db: Optional[VoiceprintDatabase] = None,
+    trans_db=None,
+    encoder: Optional[SpeakerEncoder] = None,
+    profiler=None,
+    samples_per_teacher_era: int = 6,
+    sample_duration_sec: float = 12.0,
+    vad_trim: bool = True,
+    min_samples_rare_teacher: int = 3,
+    min_clip_purity: float = 0.40,
+    threshold: float = 0.40,
+    stride_sec: float = 20.0,
+    max_scan_sec: float = 300.0,
+    device: str = "cuda:0",
+) -> Dict[str, Any]:
+    """
+    Ensures reference voiceprints and unknown-speaker DB identification have run for `feed`
+    whenever the gallery is empty, new audio files arrived, or `KNOWN_TEACHERS` changed.
+    """
+    archive_p = Path(archive_dir)
+    if not archive_p.exists():
+        return {
+            "skipped": True,
+            "reason": "archive_dir_missing",
+            "already_ready": False,
+            "ran_bootstrap": False,
+            "ran_inspect_unknown": False,
+            "voiceprints_added": 0,
+            "unknowns_inspected": 0,
+            "unknowns_resolved": 0,
+        }
+
+    archive_files = discover_audio_files(archive_p)
+    if not archive_files:
+        return {
+            "skipped": True,
+            "reason": "no_audio_files",
+            "already_ready": False,
+            "ran_bootstrap": False,
+            "ran_inspect_unknown": False,
+            "voiceprints_added": 0,
+            "unknowns_inspected": 0,
+            "unknowns_resolved": 0,
+        }
+
+    active_vp_db = voiceprint_db if voiceprint_db is not None else VoiceprintDatabase()
+    teachers_sig = compute_known_teachers_signature()
+    total_vps = active_vp_db.count_voiceprints()
+    state = active_vp_db.get_archive_state(feed)
+
+    if (
+        total_vps > 0
+        and state is not None
+        and state.get("teachers_signature") == teachers_sig
+        and int(state.get("audio_file_count", -1)) == len(archive_files)
+        and state.get("unknown_inspected_at")
+    ):
+        return {
+            "skipped": False,
+            "already_ready": True,
+            "ran_bootstrap": False,
+            "ran_inspect_unknown": False,
+            "voiceprints_added": 0,
+            "unknowns_inspected": 0,
+            "unknowns_resolved": 0,
+        }
+
+    active_encoder = encoder if encoder is not None else SpeakerEncoder(device=device)
+
+    logger.info(f"[*] Preparing voiceprint gallery for '{feed}' ({len(archive_files)} audio files)...")
+    added = bootstrap_voiceprints(
+        archive_dir=archive_p,
+        db_path=active_vp_db.db_path,
+        samples_per_teacher_era=samples_per_teacher_era,
+        sample_duration_sec=sample_duration_sec,
+        device=device,
+        clear_existing=False,
+        encoder=active_encoder,
+        vad_trim=vad_trim,
+        min_samples_rare_teacher=min_samples_rare_teacher,
+        min_clip_purity=min_clip_purity,
+    )
+    active_vp_db.invalidate_cache()
+
+    inspect_results = inspect_unknown_audio(
+        archive_dir=archive_p,
+        threshold=threshold,
+        stride_sec=stride_sec,
+        max_scan_sec=max_scan_sec,
+        device=device,
+        update_db=True,
+        feed=feed,
+        trans_db=trans_db,
+        vp_db=active_vp_db,
+        encoder=active_encoder,
+        profiler=profiler,
+    )
+    resolved_count = sum(1 for r in inspect_results if r.get("identified"))
+    now_iso = datetime.now(timezone.utc).isoformat()
+    active_vp_db.upsert_archive_state(
+        archive_slug=feed,
+        archive_dir=archive_p,
+        teachers_signature=teachers_sig,
+        audio_file_count=len(archive_files),
+        enrolled_teachers=active_vp_db.count_teachers(),
+        unknown_inspected_at=now_iso,
+    )
+
+    return {
+        "skipped": False,
+        "already_ready": False,
+        "ran_bootstrap": True,
+        "ran_inspect_unknown": True,
+        "voiceprints_added": int(added),
+        "unknowns_inspected": len(inspect_results),
+        "unknowns_resolved": resolved_count,
+    }

@@ -28,8 +28,9 @@
   <link rel="stylesheet" href="/static/style_transcript.css?v={{db_version}}">
   <link rel="stylesheet" href="/static/style_bookmarks_about.css?v={{db_version}}">
   <script>window.__DEEPER_DHAMMA_VERSION__ = "{{db_version}}";</script>
+  <script>window.__SITE_CONFIG__ = {{site_config_json}};</script>
 </head>
-<body class="dark-theme">
+<body class="dark-theme" data-archive="dd">
   <!-- Full-Screen Blocking Loading Overlay (active during boot and blocking shard downloads) -->
   <div class="app-loading-overlay" id="app-loading-overlay" role="dialog" aria-modal="true" aria-live="polite" aria-busy="true" aria-label="Loading Deeper Dhamma">
     <div class="app-loading-card">
@@ -117,7 +118,7 @@
       </div>
       <div class="sidebar-copyright">
         <div>&copy; 2026 Deeper Dhamma &bull; Audio &copy; BSWA</div>
-        <div class="sidebar-disclaimer">Independent community project &mdash; not officially affiliated with or endorsed by the BSWA. <a href="https://bswa.org/teachings/" target="_blank" rel="noopener noreferrer">Official BSWA Archive &nearr;</a></div>
+        <div class="sidebar-disclaimer">Independent community project &mdash; not officially affiliated with or endorsed by the BSWA. <a href="https://bswa.org/teachings/" target="_blank" rel="noopener noreferrer">Official BSWA Archive &nearr;</a> &bull; <a id="portal-home-link" href="https://deeperdhamma.com/" target="_blank" rel="noopener noreferrer">All Archives &nearr;</a></div>
       </div>
     </div>
   </aside>

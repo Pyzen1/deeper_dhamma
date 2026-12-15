@@ -222,11 +222,16 @@
       return `${cleanDate}_${slug}_transcript_v${ver}.${ext}`;
     },
 
+    getSiteConfig() {
+      return (typeof window !== 'undefined' && window.__SITE_CONFIG__) || {};
+    },
+
     toMarkdown(ep) {
       const segments = ep.segments || [];
       const teacher = ep.primary_display || ep.teacher || 'BSWA Monastic';
       const durHms = this.formatTimestampHms(ep.duration_sec || 0);
       const streamLink = ep.media_url ? `[Stream on Podbean](${ep.media_url})` : 'N/A';
+      const siteDomain = this.getSiteConfig().domain || 'deeperdhamma.com';
 
       const lines = [
         `# ${ep.title}`,
@@ -236,7 +241,7 @@
         `- **Primary Teacher**: ${teacher}`,
         `- **Audio Stream**: ${streamLink}`,
         `- **Duration**: ${durHms} (${Math.round(ep.duration_sec || 0)}s)`,
-        `- **Source Note**: Unofficial AI-generated transcript from deeperdhamma.com (not affiliated with or endorsed by the BSWA). Audio © BSWA — official archive at https://bswa.org/teachings/`,
+        `- **Source Note**: Unofficial AI-generated transcript from ${siteDomain} (not affiliated with or endorsed by the BSWA). Audio © BSWA — official archive at https://bswa.org/teachings/`,
         '',
         '---',
         '',
@@ -257,6 +262,7 @@
       const segments = ep.segments || [];
       const teacher = ep.primary_display || ep.teacher || 'BSWA Monastic';
       const durHms = this.formatTimestampHms(ep.duration_sec || 0);
+      const siteDomain = this.getSiteConfig().domain || 'deeperdhamma.com';
 
       const lines = [
         `Title: ${ep.title}`,
@@ -266,7 +272,7 @@
         `Teacher: ${teacher}`,
         `Duration: ${durHms}`,
         `Audio: ${ep.media_url || 'N/A'}`,
-        'Source Note: Unofficial AI-generated transcript from deeperdhamma.com (not affiliated with or endorsed by the BSWA). Audio (c) BSWA — https://bswa.org/teachings/',
+        `Source Note: Unofficial AI-generated transcript from ${siteDomain} (not affiliated with or endorsed by the BSWA). Audio (c) BSWA — https://bswa.org/teachings/`,
         '',
         '================================================================================',
         '',
@@ -304,6 +310,7 @@
     toVtt(ep) {
       const segments = ep.segments || [];
       const teacher = ep.primary_display || ep.teacher || 'BSWA Monastic';
+      const siteDomain = this.getSiteConfig().domain || 'deeperdhamma.com';
       const lines = [
         'WEBVTT',
         `NOTE Title: ${ep.title}`,
@@ -311,7 +318,7 @@
         `NOTE Transcript-Version: ${this.getVersionLabel(ep)}`,
         `NOTE Speaker: ${teacher}`,
         `NOTE Date: ${ep.date || ep.year || ''}`,
-        'NOTE Unofficial transcript from deeperdhamma.com (not affiliated with or endorsed by the BSWA). Audio (c) BSWA — https://bswa.org/teachings/',
+        `NOTE Unofficial transcript from ${siteDomain} (not affiliated with or endorsed by the BSWA). Audio (c) BSWA — https://bswa.org/teachings/`,
         '',
       ];
 
@@ -512,7 +519,8 @@
 
     const zipBlob = await zip.buildBlob();
     const today = new Date().toISOString().split('T')[0];
-    const zipFilename = `${today}_deeper_dhamma_${archiveBasename}_${format}.zip`;
+    const exportPrefix = TranscriptExporter.getSiteConfig().exportPrefix || 'deeper_dhamma';
+    const zipFilename = `${today}_${exportPrefix}_${archiveBasename}_${format}.zip`;
 
     TranscriptExporter.triggerDownload(zipFilename, 'application/zip', zipBlob);
 

@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Deeper Dhamma — Unofficial BSWA Audio Archives</title>
+  <meta name="description" content="Unofficial BSWA audio archives and independent study tools (not officially affiliated with or endorsed by the BSWA). Choose between Deeper Dhamma and the BSWA Podcast archive.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://deeperdhamma.com/">
+  <meta property="og:title" content="Deeper Dhamma — Unofficial BSWA Audio Archives">
+  <meta property="og:description" content="Independent community study archives for BSWA Deeper Dhamma and BSWA Podcast talks with word-synced transcripts and a comparative Pali lexicon.">
+  <link rel="canonical" href="https://deeperdhamma.com/">
+  <meta name="theme-color" content="#0b1120">
+  <link rel="apple-touch-icon" href="./icons/ios_apple_touch_icon.png">
+  <link rel="icon" type="image/svg+xml" href="./icons/app_icon.svg?v={{db_version}}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+  <script>
+    window.__PORTAL_CONFIG__ = {{portal_config_json}};
+    (function () {
+      var cfg = window.__PORTAL_CONFIG__ || {};
+      var loc = window.location;
+      var isLocal = loc.hostname === '127.0.0.1' || loc.hostname === 'localhost';
+      var ddBase = (isLocal && cfg.localDdPort)
+        ? (loc.protocol + '//' + loc.hostname + ':' + cfg.localDdPort + '/')
+        : (cfg.ddUrl || 'https://dd.deeperdhamma.com/');
+
+      var hash = (loc.hash || '').trim();
+      var search = (loc.search || '').trim();
+      var path = (loc.pathname || '').replace(/^\/+|\/+$/g, '');
+      var params = new URLSearchParams(search);
+      var deepQueryKeys = ['talk', 'episode', 'ep', 'id', 'q', 'pali', 'term', 'doc', 'document', 'tab'];
+      var hasDeepQuery = deepQueryKeys.some(function (k) { return params.has(k); });
+      var cleanHash = hash.replace(/^#\/?/, '').toLowerCase();
+      var hasDeepHash = Boolean(cleanHash && cleanHash !== 'home');
+      var hasTalkPath = path.indexOf('talk/') !== -1 || ['browse', 'lexicon', 'documents', 'search', 'bookmarks', 'about', 'notes'].indexOf(path.split('/').pop()) !== -1;
+
+      if (hasDeepHash || hasDeepQuery || hasTalkPath) {
+        var cleanBase = ddBase.replace(/\/+$/, '');
+        var relPath = path && path !== 'index.html' && path !== '404.html' ? ('/' + path) : '/';
+        loc.replace(cleanBase + relPath + search + hash);
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-canvas: #090d16;
+      --bg-surface: #0f1626;
+      --bg-card: #141d30;
+      --bg-card-hover: #1a253c;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-medium: rgba(255, 255, 255, 0.16);
+      --accent-saffron: #f59e0b;
+      --accent-saffron-light: #fbbf24;
+      --accent-saffron-glow: rgba(245, 158, 11, 0.22);
+      --accent-sage: #10b981;
+      --accent-sage-light: #34d399;
+      --accent-sage-glow: rgba(16, 185, 129, 0.22);
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-serif: 'Cinzel', Georgia, serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      min-height: 100%;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      line-height: 1.6;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2.5rem 1.25rem;
+      position: relative;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      top: -22vh;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 95vw;
+      height: 65vh;
+      background:
+        radial-gradient(circle at 35% 45%, rgba(245, 158, 11, 0.10) 0%, transparent 48%),
+        radial-gradient(circle at 65% 45%, rgba(16, 185, 129, 0.09) 0%, transparent 48%);
+      z-index: -1;
+      pointer-events: none;
+    }
+
+    .portal-shell {
+      width: 100%;
+      max-width: 880px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.75rem;
+    }
+
+    .portal-header {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .portal-logo {
+      width: 68px;
+      height: 68px;
+      filter: drop-shadow(0 0 18px var(--accent-saffron-glow));
+    }
+
+    .portal-title {
+      font-family: var(--font-serif);
+      font-size: clamp(1.8rem, 4vw, 2.5rem);
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      background: linear-gradient(135deg, #ffffff 35%, var(--accent-saffron-light) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      line-height: 1.15;
+    }
+
+    .portal-subtitle {
+      font-size: 1rem;
+      color: var(--text-secondary);
+      max-width: 600px;
+    }
+
+    .unofficial-strip {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      padding: 0.65rem 1rem;
+      border-radius: 10px;
+      background: rgba(15, 22, 38, 0.85);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      font-size: 0.85rem;
+      text-align: center;
+    }
+
+    .unofficial-badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent-saffron-light);
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+    }
+
+    .unofficial-strip a {
+      color: var(--text-primary);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .portal-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.25rem;
+    }
+
+    .archive-launch-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1.25rem;
+      padding: 1.65rem;
+      border-radius: 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-medium);
+      color: inherit;
+      text-decoration: none;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+    }
+
+    .archive-launch-card:hover,
+    .archive-launch-card:focus-visible {
+      transform: translateY(-3px);
+      background: var(--bg-card-hover);
+      outline: none;
+    }
+
+    .archive-launch-card--dd:hover,
+    .archive-launch-card--dd:focus-visible {
+      border-color: rgba(245, 158, 11, 0.65);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 28px var(--accent-saffron-glow);
+    }
+
+    .archive-launch-card--bp:hover,
+    .archive-launch-card--bp:focus-visible {
+      border-color: rgba(16, 185, 129, 0.65);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 28px var(--accent-sage-glow);
+    }
+
+    .card-top {
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+    }
+
+    .card-badge-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .code-pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 0.22rem 0.6rem;
+      border-radius: 999px;
+    }
+
+    .archive-launch-card--dd .code-pill {
+      color: var(--accent-saffron-light);
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+
+    .archive-launch-card--bp .code-pill {
+      color: var(--accent-sage-light);
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .stats-pill {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .card-title {
+      font-family: var(--font-serif);
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .card-desc {
+      font-size: 0.93rem;
+      color: var(--text-secondary);
+    }
+
+    .card-cta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .card-domain {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .card-cta-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.88rem;
+      font-weight: 700;
+      padding: 0.5rem 0.95rem;
+      border-radius: 8px;
+      color: #090d16;
+    }
+
+    .archive-launch-card--dd .card-cta-btn {
+      background: var(--accent-saffron);
+    }
+
+    .archive-launch-card--bp .card-cta-btn {
+      background: var(--accent-sage);
+    }
+
+    .portal-footer {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .portal-footer strong {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    @media (max-width: 720px) {
+      .portal-grid {
+        grid-template-columns: 1fr;
+      }
+      .archive-launch-card {
+        padding: 1.35rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="portal-shell">
+    <header class="portal-header">
+      <img src="./icons/app_icon.svg?v={{db_version}}" alt="" class="portal-logo" aria-hidden="true">
+      <h1 class="portal-title">Deeper Dhamma</h1>
+      <p class="portal-subtitle">Choose an unofficial BSWA audio transcript archive to open in a dedicated tab. Each archive includes full-text search, word-level audio sync, and the comparative Pali lexicon.</p>
+    </header>
+
+    <div class="unofficial-strip" role="note" aria-label="Unofficial site notice">
+      <span class="unofficial-badge">Unofficial</span>
+      <span>Independent community study project &mdash; not officially affiliated with or endorsed by the BSWA. Visit the <a href="https://bswa.org/teachings/" target="_blank" rel="noopener noreferrer">official BSWA Teachings Archive &nearr;</a></span>
+    </div>
+
+    <section class="portal-grid" aria-label="Available audio archives">
+      <a class="archive-launch-card archive-launch-card--dd" id="portal-link-dd" href="https://dd.deeperdhamma.com/" target="_blank" rel="noopener noreferrer">
+        <div class="card-top">
+          <div class="card-badge-row">
+            <span class="code-pill">dd &bull; Deeper Dhamma</span>
+            <span class="stats-pill" id="portal-stats-dd">{{dd_stats_badge}}</span>
+          </div>
+          <h2 class="card-title">Deeper Dhamma</h2>
+          <p class="card-desc">Retreats, sutta courses, and deep monastic teachings from the BSWA Deeper Dhamma podcast.</p>
+        </div>
+        <div class="card-cta-row">
+          <span class="card-domain" id="portal-domain-dd">dd.deeperdhamma.com</span>
+          <span class="card-cta-btn">Open Archive &#8599;</span>
+        </div>
+      </a>
+
+      <a class="archive-launch-card archive-launch-card--bp" id="portal-link-bp" href="https://bp.deeperdhamma.com/" target="_blank" rel="noopener noreferrer">
+        <div class="card-top">
+          <div class="card-badge-row">
+            <span class="code-pill">bp &bull; BSWA Podcast</span>
+            <span class="stats-pill" id="portal-stats-bp">{{bp_stats_badge}}</span>
+          </div>
+          <h2 class="card-title">BSWA Podcast</h2>
+          <p class="card-desc">Friday night Dhamma talks, guided meditations, and Q&amp;As from the main BSWA Podcast.</p>
+        </div>
+        <div class="card-cta-row">
+          <span class="card-domain" id="portal-domain-bp">bp.deeperdhamma.com</span>
+          <span class="card-cta-btn">Open Archive &#8599;</span>
+        </div>
+      </a>
+    </section>
+
+    <footer class="portal-footer">
+      <div><strong>Coming Later:</strong> Cross-podcast search across both archives at <code>all.deeperdhamma.com</code>.</div>
+      <div>&copy; 2026 Deeper Dhamma &bull; Audio &copy; BSWA</div>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      var cfg = window.__PORTAL_CONFIG__ || {};
+      var loc = window.location;
+      var isLocal = loc.hostname === '127.0.0.1' || loc.hostname === 'localhost';
+      if (!isLocal) return;
+
+      if (cfg.localDdPort) {
+        var ddUrl = loc.protocol + '//' + loc.hostname + ':' + cfg.localDdPort + '/';
+        var ddLink = document.getElementById('portal-link-dd');
+        var ddDom = document.getElementById('portal-domain-dd');
+        if (ddLink) ddLink.href = ddUrl;
+        if (ddDom) ddDom.textContent = loc.hostname + ':' + cfg.localDdPort;
+      }
+      if (cfg.localBpPort) {
+        var bpUrl = loc.protocol + '//' + loc.hostname + ':' + cfg.localBpPort + '/';
+        var bpLink = document.getElementById('portal-link-bp');
+        var bpDom = document.getElementById('portal-domain-bp');
+        if (bpLink) bpLink.href = bpUrl;
+        if (bpDom) bpDom.textContent = loc.hostname + ':' + cfg.localBpPort;
+      }
+    })();
+  </script>
+</body>
+</html>

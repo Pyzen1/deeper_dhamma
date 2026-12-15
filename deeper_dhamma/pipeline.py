@@ -11,8 +11,10 @@ from typing import Any, Callable, Dict, List, Optional, Union
 
 from deeper_dhamma.config import (
     CATALOG_PATH,
+    DEFAULT_FEED,
     TRANSCRIPTS_DB_PATH,
     VOICEPRINTS_DB_PATH,
+    get_feed_config,
 )
 from deeper_dhamma.catalog import (
     determine_era,
@@ -22,7 +24,7 @@ from deeper_dhamma.catalog import (
     parse_episode_metadata,
 )
 from deeper_dhamma.audio import load_audio_segment, get_audio_info
-from deeper_dhamma.voiceprints import VoiceprintDatabase
+from deeper_dhamma.voiceprints import VoiceprintDatabase, ensure_voiceprints_ready
 from deeper_dhamma.encoder import SpeakerEncoder
 from deeper_dhamma.asr import Transcriber
 from deeper_dhamma.profiler import SpeakerProfiler
@@ -77,7 +79,13 @@ class TranscriptionPipeline:
         prompt_policy: Optional[PromptSteeringPolicy] = None,
         span_refinement_policy: Optional[SpanRefinementPolicy] = None,
         pass2_model_size: str = "large-v3",
+        feed: str = DEFAULT_FEED,
     ):
+        self.feed = feed or DEFAULT_FEED
+        if (catalog_path == CATALOG_PATH or catalog_path is None) and self.feed != DEFAULT_FEED:
+            catalog_path = get_feed_config(self.feed)["catalog_path"]
+        self.catalog_path = catalog_path
+        self.device = device
         self.prompt_policy = prompt_policy or DEFAULT_PROMPT_POLICY
         self.span_refinement_policy = span_refinement_policy or DEFAULT_SPAN_REFINEMENT_POLICY
         self.model_size = model_size
@@ -130,6 +138,28 @@ class TranscriptionPipeline:
                 logger.warning(f"Could not parse catalog file: {e}")
 
         logger.info("[✓] All pipeline components loaded and ready on GPU.")
+
+    def prepare_voiceprints(
+        self,
+        archive_dir: Optional[Union[Path, str]] = None,
+        feed: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Automatically ensures voiceprints & unknown-speaker IDs are ready for this feed."""
+        target_feed = feed or self.feed
+        target_archive = (
+            Path(archive_dir)
+            if archive_dir is not None
+            else Path(get_feed_config(target_feed)["archive_dir"])
+        )
+        return ensure_voiceprints_ready(
+            archive_dir=target_archive,
+            feed=target_feed,
+            voiceprint_db=self.voiceprints_db,
+            trans_db=self.db,
+            encoder=self.encoder,
+            profiler=self.profiler,
+            device=self.device,
+        )
 
     def _get_pass2_transcriber(self) -> Transcriber:
         """Lazily loads (or reuses) the Stage 2a Pass 2 Whisper model."""
@@ -341,12 +371,19 @@ class TranscriptionPipeline:
 
             # 2. Fast Acoustic Pre-Profiling (in-memory slice evaluation)
             logger.info(f"    Running fast acoustic pre-profiling across {process_dur:.1f}s...")
+            existing_unk_slugs = (
+                self.db.get_unknown_speaker_slugs()
+                if hasattr(self.db, "get_unknown_speaker_slugs")
+                else set()
+            )
             profile = self.profiler.profile_audio(
                 audio_path,
                 stride_sec=30.0,
                 window_sec=3.0,
                 era=era,
                 waveform_16k=waveform_16k,
+                auto_enroll_unknowns=True,
+                existing_unknown_slugs=existing_unk_slugs,
             )
             # Collect all active teacher slugs for tailored vocabulary steering and turn candidate roster
             all_meta_teachers = identify_all_teachers(ep_title or audio_path.name)
@@ -362,10 +399,24 @@ class TranscriptionPipeline:
                     primary_display = " & ".join(names[:2])
                 elif names:
                     primary_display = names[0]
+                if meta_teacher_slug == "unknown_teacher":
+                    for candidate in profile["ranked_speakers"]:
+                        c_slug = candidate.get("slug", "")
+                        if c_slug.startswith("unregistered") or c_slug == "unknown_teacher":
+                            continue
+                        c_conf = candidate.get("confidence", 0)
+                        if (c_slug.startswith("unknown_") and c_conf >= 0.40) or c_conf >= 0.42:
+                            primary_slug = c_slug
+                            break
             elif meta_teacher_slug == "unknown_teacher" and profile.get("ranked_speakers"):
                 top = profile["ranked_speakers"][0]
-                if top.get("confidence", 0) >= 0.42:
-                    primary_slug = top["slug"]
+                top_slug = top.get("slug", "")
+                if (
+                    top_slug.startswith("unknown_")
+                    and top_slug != "unknown_teacher"
+                    and top.get("confidence", 0) >= 0.40
+                ) or top.get("confidence", 0) >= 0.42:
+                    primary_slug = top_slug
                     primary_display = top["display_name"]
 
             active_slugs = [primary_slug]
@@ -377,6 +428,11 @@ class TranscriptionPipeline:
                 for s in profile["ranked_speakers"]:
                     if s.get("share", 0) >= 0.08 and s["slug"] not in active_slugs and not s["slug"].startswith("unregistered"):
                         active_slugs.append(s["slug"])
+
+            prompt_slugs = [
+                s for s in active_slugs
+                if not s.startswith("unknown_") and not s.startswith("unregistered")
+            ] or ["unknown_teacher"]
 
             meta = {
                 "id": ep_id,
@@ -394,7 +450,7 @@ class TranscriptionPipeline:
             # 3. Speech-to-Text with Teacher-Specific Prompt Steering
             talk_prompt = build_talk_prompt(
                 self.lexicon_db,
-                teacher_slugs=active_slugs,
+                teacher_slugs=prompt_slugs,
                 episode_title=ep_title,
                 policy=self.prompt_policy,
             )
@@ -425,7 +481,7 @@ class TranscriptionPipeline:
                     pass1_segments=asr_segments,
                     pass2_transcriber=pass2_tr,
                     lexicon_db=self.lexicon_db,
-                    teacher_slugs=active_slugs,
+                    teacher_slugs=prompt_slugs,
                     episode_title=ep_title,
                     policy=self.span_refinement_policy,
                 )
@@ -489,6 +545,42 @@ class TranscriptionPipeline:
                     "db_path": str(self.db.db_path),
                 }
 
+            # Reconcile episode primary teacher metadata from aligned turns when filename metadata had none
+            if meta_teacher_slug == "unknown_teacher" and attributed:
+                named_dur: Dict[str, float] = {}
+                display_by_slug: Dict[str, str] = {}
+                unreg_dur = 0.0
+                for seg in attributed:
+                    seg_slug = str(seg.get("speaker", "")).strip()
+                    seg_dur = max(0.0, float(seg["end"]) - float(seg["start"]))
+                    if not seg_slug or seg_slug == "unknown_teacher" or seg_slug.startswith("unregistered"):
+                        unreg_dur += seg_dur
+                    else:
+                        named_dur[seg_slug] = named_dur.get(seg_slug, 0.0) + seg_dur
+                        if seg_slug not in display_by_slug:
+                            display_by_slug[seg_slug] = str(seg.get("speaker_display") or seg_slug).strip()
+
+                if named_dur:
+                    total_named = sum(named_dur.values())
+                    total_all = total_named + unreg_dur
+                    ranked = sorted(named_dur.items(), key=lambda x: x[1], reverse=True)
+                    top_slug, _top_dur = ranked[0]
+                    primary_slug = top_slug
+                    meta["primary_teacher"] = top_slug
+
+                    significant = [
+                        (s, d) for s, d in ranked
+                        if d >= 15.0 and (total_named > 0 and (d / total_named) >= 0.05)
+                    ]
+                    if len(significant) >= 2:
+                        primary_display = " & ".join(display_by_slug[s] for s, _ in significant[:2])
+                        meta["primary_display"] = primary_display
+                        meta["is_multi_speaker"] = True
+                    else:
+                        primary_display = display_by_slug[top_slug]
+                        meta["primary_display"] = primary_display
+                        meta["is_multi_speaker"] = bool(total_all > 0 and (unreg_dur / total_all) >= 0.06)
+
             # 6. Preserve exact physical PCM timestamps in SQLite and export VBR seek trailer in .bin
             # (Prevents intra-turn VBR bitrate drift and ensures cross-browser Firefox/Chrome parity)
 
@@ -501,6 +593,7 @@ class TranscriptionPipeline:
                 year=str(year_val),
                 filename_stem=audio_path.stem,
                 terminology_changelog=term_changelog,
+                archive=self.feed,
             )
 
             # 7b. Record ASR provenance metadata in pipeline_state.db

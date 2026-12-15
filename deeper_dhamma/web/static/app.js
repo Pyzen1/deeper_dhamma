@@ -772,6 +772,14 @@
   }
 
   async function init() {
+    const portalLink = document.getElementById('portal-home-link');
+    const siteCfg = (typeof window !== 'undefined' && window.__SITE_CONFIG__) || {};
+    if (portalLink && siteCfg.portalUrl) {
+      const isLocal = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+      portalLink.href = (isLocal && siteCfg.localPortalPort)
+        ? `${window.location.protocol}//${window.location.hostname}:${siteCfg.localPortalPort}/`
+        : siteCfg.portalUrl;
+    }
     registerServiceWorker();
     BookmarkStore.init();
     setupEventListeners();
@@ -926,11 +934,20 @@
       const transcribedHoursFormatted = Number(data.transcribed_hours || 0).toLocaleString();
       const totalSegmentsFormatted = Number(data.total_segments || 0).toLocaleString();
 
+      const siteTitle = (
+        (typeof window !== 'undefined' && window.__SITE_CONFIG__ && window.__SITE_CONFIG__.title) ||
+        'Deeper Dhamma'
+      );
+
       if (els.statEpisodes) {
-        els.statEpisodes.textContent = `${transcribedFormatted} transcribed talks (${transcribedHoursFormatted} hrs)`;
+        els.statEpisodes.textContent = transcribedCount > 0
+          ? `${transcribedFormatted} transcribed talks (${transcribedHoursFormatted} hrs)`
+          : '0 transcribed talks · Coming soon';
       }
-      if (els.searchEmptyHeading && transcribedCount > 0) {
-        els.searchEmptyHeading.textContent = `Search ${transcribedFormatted} English Theravada Teachings`;
+      if (els.searchEmptyHeading) {
+        els.searchEmptyHeading.textContent = transcribedCount > 0
+          ? `Search ${transcribedFormatted} English Theravada Teachings`
+          : `${siteTitle} — Transcription In Progress`;
       }
       if (els.aboutTalksChip && transcribedCount > 0) {
         els.aboutTalksChip.innerHTML = `<span class="chip-icon material-symbols-outlined ms-sm" aria-hidden="true">spa</span> ${transcribedFormatted} English Monastic Talks`;

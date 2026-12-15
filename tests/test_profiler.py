@@ -196,3 +196,59 @@ def test_profile_audio_single_valid_speech_window_does_not_crash():
     assert result["is_multi_speaker"] is False
     assert len(result["ranked_speakers"]) == 1
     assert result["ranked_speakers"][0]["share"] == 1.0
+
+
+def test_profiler_auto_enrolls_and_matches_cross_talk_unknown_speakers(tmp_path):
+    """Substantial coherent unidentified clusters get persistent unknown_N IDs across talks; brief noise stays generic."""
+    from deeper_dhamma.voiceprints import VoiceprintDatabase
+
+    vdb = VoiceprintDatabase(tmp_path / "vp_prof.db")
+    v_guest = np.array([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+    v_noise = np.array([0.0, 0.0, 1.0, 0.0], dtype=np.float32)
+
+    class _TalkEncoder:
+        def encode_waveform(self, waveform):
+            amp = float(torch.mean(torch.abs(waveform)).item())
+            return v_noise if amp > 0.35 else v_guest
+
+    # 120s talk: [10s..110s] guest at 0.2 (4 windows @ 30s stride -> unknown_1), skip 1 window brief
+    waveform_a = torch.ones((1, 120 * 16000), dtype=torch.float32) * 0.2
+    profiler = SpeakerProfiler(voiceprint_db=vdb, encoder=_TalkEncoder())
+
+    res_a = profiler.profile_audio(
+        "2025-01-01_guest_talk_a.mp3",
+        stride_sec=30.0,
+        window_sec=3.0,
+        era="2015_2026",
+        waveform_16k=waveform_a,
+        auto_enroll_unknowns=True,
+    )
+    assert res_a["ranked_speakers"][0]["slug"] == "unknown_1"
+    assert res_a["ranked_speakers"][0]["display_name"] == "Unknown 1"
+    assert res_a["ranked_speakers"][0]["role"] == "unknown_speaker"
+
+    # Second talk with same guest voice matches unknown_1 without minting unknown_2
+    res_b = profiler.profile_audio(
+        "2025-02-01_guest_talk_b.mp3",
+        stride_sec=30.0,
+        window_sec=3.0,
+        era="2015_2026",
+        waveform_16k=waveform_a,
+        auto_enroll_unknowns=True,
+    )
+    assert res_b["ranked_speakers"][0]["slug"] == "unknown_1"
+    assert [u["slug"] for u in vdb.list_unknown_speakers()] == ["unknown_1"]
+
+    # Brief 1-window noise talk (different vector) stays generic unregistered_speaker
+    waveform_brief = torch.zeros((1, 180 * 16000), dtype=torch.float32)
+    waveform_brief[:, 10 * 16000 : 13 * 16000] = 0.5
+    res_brief = profiler.profile_audio(
+        "2025-03-01_brief_qa.mp3",
+        stride_sec=30.0,
+        window_sec=3.0,
+        era="2015_2026",
+        waveform_16k=waveform_brief,
+        auto_enroll_unknowns=True,
+    )
+    assert res_brief["ranked_speakers"][0]["slug"].startswith("unregistered_speaker")
+    assert [u["slug"] for u in vdb.list_unknown_speakers()] == ["unknown_1"]

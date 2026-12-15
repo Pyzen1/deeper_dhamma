@@ -244,7 +244,9 @@ class SpeakerAligner:
         active_candidate_slugs = {
             c["slug"]
             for c in candidate_roster
-            if not c["slug"].startswith("unregistered") and (c.get("share", 0) >= 0.05 or c.get("confidence", 0) >= 0.46)
+            if not c["slug"].startswith("unregistered")
+            and c["slug"] != "unknown_teacher"
+            and (c.get("share", 0) >= 0.05 or c.get("confidence", 0) >= 0.46)
         }
         if candidate_monastics:
             active_candidate_slugs.update(candidate_monastics)
@@ -386,7 +388,14 @@ class SpeakerAligner:
 
                 seg["speaker"] = new_slug
                 seg["speaker_display"] = new_display
-                seg["role"] = "guest_or_qa" if new_slug.startswith("unregistered") else id_result["role"]
+                if new_slug.startswith("unregistered"):
+                    seg["role"] = "guest_or_qa"
+                elif new_slug.startswith("unknown_"):
+                    seg["role"] = "unknown_speaker"
+                elif new_slug == id_result["teacher_slug"]:
+                    seg["role"] = id_result["role"]
+                else:
+                    seg["role"] = "monastic_primary"
                 seg["confidence"] = new_conf
             except Exception:
                 seg["speaker"] = current_speaker

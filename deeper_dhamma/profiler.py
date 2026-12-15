@@ -5,7 +5,7 @@ Fast Acoustic Pre-Analysis & Speaker Profiler.
 import time
 import logging
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Set
 import numpy as np
 import torch
 from sklearn.cluster import AgglomerativeClustering
@@ -33,6 +33,8 @@ class SpeakerProfiler:
         max_scan_duration_sec: Optional[float] = None,
         waveform_16k: Optional[torch.Tensor] = None,
         sample_rate: int = 16000,
+        auto_enroll_unknowns: bool = False,
+        existing_unknown_slugs: Optional[Set[str]] = None,
     ) -> Dict:
         t0 = time.time()
         if waveform_16k is not None:
@@ -123,6 +125,30 @@ class SpeakerProfiler:
             id_res = self.db.identify_speaker(cluster_centers[lbl], era=era, threshold=0.40)
             slug = id_res["teacher_slug"]
             display = id_res["display_name"]
+            role_val = id_res["role"]
+            conf_val = id_res["confidence"]
+
+            if not id_res["identified"] and auto_enroll_unknowns and hasattr(self.db, "enroll_or_match_unknown_speaker"):
+                cluster_indices = [i for i, l_val in enumerate(labels) if l_val == lbl]
+                cluster_embs = [emb_matrix[i] for i in cluster_indices]
+                cluster_times = [float(valid_times[i]) for i in cluster_indices] if valid_times else [0.0]
+                unk_res = self.db.enroll_or_match_unknown_speaker(
+                    cluster_embeddings=cluster_embs,
+                    era=era or "2015_2026",
+                    source_file=Path(audio_path).name,
+                    start_sec=min(cluster_times),
+                    end_sec=max(cluster_times) + float(window_sec),
+                    existing_slugs=existing_unknown_slugs,
+                )
+                if unk_res is not None:
+                    slug = unk_res["teacher_slug"]
+                    display = unk_res["display_name"]
+                    role_val = unk_res.get("role", "unknown_speaker")
+                    conf_val = float(unk_res["confidence"])
+                    id_res = {"identified": True}
+                    if existing_unknown_slugs is not None and slug.startswith("unknown_"):
+                        existing_unknown_slugs.add(slug)
+
             if not id_res["identified"]:
                 slug = f"unregistered_speaker_{lbl}"
                 display = f"Unregistered Speaker {lbl}"
@@ -132,8 +158,8 @@ class SpeakerProfiler:
                 "slug": slug,
                 "display_name": display,
                 "share": round(share, 3),
-                "confidence": id_res["confidence"],
-                "role": id_res["role"],
+                "confidence": conf_val,
+                "role": role_val,
             })
             shares[slug] = round(shares.get(slug, 0.0) + share, 3)
 

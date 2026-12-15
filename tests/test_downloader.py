@@ -194,7 +194,7 @@ def test_get_feed_config_and_validation():
     assert bswa["catalog_path"] == Path(r"C:\bswa\podcast\bswa\catalog.json")
     assert bswa["archive_log_path"] == Path(r"C:\bswa\podcast\bswa\archive.log")
     assert bswa["sync_log_path"] == Path(r"C:\bswa\podcast\bswa\logs\sync.log")
-    assert bswa["auto_index_db"] is False
+    assert bswa["auto_index_db"] is True
 
     with pytest.raises(ValueError, match="Unknown podcast feed"):
         get_feed_config("nonexistent_feed")

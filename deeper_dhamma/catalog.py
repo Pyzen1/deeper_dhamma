@@ -25,7 +25,12 @@ KNOWN_TEACHERS = [
         "display_name": "Ajahn Brahm",
         "patterns": [
             r"brahmavamso",
-            r"\bajahn\s+brahm\b",
+            r"brahamvamso",
+            r"brahmavmso",
+            r"brahmvamso",
+            r"brahjmavamso",
+            r"\bajahn\s*brahm\b",
+            r"\bajahn\s+brahmi\b",
             r"\bbrahm\b(?!ali)",
             r"\bajahn\s+bram\b",
             r"\bbram\b(?!ali)",
@@ -57,7 +62,7 @@ KNOWN_TEACHERS = [
     {
         "slug": "ayya_vayama",
         "display_name": "Ayya Vayama",
-        "patterns": [r"(?:ayya|ayye|ajahn)\s+vayama\b"],
+        "patterns": [r"(?:ayya|ayye|ajahn|venerable|ven\.?)\s+vayama\b"],
         "default_role": "monastic_primary",
         "color": "#a855f7",
     },
@@ -78,7 +83,7 @@ KNOWN_TEACHERS = [
     {
         "slug": "ajahn_santutthi",
         "display_name": "Ajahn Santutthi",
-        "patterns": [r"(?:ajahn|venerable|ven)\s+santut+hi\b", r"\bsantut+hi\b"],
+        "patterns": [r"(?:ajahn|venerable|ven\.?)\s+santut+h?i\b", r"\bsantut+h?i\b"],
         "default_role": "monastic_primary",
         "color": "#d97706",
     },
@@ -232,14 +237,14 @@ KNOWN_TEACHERS = [
     {
         "slug": "ajahn_mudu",
         "display_name": "Ajahn Mudu",
-        "patterns": [r"(?:ajahn|venerable|ven)\s+mudu\b"],
+        "patterns": [r"(?:ajahn|venerable|ven\.?|bhikkhu|bhante)\s+mudu\b"],
         "default_role": "monastic_primary",
         "color": "#10b981",
     },
     {
         "slug": "venerable_radha",
         "display_name": "Venerable Radha",
-        "patterns": [r"(?:venerable|ven|bhante)\s+radha\b"],
+        "patterns": [r"(?:venerable|ven\.?|bhante|ajahn)\s+radha\b"],
         "default_role": "monastic_primary",
         "color": "#0284c7",
     },
@@ -260,14 +265,14 @@ KNOWN_TEACHERS = [
     {
         "slug": "venerable_upasama",
         "display_name": "Venerable Upasama",
-        "patterns": [r"(?:venerable|ven|ajahn)\s+upasama\b"],
+        "patterns": [r"(?:venerable|ven\.?|ajahn|bhante)\s+upasama\b"],
         "default_role": "monastic_primary",
         "color": "#d97706",
     },
     {
         "slug": "venerable_jhayako",
         "display_name": "Venerable Jhayako",
-        "patterns": [r"(?:venerable|ven|bhante)\s+jhayako\b"],
+        "patterns": [r"(?:venerable|ven\.?|bhante|ajahn)\s+jhayako\b"],
         "default_role": "monastic_primary",
         "color": "#9333ea",
     },
@@ -277,6 +282,413 @@ KNOWN_TEACHERS = [
         "patterns": [r"ajahn\s+chah\b", r"acha?n\s+chah?\b"],
         "default_role": "monastic_primary",
         "color": "#78350f",
+    },
+    {
+        "slug": "ajahn_nyanadhammo",
+        "display_name": "Ajahn Nyanadhammo",
+        "patterns": [r"(?:ajahn|venerable|ven\.?|bhante)\s+nyanadhammo\b", r"\bnyanadhammo\b"],
+        "default_role": "monastic_primary",
+        "color": "#f97316",
+    },
+    {
+        "slug": "ajahn_sampasadana",
+        "display_name": "Ajahn Sampasadana",
+        "patterns": [
+            r"(?:ajahn|venerable|ven\.?|bhante)\s+sampasadana\b",
+            r"\bsampasadana\b",
+            r"(?:venerable|ven\.?|ajahn|bhante)\s+sampa\b",
+        ],
+        "default_role": "monastic_primary",
+        "color": "#22c55e",
+    },
+    {
+        "slug": "ajahn_jenti",
+        "display_name": "Ajahn Jenti",
+        "patterns": [r"(?:ajahn|venerable|ven\.?|bhante)\s+jenti\b"],
+        "default_role": "monastic_primary",
+        "color": "#06b6d4",
+    },
+    {
+        "slug": "venerable_mettaji",
+        "display_name": "Venerable Mettaji",
+        "patterns": [r"(?:venerable|ven\.?|bhante|bhikkhu|ajahn)\s+mettaji\b", r"\bmettaji\b"],
+        "default_role": "monastic_primary",
+        "color": "#8b5cf6",
+    },
+    {
+        "slug": "venerable_patipada",
+        "display_name": "Venerable Patipada",
+        "patterns": [r"(?:venerable|ven\.?|ayya|ajahn)\s+patipada\b"],
+        "default_role": "monastic_primary",
+        "color": "#ec4899",
+    },
+    {
+        "slug": "venerable_hue_can",
+        "display_name": "Venerable Hue Can",
+        "patterns": [r"(?:venerable|ven\.?|ajahn|bhante)\s+hue\s+can\b"],
+        "default_role": "monastic_primary",
+        "color": "#14b8a6",
+    },
+    {
+        "slug": "venerable_amaranatho",
+        "display_name": "Venerable Amaranatho",
+        "patterns": [r"(?:venerable|ven\.?|ajahn|bhante)\s+amaranatho\b", r"\bamaranatho\b"],
+        "default_role": "monastic_primary",
+        "color": "#3b82f6",
+    },
+    {
+        "slug": "bhante_jag",
+        "display_name": "Bhante Jag",
+        "patterns": [r"\bbhante\s+jag\b"],
+        "default_role": "monastic_primary",
+        "color": "#a855f7",
+    },
+    {
+        "slug": "ajahn_canda",
+        "display_name": "Ajahn Canda",
+        "patterns": [r"(?:ajahn|ayya|bhikkhuni|venerables?|ven\.?)\s+canda\b"],
+        "default_role": "monastic_primary",
+        "color": "#f43f5e",
+    },
+    {
+        "slug": "ajahn_sucitto",
+        "display_name": "Ajahn Sucitto",
+        "patterns": [r"(?:ajahn|venerable|ven\.?)\s+sucitto\b", r"\bsucitto\b"],
+        "default_role": "monastic_primary",
+        "color": "#d97706",
+    },
+    {
+        "slug": "ajahn_plien",
+        "display_name": "Ajahn Plien",
+        "patterns": [r"(?:ajahn|luang\s+por)\s+plien\b"],
+        "default_role": "monastic_primary",
+        "color": "#b45309",
+    },
+    {
+        "slug": "ajahn_dtun",
+        "display_name": "Ajahn Dtun",
+        "patterns": [r"(?:ajahn|luang\s+por)\s+dtun\b"],
+        "default_role": "monastic_primary",
+        "color": "#047857",
+    },
+    {
+        "slug": "venerable_upekkha",
+        "display_name": "Venerable Upekkha",
+        "patterns": [r"(?:venerables?|ven\.?|ayya|ajahn)\s+(?:canda\s+and\s+)?upekkha\b"],
+        "default_role": "monastic_primary",
+        "color": "#0ea5e9",
+    },
+    {
+        "slug": "venerable_nivato",
+        "display_name": "Venerable Nivato",
+        "patterns": [r"(?:venerable|ven\.?|bhante|ajahn)\s+nivato\b", r"\bnivato\b"],
+        "default_role": "monastic_primary",
+        "color": "#7c3aed",
+    },
+    {
+        "slug": "venerable_sumangalo",
+        "display_name": "Venerable Sumangalo",
+        "patterns": [r"(?:venerable|ven\.?|bhante|ajahn)\s+sumangalo\b", r"\bsumangalo\b"],
+        "default_role": "monastic_primary",
+        "color": "#65a30d",
+    },
+    {
+        "slug": "ajahn_pasanno",
+        "display_name": "Ajahn Pasanno",
+        "patterns": [r"(?:ajahn|venerable|ven\.?)\s+pasanno\b", r"\bpasanno\b"],
+        "default_role": "monastic_primary",
+        "color": "#c2410c",
+    },
+    {
+        "slug": "ayya_santussika",
+        "display_name": "Ayya Santussika",
+        "patterns": [r"(?:ayya|venerable|ven\.?|ajahn)\s+santussika\b", r"\bsantussika\b"],
+        "default_role": "monastic_primary",
+        "color": "#db2777",
+    },
+    {
+        "slug": "ayya_tathaaloka",
+        "display_name": "Ayya Tathaaloka",
+        "patterns": [r"(?:ayya|bhikkhuni\s+ayya|venerable|ven\.?)\s+tatha+loka\b", r"\btatha+loka\b"],
+        "default_role": "monastic_primary",
+        "color": "#e11d48",
+    },
+    {
+        "slug": "venerable_nirodha",
+        "display_name": "Venerable Nirodha",
+        "patterns": [r"(?:venerable|ven\.?|ayya|ajahn)\s+nirodha\b"],
+        "default_role": "monastic_primary",
+        "color": "#2563eb",
+    },
+    {
+        "slug": "venerable_mettavihari",
+        "display_name": "Venerable Mettavihari",
+        "patterns": [r"(?:venerable|ven\.?|bhante|ajahn)\s+mettavihari\b", r"\bmettavihari\b"],
+        "default_role": "monastic_primary",
+        "color": "#16a34a",
+    },
+    {
+        "slug": "venerable_acala",
+        "display_name": "Venerable Acala",
+        "patterns": [r"(?:venerable|ven\.?|bhante|ajahn)\s+ach?ala\b"],
+        "default_role": "monastic_primary",
+        "color": "#4f46e5",
+    },
+    {
+        "slug": "bhante_saddhavihari",
+        "display_name": "Bhante Saddhavihari",
+        "patterns": [r"(?:bhante|venerable|ven\.?|ajahn)\s+saddhavihari\b", r"\bsaddhavihari\b"],
+        "default_role": "monastic_primary",
+        "color": "#0891b2",
+    },
+    {
+        "slug": "venerable_gotami",
+        "display_name": "Venerable Gotami",
+        "patterns": [r"(?:venerable|ven\.?|ayya|bhikkhuni)\s+gotami\b"],
+        "default_role": "monastic_primary",
+        "color": "#c026d3",
+    },
+    {
+        "slug": "venerable_vimutto",
+        "display_name": "Venerable Vimutto",
+        "patterns": [r"(?:venerable|ven\.?|bhante|ajahn)\s+vimutto\b", r"\bvimutto\b"],
+        "default_role": "monastic_primary",
+        "color": "#059669",
+    },
+    {
+        "slug": "bhikkhuni_kusuma",
+        "display_name": "Bhikkhuni Kusuma",
+        "patterns": [r"(?:bhikkhuni|ayya|venerable|ven\.?)\s+kusuma\b"],
+        "default_role": "monastic_primary",
+        "color": "#be185d",
+    },
+    {
+        "slug": "ajahn_susara",
+        "display_name": "Ajahn Sidhar Susara",
+        "patterns": [r"(?:ajahn\s+sidhar|venerable|ven\.?|ajahn)\s+susara\b"],
+        "default_role": "monastic_primary",
+        "color": "#b91c1c",
+    },
+    {
+        "slug": "venerable_thubten_chokyi",
+        "display_name": "Venerable Thubten Chokyi",
+        "patterns": [r"(?:venerable|ven\.?)\s+(?:thubten\s+)?chokyi\b"],
+        "default_role": "monastic_primary",
+        "color": "#7e22ce",
+    },
+    {
+        "slug": "venerable_kelsang_nampur",
+        "display_name": "Venerable Kelsang Nampur",
+        "patterns": [r"(?:venerable|ven\.?)?\s*kelsang\s+nampur\b"],
+        "default_role": "monastic_primary",
+        "color": "#0369a1",
+    },
+    {
+        "slug": "gen_kelsang_ani",
+        "display_name": "Gen Kelsang Ani",
+        "patterns": [r"(?:gen\s+)?kelsang\s+ani\b"],
+        "default_role": "monastic_primary",
+        "color": "#4338ca",
+    },
+    {
+        "slug": "ajahn_dhammavihari",
+        "display_name": "Ajahn Dhammavihari",
+        "patterns": [r"(?:professor|prof\.?|venerable|ven\.?|ajahn)\s+(?:ven\.?\s+)?dhammavihari\b"],
+        "default_role": "monastic_primary",
+        "color": "#a16207",
+    },
+    {
+        "slug": "ajahn_kovilo",
+        "display_name": "Ajahn Kovilo",
+        "patterns": [r"(?:ajahn|venerable|ven\.?|bhante)\s+kovilo\b", r"\bkovilo\b"],
+        "default_role": "monastic_primary",
+        "color": "#15803d",
+    },
+    {
+        "slug": "venerable_chi_kwang",
+        "display_name": "Venerable Chi Kwang Sunim",
+        "patterns": [r"(?:venerable|ven\.?)\s+chi\s+kwan[g]?\s+sunim\b"],
+        "default_role": "monastic_primary",
+        "color": "#6d28d9",
+    },
+    {
+        "slug": "dennis_sheppard",
+        "display_name": "Dennis Sheppard",
+        "patterns": [r"\bdenn?is\s+sheppard\b"],
+        "default_role": "lay_teacher",
+        "color": "#64748b",
+    },
+    {
+        "slug": "steven_towler",
+        "display_name": "Steven Towler",
+        "patterns": [r"\bste[vp]h?en\s+towler\b"],
+        "default_role": "lay_teacher",
+        "color": "#475569",
+    },
+    {
+        "slug": "sandra_henville",
+        "display_name": "Sandra Henville",
+        "patterns": [r"\bsandra\s+henville\b"],
+        "default_role": "lay_teacher",
+        "color": "#78716c",
+    },
+    {
+        "slug": "drew_bellamy",
+        "display_name": "Drew Bellamy",
+        "patterns": [r"\bdrew\s+bellamy\b"],
+        "default_role": "lay_teacher",
+        "color": "#52525b",
+    },
+    {
+        "slug": "kathryn_choules",
+        "display_name": "Kathryn Choules",
+        "patterns": [r"\bkathryn\s+choules\b"],
+        "default_role": "lay_teacher",
+        "color": "#71717a",
+    },
+    {
+        "slug": "upasika_viveka",
+        "display_name": "Upasika Viveka",
+        "patterns": [
+            r"\bupasika\s+viveka\b",
+            r"(?:^|\|\s*)viveka(?:\s*\||$)",
+            r"\bviveka\s+the\s+(?:boundless|armadale)\s+meditation\s+group\b",
+        ],
+        "default_role": "lay_teacher",
+        "color": "#6b7280",
+    },
+    {
+        "slug": "brigid_lowry",
+        "display_name": "Brigid Lowry",
+        "patterns": [r"\bbrigid\s+lowry\b"],
+        "default_role": "lay_teacher",
+        "color": "#57534e",
+    },
+    {
+        "slug": "ananda_thilakasiri",
+        "display_name": "Ananda Thilakasiri",
+        "patterns": [r"\bananda\s+thilakasiri\b"],
+        "default_role": "lay_teacher",
+        "color": "#94a3b8",
+    },
+    {
+        "slug": "cecilia_mitra",
+        "display_name": "Cecilia Mitra",
+        "patterns": [r"\bcecilia\s+mitra\b"],
+        "default_role": "lay_teacher",
+        "color": "#64748b",
+    },
+    {
+        "slug": "dr_brian_walker",
+        "display_name": "Dr Brian Walker",
+        "patterns": [r"\b(?:dr\.?\s+)?brian\s+walker\b"],
+        "default_role": "lay_teacher",
+        "color": "#475569",
+    },
+    {
+        "slug": "geetha_mendis",
+        "display_name": "Geetha Mendis",
+        "patterns": [r"\bgeetha\s+mendis\b"],
+        "default_role": "lay_teacher",
+        "color": "#78716c",
+    },
+    {
+        "slug": "mahinda_wijeratne",
+        "display_name": "Mahinda Wijeratne",
+        "patterns": [r"\bmahinda\s+wijeratne\b"],
+        "default_role": "lay_teacher",
+        "color": "#52525b",
+    },
+    {
+        "slug": "chris_perrier",
+        "display_name": "Chris Perrier",
+        "patterns": [r"\bchris\s+perrier\b"],
+        "default_role": "lay_teacher",
+        "color": "#71717a",
+    },
+    {
+        "slug": "len_warren",
+        "display_name": "Len Warren",
+        "patterns": [r"\blen\s+warren\b"],
+        "default_role": "lay_teacher",
+        "color": "#6b7280",
+    },
+    {
+        "slug": "sue_lee",
+        "display_name": "Sue Lee",
+        "patterns": [r"\bsue\s+lee\b"],
+        "default_role": "lay_teacher",
+        "color": "#57534e",
+    },
+    {
+        "slug": "richard_yin",
+        "display_name": "Dr Richard Yin",
+        "patterns": [r"\b(?:dr\.?\s+)?richard\s+yin\b"],
+        "default_role": "lay_teacher",
+        "color": "#94a3b8",
+    },
+    {
+        "slug": "sol_hanna",
+        "display_name": "Sol Hanna",
+        "patterns": [r"\bsol\s+hanna\b"],
+        "default_role": "lay_teacher",
+        "color": "#64748b",
+    },
+    {
+        "slug": "richard_thomas",
+        "display_name": "Richard Thomas",
+        "patterns": [r"\brichard\s+thomas\b"],
+        "default_role": "lay_teacher",
+        "color": "#475569",
+    },
+    {
+        "slug": "sky_dawson",
+        "display_name": "Sky Dawson",
+        "patterns": [r"\bsky\s+dawson\b"],
+        "default_role": "lay_teacher",
+        "color": "#78716c",
+    },
+    {
+        "slug": "john_waite",
+        "display_name": "John Waite",
+        "patterns": [r"\bjohn\s+waite\b"],
+        "default_role": "lay_teacher",
+        "color": "#52525b",
+    },
+    {
+        "slug": "matt_gibson",
+        "display_name": "Matt Gibson",
+        "patterns": [r"\bmatt\s+gibson\b"],
+        "default_role": "lay_teacher",
+        "color": "#71717a",
+    },
+    {
+        "slug": "christiane_purcell",
+        "display_name": "Christiane Purcell",
+        "patterns": [r"\bchristiane\s+purcell\b"],
+        "default_role": "lay_teacher",
+        "color": "#6b7280",
+    },
+    {
+        "slug": "behram_ghista",
+        "display_name": "Behram Ghista",
+        "patterns": [r"\bbehram\s+ghista\b"],
+        "default_role": "lay_teacher",
+        "color": "#57534e",
+    },
+    {
+        "slug": "jacob_meddin",
+        "display_name": "Jacob Meddin",
+        "patterns": [r"\bjacob\s+meddin\b"],
+        "default_role": "lay_teacher",
+        "color": "#94a3b8",
+    },
+    {
+        "slug": "kathryn_yew",
+        "display_name": "Kathryn Yew",
+        "patterns": [r"\bkathryn\s+yew\b"],
+        "default_role": "lay_teacher",
+        "color": "#64748b",
     },
 ]
 
@@ -321,9 +733,16 @@ def extract_recording_year(text: str, fallback_year: int = 2010) -> int:
     return fallback_year
 
 
+def _normalize_teacher_text(text: str) -> str:
+    """Fold diacritics, lowercase, and replace underscores for teacher pattern matching."""
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    ascii_folded = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return ascii_folded.lower().replace("_", " ")
+
+
 def identify_all_teachers(text: str) -> List[Tuple[str, str]]:
     """Identifies all matching teachers from text metadata like episode title or filename."""
-    lower_text = text.lower().replace("_", " ")
+    lower_text = _normalize_teacher_text(text)
     results = []
     seen = set()
     for teacher in KNOWN_TEACHERS:
@@ -339,7 +758,7 @@ def identify_all_teachers(text: str) -> List[Tuple[str, str]]:
 
 def identify_primary_teacher(text: str) -> Tuple[str, str]:
     """Identifies teacher from text metadata like episode title or filename."""
-    lower_text = text.lower().replace("_", " ")
+    lower_text = _normalize_teacher_text(text)
     for teacher in KNOWN_TEACHERS:
         for pattern in teacher["patterns"]:
             if re.search(pattern, lower_text):
@@ -363,7 +782,7 @@ MONTH_MAP = {
 }
 
 NON_ENGLISH_PATTERNS = [
-    r"\b(?:in\s+)?thai(?:\s+language)?\b",
+    r"\b(?:in\s+)?thai(?!\s+(?:forest|tradition|monaster\w*|monk\w*|sangha|buddhis\w*))(?:\s+language)?\b",
     r"\b(?:with\s+)?sinhalese(?:\s+translation)?\b",
     r"\b(?:in\s+)?sinhala(?:\s+language)?\b",
     r"\b(?:in\s+)?chinese(?:\s+language)?\b",

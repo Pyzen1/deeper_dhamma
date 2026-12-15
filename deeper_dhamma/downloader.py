@@ -1112,7 +1112,11 @@ def run_sync(
                     try:
                         from deeper_dhamma.storage import TranscriptDatabase
                         tdb_inst = TranscriptDatabase()
-                        idx_res = tdb_inst.index_archive_audio_files(target_dir, catalog_path=catalog_path)
+                        idx_res = tdb_inst.index_archive_audio_files(
+                            target_dir,
+                            catalog_path=catalog_path,
+                            feed=str(feed_cfg["slug"]),
+                        )
                         l.info(f"[+] Audio database catalog refreshed: {idx_res.get('new_episodes_indexed', 0)} new file(s) indexed.")
                     except Exception as e:
                         l.debug(f"Audio database auto-index notice: {e}")
@@ -1210,7 +1214,11 @@ def run_sync(
             try:
                 from deeper_dhamma.storage import TranscriptDatabase
                 tdb = TranscriptDatabase()
-                idx_res = tdb.index_archive_audio_files(target_dir, catalog_path=catalog_path)
+                idx_res = tdb.index_archive_audio_files(
+                    target_dir,
+                    catalog_path=catalog_path,
+                    feed=str(feed_cfg["slug"]),
+                )
                 l.info(
                     f"[+] Audio database catalog refreshed: {idx_res.get('new_episodes_indexed', 0)} new file(s) indexed, "
                     f"{idx_res.get('talk_series_synced', 0)} talk series synced."

@@ -24,10 +24,13 @@ from deeper_dhamma.config import BUDDHISM_LEXICON_DB_PATH, PROJECT_ROOT
 from deeper_dhamma.export_web import (
     StaticPreviewHandler,
     _assign_balanced_shards,
+    _choose_shard_count,
     _is_dist_stale,
     _list_site_data_snapshots,
+    compile_empty_sharded_database,
     compile_sharded_static_databases,
     deploy_to_github_pages,
+    export_portal_site,
     export_static_site,
 )
 from deeper_dhamma.postprocess import pack_words_blob
@@ -1035,3 +1038,210 @@ def test_compile_sharded_non_dist_dir_does_not_write_default_site_data(tmp_path:
     assert res2["snapshot"]["archived"] is False
     assert res2["snapshot"]["reason"] == "no_archive_dir"
     assert not sentinel_archive.exists()
+
+
+def test_portal_export_and_legacy_redirect_contract(tmp_path: Path):
+    """Verifies export_portal_site produces portal HTML, 404 fallback, CNAME, badges, and legacy DD redirect."""
+    dd_dir = tmp_path / "dd"
+    bp_dir = tmp_path / "bp"
+    dd_dir.mkdir()
+    bp_dir.mkdir()
+    (dd_dir / "db_manifest.json").write_text(
+        json.dumps({"transcribed_episodes": 2971, "segments": 180581}),
+        encoding="utf-8",
+    )
+    (bp_dir / "db_manifest.json").write_text(
+        json.dumps({"transcribed_episodes": 0, "segments": 0}),
+        encoding="utf-8",
+    )
+
+    portal_out = tmp_path / "portal"
+    res_path = export_portal_site(
+        output_dir=portal_out,
+        dd_dir=dd_dir,
+        bp_dir=bp_dir,
+        local_ports={"dd": 34267, "bp": 34268},
+    )
+    assert res_path == portal_out.resolve()
+    assert (portal_out / "CNAME").read_text(encoding="utf-8").strip() == "deeperdhamma.com"
+    assert (portal_out / ".nojekyll").exists()
+    assert (portal_out / "icons" / "app_icon.svg").exists()
+
+    html = (portal_out / "index.html").read_text(encoding="utf-8")
+    assert (portal_out / "404.html").read_text(encoding="utf-8") == html
+    assert 'href="https://dd.deeperdhamma.com/" target="_blank" rel="noopener noreferrer"' in html
+    assert 'href="https://bp.deeperdhamma.com/" target="_blank" rel="noopener noreferrer"' in html
+    assert "2,971 talks" in html
+    assert "Transcription in progress" in html
+    assert '"localDdPort": 34267' in html
+    assert '"localBpPort": 34268' in html
+    assert "loc.replace(cleanBase + relPath + search + hash)" in html
+
+
+def test_export_static_site_subdomain_parameterization_dd_and_bp(tmp_path: Path, monkeypatch):
+    """Verifies site='dd' and site='bp' parameterize theme, Podbean URL, manifest.json, CNAME, and empty bp DB."""
+    monkeypatch.setattr("deeper_dhamma.export_web.ensure_wasm_assets", lambda _p: None)
+    monkeypatch.setattr("deeper_dhamma.export_web.TRANSCRIPTS_DB_PATH", tmp_path / "missing_transcripts.db")
+
+    # 1. bp builds an empty sharded SQLite bundle (with lexicon if available) and Sage theme
+    bp_dir = tmp_path / "bp_site"
+    export_static_site(output_dir=bp_dir, show_progress=False, site="bp", local_portal_port=34266)
+
+    assert (bp_dir / "CNAME").read_text(encoding="utf-8").strip() == "bp.deeperdhamma.com"
+    bp_manifest = json.loads((bp_dir / "db_manifest.json").read_text(encoding="utf-8"))
+    assert bp_manifest["format"] == "sharded_v1"
+    assert bp_manifest["episodes"] == 0
+    assert bp_manifest["transcribed_episodes"] == 0
+
+    bp_core_db = tmp_path / "bp_core.db"
+    bp_core_db.write_bytes(gzip.decompress((bp_dir / "core.db.gz").read_bytes()))
+    c_conn = sqlite3.connect(bp_core_db)
+    try:
+        assert c_conn.execute("SELECT COUNT(*) FROM episodes;").fetchone()[0] == 0
+        assert c_conn.execute("SELECT COUNT(*) FROM v_talk_series_summary;").fetchone()[0] == 0
+    finally:
+        c_conn.close()
+
+    bp_pwa = json.loads((bp_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert bp_pwa["name"] == "BSWA Podcast"
+    bp_html = (bp_dir / "index.html").read_text(encoding="utf-8")
+    assert 'data-archive="bp"' in bp_html
+    assert '<h1 class="brand-title" id="site-title">BSWA Podcast</h1>' in bp_html
+    assert '<link rel="canonical" href="https://bp.deeperdhamma.com/">' in bp_html
+    assert '"podbeanBaseUrl": "https://podcast.bswa.org"' in bp_html
+    assert '"exportPrefix": "bswa_podcast"' in bp_html
+    assert '"localPortalPort": 34266' in bp_html
+
+    # 2. dd preserves Saffron theme and deeperdhamma.podbean.com config
+    dd_dir = tmp_path / "dd_site"
+    dd_dir.mkdir()
+    stub_manifest = {
+        "format": "sharded_v1",
+        "version": 1700000001,
+        "core": {"id": "core", "file": "core.db.gz"},
+        "talks": [{"id": "talks_1", "file": "talks_1.db.gz"}],
+        "words": [{"id": "words_1", "file": "words_1.db.gz"}],
+        "episodes": 10,
+    }
+    (dd_dir / "db_manifest.json").write_text(json.dumps(stub_manifest), encoding="utf-8")
+    (dd_dir / "core.db.gz").write_bytes(b"stub")
+    (dd_dir / "talks_1.db.gz").write_bytes(b"stub")
+    (dd_dir / "words_1.db.gz").write_bytes(b"stub")
+    export_static_site(output_dir=dd_dir, static_only=True, site="dd")
+
+    assert (dd_dir / "CNAME").read_text(encoding="utf-8").strip() == "dd.deeperdhamma.com"
+    dd_html = (dd_dir / "index.html").read_text(encoding="utf-8")
+    assert 'data-archive="dd"' in dd_html
+    assert '<h1 class="brand-title" id="site-title">Deeper Dhamma</h1>' in dd_html
+    assert '<link rel="canonical" href="https://dd.deeperdhamma.com/">' in dd_html
+    assert '"podbeanBaseUrl": "https://deeperdhamma.podbean.com"' in dd_html
+    assert '"exportPrefix": "deeper_dhamma"' in dd_html
+    assert (dd_dir / "style.css").read_text(encoding="utf-8").find('body[data-archive="bp"]') != -1
+
+
+def test_compile_empty_sharded_database_valid_sqlite_headers(tmp_path: Path):
+    """compile_empty_sharded_database writes valid gzipped SQLite files with user_version stamped."""
+    out_dir = tmp_path / "empty_bundle"
+    res = compile_empty_sharded_database(out_dir, version_int=20261214, show_progress=False)
+    assert res["episodes"] == 0
+    for fname in ("core.db.gz", "talks_1.db.gz", "words_1.db.gz"):
+        raw = gzip.decompress((out_dir / fname).read_bytes())
+        assert raw.startswith(b"SQLite format 3\x00")
+
+
+def test_compile_sharded_static_databases_isolates_archives_and_scales_shards(tmp_path: Path):
+    """Verifies archive='dd' vs archive='bp' strictly partition compiled core/talks/words bundles."""
+    if not BUDDHISM_LEXICON_DB_PATH.exists():
+        pytest.skip("Lexicon database not present")
+
+    assert _choose_shard_count(0, 38 * 1024 * 1024, min_shards=4) == 1
+    assert _choose_shard_count(100 * 1024 * 1024, 38 * 1024 * 1024, min_shards=4) == 4
+    assert _choose_shard_count(170 * 1024 * 1024, 38 * 1024 * 1024, min_shards=4) == 5
+
+    db_path = tmp_path / "multi_archive.db"
+    tdb = TranscriptDatabase(db_path=db_path, pipeline_db_path=tmp_path / "pipe.db")
+    tdb.save_episode(
+        episode_metadata={"id": "pb_dd_1", "title": "DD Exclusive | Ajahn Brahm", "upload_date": "20260101", "primary_teacher": "ajahn_brahm", "primary_display": "Ajahn Brahm"},
+        attributed_segments=[{"start": 0.0, "end": 2.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Deeper Dhamma unique phrase alpha."}],
+        duration_sec=60.0,
+        year="2026",
+        filename_stem="pb_dd_1",
+        archive="dd",
+    )
+    tdb.save_episode(
+        episode_metadata={"id": "pb_bp_1", "title": "BP Exclusive | Ajahn Brahmali", "upload_date": "20260102", "primary_teacher": "ajahn_brahmali", "primary_display": "Ajahn Brahmali"},
+        attributed_segments=[{"start": 0.0, "end": 2.0, "speaker": "ajahn_brahmali", "speaker_display": "Ajahn Brahmali", "text": "BSWA podcast unique phrase omega."}],
+        duration_sec=60.0,
+        year="2026",
+        filename_stem="pb_bp_1",
+        archive="bp",
+    )
+    tdb.save_episode_words("pb_dd_1", pack_words_blob([{"word": " alpha", "start": 0.0, "end": 0.5}]))
+    tdb.save_episode_words("pb_bp_1", pack_words_blob([{"word": " omega", "start": 0.0, "end": 0.5}]))
+
+    bp_out = tmp_path / "bp_out"
+    res_bp = compile_sharded_static_databases(
+        bp_out,
+        version_int=20261215,
+        num_talks_shards=1,
+        num_words_shards=1,
+        transcripts_db_path=db_path,
+        show_progress=False,
+        archive="bp",
+    )
+    assert res_bp["episodes"] == 1
+    assert res_bp["transcribed_episodes"] == 1
+    assert res_bp["words"] == 1
+
+    bp_core = tmp_path / "bp_core.db"
+    bp_core.write_bytes(gzip.decompress((bp_out / "core.db.gz").read_bytes()))
+    c_conn = sqlite3.connect(bp_core)
+    try:
+        ep_ids = [r[0] for r in c_conn.execute("SELECT id FROM episodes;").fetchall()]
+        assert ep_ids == ["pb_bp_1"]
+    finally:
+        c_conn.close()
+
+    bp_talks = tmp_path / "bp_talks.db"
+    bp_talks.write_bytes(gzip.decompress((bp_out / "talks_1.db.gz").read_bytes()))
+    t_conn = sqlite3.connect(bp_talks)
+    try:
+        assert t_conn.execute("SELECT COUNT(*) FROM transcripts_fts WHERE transcripts_fts MATCH 'omega';").fetchone()[0] == 1
+        assert t_conn.execute("SELECT COUNT(*) FROM transcripts_fts WHERE transcripts_fts MATCH 'alpha';").fetchone()[0] == 0
+    finally:
+        t_conn.close()
+
+
+def test_export_static_site_bp_banner_and_preview_hint(tmp_path: Path, monkeypatch, capsys):
+    """Verifies bp build output avoids 'BSWA BSWA Podcast' and recommends '--site bp --run'."""
+    dist_dir = tmp_path / "bp"
+
+    def fake_shards(out_dir, version_int, show_progress=True, **kwargs):
+        out_path = Path(out_dir)
+        out_path.mkdir(parents=True, exist_ok=True)
+        for name in ("core.db.gz", "talks_1.db.gz", "words_1.db.gz", "db_manifest.json"):
+            (out_path / name).write_bytes(b"stub")
+        manifest = {
+            "version": version_int,
+            "core": {"file": "core.db.gz", "gz_bytes": 4, "raw_bytes": 8},
+            "talks": [{"file": "talks_1.db.gz", "gz_bytes": 4, "raw_bytes": 8, "episodes": 1}],
+            "words": [{"file": "words_1.db.gz", "gz_bytes": 4, "raw_bytes": 8, "episodes": 1}],
+        }
+        return {
+            "episodes": 1,
+            "transcribed_episodes": 1,
+            "segments": 10,
+            "terms": 5,
+            "size_bytes": 12,
+            "raw_size_bytes": 24,
+            "manifest": manifest,
+        }
+
+    monkeypatch.setattr("deeper_dhamma.export_web.compile_sharded_static_databases", fake_shards)
+    monkeypatch.setattr("deeper_dhamma.export_web.ensure_wasm_assets", lambda _p: None)
+    export_static_site(dist_dir, show_progress=False, site="bp")
+
+    captured = capsys.readouterr().out
+    assert "BSWA Podcast: Static Web & SQLite WASM Compiler" in captured
+    assert "BSWA BSWA Podcast" not in captured
+    assert "python main.py web --site bp --run" in captured

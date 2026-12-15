@@ -923,3 +923,423 @@ def test_pipeline_state_seeds_all_feed_roots_and_check_preflight(tmp_path: Path)
     assert can_retry is True
     assert "cleared_for_retry" in (retry_reason or "")
     assert pdb.get_error("pb_404") is None
+
+
+def test_transcript_db_multi_archive_isolation_and_legacy_migration(tmp_path: Path):
+    """
+    Verifies archives seeding, legacy DB migration (episodes + talk_series FK integrity),
+    same-stem collision isolation, feed-scoped indexing, and archive-scoped talk_series.
+    """
+    import json
+    import sqlite3
+
+    db_path = tmp_path / "legacy_transcripts.db"
+    pipe_path = tmp_path / "pipe.db"
+
+    # Seed a legacy pre-Phase-2 transcripts DB lacking `archives` and `archive_id`
+    legacy_conn = sqlite3.connect(db_path)
+    legacy_conn.executescript(
+        """
+        CREATE TABLE episodes (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            date TEXT,
+            year INTEGER,
+            primary_teacher TEXT,
+            primary_display TEXT,
+            identified_teachers TEXT,
+            is_transcribed INTEGER DEFAULT 0,
+            media_url TEXT,
+            permalink TEXT,
+            duration_sec REAL NOT NULL,
+            is_multi_speaker INTEGER DEFAULT 0,
+            speaker_shares TEXT,
+            terminology_changelog TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE teachers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            slug TEXT UNIQUE NOT NULL,
+            display_name TEXT NOT NULL,
+            default_role TEXT DEFAULT 'monastic_primary',
+            color TEXT DEFAULT '#f59e0b',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE episode_teachers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            episode_id TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+            teacher_id INTEGER NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+            detection_source TEXT NOT NULL,
+            confidence REAL DEFAULT 1.0,
+            share REAL DEFAULT 0.0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(episode_id, teacher_id, detection_source)
+        );
+        CREATE TABLE speech_segments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            episode_id TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+            turn_index INTEGER NOT NULL,
+            start_sec REAL NOT NULL,
+            end_sec REAL NOT NULL,
+            speaker_slug TEXT NOT NULL,
+            speaker_display TEXT NOT NULL,
+            text TEXT NOT NULL
+        );
+        CREATE TABLE episode_words (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            episode_id TEXT UNIQUE NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+            words_blob BLOB NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE talk_series (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            slug TEXT UNIQUE NOT NULL,
+            title TEXT NOT NULL,
+            year INTEGER,
+            teacher_slug TEXT,
+            expected_parts INTEGER,
+            is_retreat INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE series_episodes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            series_id INTEGER NOT NULL REFERENCES talk_series(id) ON DELETE CASCADE,
+            episode_id TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+            part_number INTEGER,
+            total_parts INTEGER,
+            talk_date TEXT,
+            UNIQUE(series_id, episode_id)
+        );
+        CREATE VIEW v_talk_series_summary AS
+        SELECT ts.id, ts.slug FROM talk_series ts LEFT JOIN series_episodes se ON se.series_id = ts.id;
+        CREATE TABLE legacy_terms (id INTEGER PRIMARY KEY);
+        CREATE VIEW v_terms AS SELECT id FROM legacy_terms;
+        DROP TABLE legacy_terms;
+        INSERT INTO episodes (id, title, date, year, primary_teacher, primary_display, is_transcribed, duration_sec)
+        VALUES ('pb_dd_legacy', '2026 Rains Retreat (1/2) | Ajahn Brahm', '2026-08-01', 2026, 'ajahn_brahm', 'Ajahn Brahm', 1, 100.0);
+        INSERT INTO talk_series (id, slug, title, year, teacher_slug, expected_parts, is_retreat)
+        VALUES (10, '2026_rains_retreat', '2026 Rains Retreat', 2026, 'ajahn_brahm', 2, 1);
+        INSERT INTO series_episodes (series_id, episode_id, part_number, total_parts, talk_date)
+        VALUES (10, 'pb_dd_legacy', 1, 2, '2026-08-01');
+        """
+    )
+    legacy_conn.close()
+
+    tdb = TranscriptDatabase(db_path=db_path, pipeline_db_path=pipe_path)
+    archives = {a["code"]: a for a in tdb.list_archives()}
+    assert archives["dd"]["id"] == 1
+    assert archives["bp"]["id"] == 2
+
+    with tdb._get_connection() as conn:
+        assert conn.execute("PRAGMA foreign_key_check;").fetchall() == []
+        row_dd = conn.execute("SELECT archive_id FROM episodes WHERE id = 'pb_dd_legacy';").fetchone()
+        assert row_dd["archive_id"] == 1
+        row_ts = conn.execute("SELECT archive_id FROM talk_series WHERE id = 10;").fetchone()
+        assert row_ts["archive_id"] == 1
+
+    # Shared stem across dd and bp must not cause has_episode('shared_stem', archive='bp') false positive
+    dd_root = tmp_path / "dd_arch"
+    bp_root = tmp_path / "bp_arch"
+    tdb.pipeline_db.register_archive_root("deeperdhamma", dd_root)
+    tdb.pipeline_db.register_archive_root("bswa_podcast", bp_root)
+
+    dd_file = dd_root / "2023" / "standalone" / "shared_talk.mp3"
+    bp_file = bp_root / "2023" / "standalone" / "shared_talk.mp3"
+    dd_file.parent.mkdir(parents=True)
+    bp_file.parent.mkdir(parents=True)
+    dd_file.write_bytes(b"dd")
+    bp_file.write_bytes(b"bp")
+
+    tdb.save_episode(
+        episode_metadata={
+            "id": "pb_dd_shared",
+            "title": "2026 Rains Retreat (1/2) | Ajahn Brahm",
+            "upload_date": "20260801",
+            "primary_teacher": "ajahn_brahm",
+            "primary_display": "Ajahn Brahm",
+            "filepath": str(dd_file),
+        },
+        attributed_segments=[{"start": 0.0, "end": 2.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Namo Buddhaya."}],
+        duration_sec=10.0,
+        year="2026",
+        filename_stem="shared_talk",
+        archive="dd",
+    )
+
+    assert tdb.has_episode("shared_talk", archive="dd") is True
+    assert tdb.has_episode("shared_talk", archive="bp") is False
+
+    # Save a bp episode with the same series title and verify talk_series stays archive-isolated
+    tdb.save_episode(
+        episode_metadata={
+            "id": "pb_bp_retreat",
+            "title": "2026 Rains Retreat (2/2) | Ajahn Brahmali",
+            "upload_date": "20260802",
+            "primary_teacher": "ajahn_brahmali",
+            "primary_display": "Ajahn Brahmali",
+            "filepath": str(bp_file),
+        },
+        attributed_segments=[{"start": 0.0, "end": 2.0, "speaker": "ajahn_brahmali", "speaker_display": "Ajahn Brahmali", "text": "Metta bhavana."}],
+        duration_sec=10.0,
+        year="2026",
+        filename_stem="shared_talk",
+        archive="bp",
+    )
+    assert tdb.has_episode("shared_talk", archive="bp") is True
+
+    sync_res = tdb.sync_talk_series()
+    assert sync_res["series_count"] == 2
+    with tdb._get_connection() as conn:
+        ts_rows = conn.execute("SELECT archive_id, slug FROM talk_series ORDER BY archive_id;").fetchall()
+        assert [(r["archive_id"], r["slug"]) for r in ts_rows] == [
+            (1, "2026_rains_retreat"),
+            (2, "2026_rains_retreat"),
+        ]
+
+    # Indexing bswa_podcast must preserve deeperdhamma untranscribed drafts and resolve bp catalog
+    with tdb._get_connection() as conn:
+        with conn:
+            conn.execute(
+                "INSERT INTO episodes (id, archive_id, title, duration_sec, is_transcribed, media_url) VALUES ('pb_dd_draft', 1, 'DD Draft', 0.0, 0, '');"
+            )
+    bp_cat = bp_root / "catalog.json"
+    bp_cat.write_text(
+        json.dumps([{"id": "pb_bp_cat1", "title": "BSWA Talk | Ajahn Brahm | 5 May 2026", "upload_date": "20260505", "media_url": "https://podcast.bswa.org/1.mp3"}]),
+        encoding="utf-8",
+    )
+    tdb.index_archive_audio_files(archive_dir=bp_root, catalog_path=bp_cat, feed="bswa_podcast")
+    with tdb._get_connection() as conn:
+        assert conn.execute("SELECT 1 FROM episodes WHERE id = 'pb_dd_draft';").fetchone() is not None
+        row_cat = conn.execute("SELECT archive_id FROM episodes WHERE id = 'pb_bp_cat1';").fetchone()
+        assert row_cat is not None and row_cat["archive_id"] == 2
+        assert len(tdb.search_fts("Metta", archive="bp")) == 1
+        assert len(tdb.search_fts("Metta", archive="dd")) == 0
+
+
+def test_speaker_fk_migration_single_place_sql_rename_and_merge(tmp_path):
+    """
+    Verifies legacy DB migration of episodes.primary_teacher_id and speech_segments.speaker_id,
+    direct single-row UPDATE on `teachers` propagating via trigger to segments, FTS5, and episodes,
+    plus TranscriptDatabase.rename_speaker() rename and merge modes.
+    """
+    import json
+    import sqlite3
+    from deeper_dhamma.storage import TranscriptDatabase
+
+    db_path = tmp_path / "speaker_fk.db"
+    pipe_path = tmp_path / "speaker_pipe.db"
+
+    # 1. Seed a legacy DB without primary_teacher_id / speaker_id and verify clean migration
+    legacy = sqlite3.connect(db_path)
+    legacy.executescript(
+        """
+        CREATE TABLE episodes (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            date TEXT,
+            year INTEGER,
+            primary_teacher TEXT,
+            primary_display TEXT,
+            identified_teachers TEXT,
+            is_transcribed INTEGER DEFAULT 1,
+            media_url TEXT,
+            permalink TEXT,
+            duration_sec REAL NOT NULL,
+            is_multi_speaker INTEGER DEFAULT 0,
+            speaker_shares TEXT,
+            terminology_changelog TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE teachers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            slug TEXT UNIQUE NOT NULL,
+            display_name TEXT NOT NULL,
+            default_role TEXT DEFAULT 'monastic_primary',
+            color TEXT DEFAULT '#f59e0b',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE episode_teachers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            episode_id TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+            teacher_id INTEGER NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+            detection_source TEXT NOT NULL,
+            confidence REAL DEFAULT 1.0,
+            share REAL DEFAULT 0.0,
+            UNIQUE(episode_id, teacher_id, detection_source)
+        );
+        CREATE TABLE speech_segments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            episode_id TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+            turn_index INTEGER NOT NULL,
+            start_sec REAL NOT NULL,
+            end_sec REAL NOT NULL,
+            speaker_slug TEXT NOT NULL,
+            speaker_display TEXT NOT NULL,
+            text TEXT NOT NULL
+        );
+        CREATE TABLE episode_words (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            episode_id TEXT UNIQUE NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+            words_blob BLOB NOT NULL
+        );
+        CREATE VIRTUAL TABLE transcripts_fts USING fts5(speaker_display, text, content='speech_segments', content_rowid='id');
+        CREATE TABLE talk_series (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            slug TEXT UNIQUE NOT NULL,
+            title TEXT NOT NULL,
+            year INTEGER,
+            teacher_slug TEXT,
+            expected_parts INTEGER,
+            is_retreat INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE series_episodes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            series_id INTEGER NOT NULL REFERENCES talk_series(id) ON DELETE CASCADE,
+            episode_id TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+            part_number INTEGER,
+            total_parts INTEGER,
+            talk_date TEXT,
+            UNIQUE(series_id, episode_id)
+        );
+        INSERT INTO episodes (id, title, date, year, primary_teacher, primary_display, is_transcribed, duration_sec)
+        VALUES ('pb_legacy_1', 'Legacy Talk', '2020-01-01', 2020, 'ajahn_brahm', 'Ajahn Brahm', 1, 120.0);
+        INSERT INTO speech_segments (episode_id, turn_index, start_sec, end_sec, speaker_slug, speaker_display, text)
+        VALUES ('pb_legacy_1', 0, 0.0, 5.0, 'ajahn_brahm', 'Ajahn Brahm', 'Mindfulness of breathing.');
+        """
+    )
+    legacy.close()
+
+    tdb = TranscriptDatabase(db_path=db_path, pipeline_db_path=pipe_path)
+    with tdb._get_connection() as conn:
+        assert conn.execute("PRAGMA foreign_key_check;").fetchall() == []
+        ep_l = conn.execute("SELECT primary_teacher_id FROM episodes WHERE id = 'pb_legacy_1';").fetchone()
+        seg_l = conn.execute("SELECT speaker_id FROM speech_segments WHERE episode_id = 'pb_legacy_1';").fetchone()
+        assert ep_l["primary_teacher_id"] is not None
+        assert seg_l["speaker_id"] is not None
+
+    # 2. Save talks referencing unknown_1 and unknown_2
+    tdb.save_episode(
+        {
+            "id": "pb_u1_a",
+            "title": "Unknown Talk A",
+            "upload_date": "20240101",
+            "primary_teacher": "unknown_1",
+            "primary_display": "Unknown 1",
+            "is_multi_speaker": True,
+            "speaker_shares": {"unknown_1": 0.7, "unknown_2": 0.3},
+        },
+        [
+            {"start": 0.0, "end": 10.0, "speaker": "unknown_1", "speaker_display": "Unknown 1", "role": "unknown_speaker", "text": "Metta meditation starts here."},
+            {"start": 10.0, "end": 20.0, "speaker": "unknown_2", "speaker_display": "Unknown 2", "role": "unknown_speaker", "text": "Thank you for joining."},
+        ],
+        duration_sec=100.0,
+        year="2024",
+        filename_stem="pb_u1_a",
+    )
+    tdb.save_episode(
+        {
+            "id": "pb_u1_b",
+            "title": "Host Talk with Unknown 1",
+            "upload_date": "20240202",
+            "primary_teacher": "ajahn_brahm",
+            "primary_display": "Ajahn Brahm",
+            "is_multi_speaker": True,
+            "speaker_shares": {"ajahn_brahm": 0.8, "unknown_1": 0.2},
+        },
+        [
+            {"start": 0.0, "end": 12.0, "speaker": "unknown_1", "speaker_display": "Unknown 1", "role": "unknown_speaker", "text": "Welcome everyone to Dhammaloka."},
+            {"start": 12.0, "end": 30.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "role": "monastic_primary", "text": "Good evening."},
+        ],
+        duration_sec=100.0,
+        year="2024",
+        filename_stem="pb_u1_b",
+    )
+
+    unks = tdb.list_unknown_speakers()
+    assert [u["slug"] for u in unks] == ["unknown_1", "unknown_2"]
+    assert unks[0]["episode_count"] == 2
+    assert unks[0]["segment_count"] == 2
+
+    # 3. Direct single-row SQL UPDATE on `teachers` automatically propagates via `teachers_au_propagate` trigger
+    with tdb._get_connection() as conn:
+        with conn:
+            conn.execute(
+                "UPDATE teachers SET slug = 'ajahn_sql', display_name = 'Ajahn SQL', default_role = 'monastic_primary' WHERE slug = 'unknown_1';"
+            )
+        ep_a = conn.execute("SELECT primary_teacher, primary_display FROM episodes WHERE id = 'pb_u1_a';").fetchone()
+        segs_a = conn.execute("SELECT speaker_slug, speaker_display FROM speech_segments WHERE speaker_slug = 'ajahn_sql';").fetchall()
+        fts_hits = conn.execute("SELECT rowid FROM transcripts_fts WHERE transcripts_fts MATCH '\"Ajahn SQL\"';").fetchall()
+
+    assert (ep_a["primary_teacher"], ep_a["primary_display"]) == ("ajahn_sql", "Ajahn SQL")
+    assert len(segs_a) == 2
+    assert all(r["speaker_display"] == "Ajahn SQL" for r in segs_a)
+    assert len(fts_hits) == 2
+
+    # 4. TranscriptDatabase.rename_speaker merges unknown_2 into existing teacher `ajahn_brahm`
+    merge_res = tdb.rename_speaker("unknown_2", merge_into_slug="ajahn_brahm")
+    assert merge_res["merged"] is True
+    assert merge_res["new_slug"] == "ajahn_brahm"
+    assert merge_res["segments_updated"] == 1
+
+    with tdb._get_connection() as conn:
+        assert conn.execute("SELECT 1 FROM teachers WHERE slug = 'unknown_2';").fetchone() is None
+        seg_merged = conn.execute("SELECT speaker_slug, speaker_display FROM speech_segments WHERE episode_id = 'pb_u1_a' AND turn_index = 1;").fetchone()
+        assert (seg_merged["speaker_slug"], seg_merged["speaker_display"]) == ("ajahn_brahm", "Ajahn Brahm")
+        shares_a = json.loads(conn.execute("SELECT speaker_shares FROM episodes WHERE id = 'pb_u1_a';").fetchone()["speaker_shares"])
+        assert "ajahn_brahm" in shares_a and "unknown_2" not in shares_a
+
+
+def test_refresh_episode_identified_teachers_deduplicates_sources(tmp_path):
+    """
+    Verifies _refresh_episode_identified_teachers drops redundant `Name (voiceprint 0.xx)`
+    when a non-voiceprint source (`pipeline`/`filename`) already exists for the same teacher,
+    while preserving `(voiceprint 0.xx)` when `voiceprint` is the sole source.
+    """
+    from deeper_dhamma.storage import TranscriptDatabase
+
+    tdb = TranscriptDatabase(db_path=tmp_path / "dedup.db", pipeline_db_path=tmp_path / "dedup_pipe.db")
+    tdb.save_episode(
+        {
+            "id": "pb_dedup_1",
+            "title": "Dedup Check",
+            "upload_date": "19920322",
+            "primary_teacher": "unknown_5",
+            "primary_display": "Unknown 5",
+        },
+        [
+            {"start": 0.0, "end": 10.0, "speaker": "unknown_5", "speaker_display": "Unknown 5", "role": "unknown_speaker", "text": "Hello."},
+        ],
+        duration_sec=100.0,
+        year="1992",
+        filename_stem="pb_dedup_1",
+    )
+    tdb.associate_teacher("pb_dedup_1", "unknown_5", detection_source="voiceprint", confidence=0.674, share=0.2)
+
+    with tdb._get_connection() as conn:
+        row1 = conn.execute("SELECT identified_teachers FROM episodes WHERE id = 'pb_dedup_1';").fetchone()
+    assert row1["identified_teachers"] == "Unknown 5"
+
+    # Sole voiceprint source preserves the confidence annotation
+    tdb.save_episode(
+        {
+            "id": "pb_dedup_2",
+            "title": "Voiceprint Only Check",
+            "upload_date": "19920323",
+            "primary_teacher": "unknown_teacher",
+            "primary_display": "Unknown Teacher",
+        },
+        [
+            {"start": 0.0, "end": 10.0, "speaker": "unregistered_speaker", "speaker_display": "Unregistered Speaker", "role": "guest_or_qa", "text": "Testing."},
+        ],
+        duration_sec=100.0,
+        year="1992",
+        filename_stem="pb_dedup_2",
+    )
+    tdb.associate_teacher("pb_dedup_2", "unknown_5", detection_source="voiceprint", confidence=0.674, share=0.5)
+
+    with tdb._get_connection() as conn:
+        row2 = conn.execute("SELECT identified_teachers FROM episodes WHERE id = 'pb_dedup_2';").fetchone()
+    assert row2["identified_teachers"] == "Unknown 5 (voiceprint 0.67)"

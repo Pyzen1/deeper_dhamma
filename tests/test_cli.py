@@ -678,3 +678,212 @@ def test_cli_sync_requires_explicit_action_and_forwards_feed():
         kwargs = mock_sync.call_args.kwargs
         assert kwargs["feed"] == "deeperdhamma"
         assert kwargs["auto_index_db"] is False
+
+
+def test_cli_web_site_routing_and_deploy_guard(tmp_path):
+    """Verifies --site dd|bp|portal|all routing and refuses --site all --deploy."""
+    with patch("deeper_dhamma.export_web.export_static_site") as mock_export, \
+         patch("deeper_dhamma.export_web.export_portal_site") as mock_portal:
+        main(["web", "--site", "all", "--build", "--output-dir", str(tmp_path)])
+        assert mock_export.call_count == 2
+        mock_export.assert_any_call(output_dir=tmp_path / "dd", site="dd")
+        mock_export.assert_any_call(output_dir=tmp_path / "bp", site="bp")
+        mock_portal.assert_called_once_with(
+            output_dir=tmp_path / "portal",
+            dd_dir=tmp_path / "dd",
+            bp_dir=tmp_path / "bp",
+        )
+
+    with patch("deeper_dhamma.export_web.run_multi_site_preview") as mock_multi:
+        main(["web", "--site", "all", "--run", "--port", "35000", "--output-dir", str(tmp_path)])
+        mock_multi.assert_called_once_with(
+            host="127.0.0.1",
+            port=35000,
+            dist_root=tmp_path,
+            check_stale=True,
+        )
+
+    with patch("deeper_dhamma.export_web.export_portal_site") as mock_portal, \
+         patch("deeper_dhamma.export_web.deploy_to_github_pages") as mock_deploy:
+        main(["web", "--site", "portal", "--deploy", "--output-dir", str(tmp_path / "portal")])
+        mock_portal.assert_called_once_with(output_dir=str(tmp_path / "portal"))
+        mock_deploy.assert_called_once_with(
+            dist_dir=str(tmp_path / "portal"),
+            remote="portal-pages",
+            branch="gh-pages",
+            site="portal",
+        )
+
+    with patch("deeper_dhamma.export_web.deploy_to_github_pages") as mock_deploy:
+        with pytest.raises(SystemExit) as exc_info:
+            main(["web", "--site", "all", "--deploy"])
+        assert exc_info.value.code == 2
+        mock_deploy.assert_not_called()
+
+
+def test_cli_feed_flag_parsing_across_subcommands():
+    """Verifies --feed bswa_podcast routes across transcribe, status, audit, and search."""
+    with patch("deeper_dhamma.cli.cmd_transcribe") as mock_tr:
+        main(["transcribe", "--feed", "bswa_podcast", "--id", "pb29172813"])
+        mock_tr.assert_called_once()
+        assert mock_tr.call_args[0][0].feed == "bswa_podcast"
+
+    with patch("deeper_dhamma.status.collect_status") as mock_st, \
+         patch("deeper_dhamma.status.print_summary"):
+        mock_st.return_value = {}
+        main(["status", "--feed", "bswa_podcast", "--summary"])
+        mock_st.assert_called_once_with(year_filter=None, feed="bswa_podcast")
+
+    with patch("deeper_dhamma.cli.cmd_audit") as mock_au:
+        main(["audit", "--feed", "bswa_podcast", "--scan", "--quick"])
+        mock_au.assert_called_once()
+        assert mock_au.call_args[0][0].feed == "bswa_podcast"
+
+    with patch("deeper_dhamma.cli.TranscriptDatabase") as mock_tdb_cls:
+        mock_tdb = mock_tdb_cls.return_value
+        mock_tdb.search_fts.return_value = ([], {"tier": "none"})
+        main(["search", "jhana", "--feed", "bswa_podcast"])
+        mock_tdb.search_fts.assert_called_once_with(
+            "jhana",
+            limit=20,
+            return_meta=True,
+            exact=False,
+            archive="bswa_podcast",
+        )
+
+
+def test_cli_voiceprints_multi_feed_and_transcribe_auto_prep(tmp_path):
+    """Verifies voiceprints --feed incremental rebuild/inspect and automatic pre-transcription call."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+    from deeper_dhamma.cli import cmd_transcribe, main
+
+    bp_dir = tmp_path / "bp_audio"
+    bp_dir.mkdir()
+    bp_cat = tmp_path / "bp_catalog.json"
+    bp_cat.write_text("[]", encoding="utf-8")
+    (bp_dir / "2025-01-01_test_talk_ajahn_brahm.mp3").write_bytes(b"mp3")
+
+    fake_cfg = {
+        "slug": "bswa_podcast",
+        "name": "BSWA Podcast",
+        "archive_dir": bp_dir,
+        "catalog_path": bp_cat,
+    }
+
+    with patch("deeper_dhamma.cli.get_feed_config", return_value=fake_cfg), \
+         patch("deeper_dhamma.voiceprints.bootstrap_voiceprints", return_value=4) as mock_boot, \
+         patch("deeper_dhamma.voiceprints.VoiceprintDatabase") as mock_vp_cls:
+        mock_vp = mock_vp_cls.return_value
+        mock_vp.count_teachers.return_value = 3
+        main(["voiceprints", "--feed", "bswa_podcast", "--rebuild", "--device", "cpu"])
+        assert mock_boot.call_args.kwargs["clear_existing"] is False
+        assert Path(mock_boot.call_args.kwargs["archive_dir"]) == bp_dir
+        mock_vp.upsert_archive_state.assert_called_once()
+
+    with patch("deeper_dhamma.cli.get_feed_config", return_value=fake_cfg), \
+         patch("deeper_dhamma.voiceprints.inspect_unknown_audio", return_value=[]) as mock_insp:
+        main(["voiceprints", "--feed", "bswa_podcast", "--inspect-unknown", "--dry-run", "--device", "cpu"])
+        assert mock_insp.call_args.kwargs["feed"] == "bswa_podcast"
+        assert Path(mock_insp.call_args.kwargs["archive_dir"]) == bp_dir
+        assert mock_insp.call_args.kwargs["update_db"] is False
+
+    # cmd_transcribe invokes pipeline.prepare_voiceprints(archive_dir=..., feed=...)
+    with patch("deeper_dhamma.cli.get_feed_config", return_value=fake_cfg), \
+         patch("deeper_dhamma.cli.TranscriptDatabase") as mock_tdb_cls, \
+         patch("deeper_dhamma.pipeline.TranscriptionPipeline") as mock_pipe_cls:
+        mock_tdb = mock_tdb_cls.return_value
+        mock_tdb.has_episode.return_value = False
+        mock_tdb.is_excluded.return_value = False
+        mock_pipe = mock_pipe_cls.return_value
+        mock_pipe.prepare_voiceprints.return_value = {
+            "already_ready": False,
+            "ran_bootstrap": True,
+            "ran_inspect_unknown": True,
+            "voiceprints_added": 2,
+            "unknowns_inspected": 1,
+            "unknowns_resolved": 1,
+        }
+        mock_pipe.process_file.return_value = {"status": "completed"}
+
+        args = SimpleNamespace(
+            feed="bswa_podcast",
+            archive_dir=None,
+            id=None,
+            file=None,
+            year=None,
+            series=None,
+            all=True,
+            limit=1,
+            force=False,
+            device="cpu",
+            model_size="turbo",
+            batch_size=1,
+            check_updates=False,
+            prompt_mode="persistent",
+            refine_spans=False,
+            max_duration=None,
+            no_progress=True,
+            retry_errors=False,
+            retranscribe_mode=False,
+            min_audio_duration=None,
+        )
+        cmd_transcribe(args)
+        mock_pipe.prepare_voiceprints.assert_called_once_with(archive_dir=bp_dir, feed="bswa_podcast")
+        mock_pipe.process_file.assert_called_once()
+
+
+def test_cli_voiceprints_list_unknowns_and_identify(capsys):
+    """Verifies voiceprints --list-unknowns and --identify rename/merge CLI routing."""
+    from unittest.mock import patch
+    from deeper_dhamma.cli import main
+
+    with patch("deeper_dhamma.cli.TranscriptDatabase") as mock_tdb_cls, \
+         patch("deeper_dhamma.voiceprints.VoiceprintDatabase") as mock_vp_cls:
+        mock_tdb = mock_tdb_cls.return_value
+        mock_vp = mock_vp_cls.return_value
+        mock_tdb.list_unknown_speakers.return_value = [
+            {
+                "slug": "unknown_1",
+                "display_name": "Unknown 1",
+                "episode_count": 2,
+                "segment_count": 15,
+                "episodes": [{"id": "pb1", "title": "Guest Talk"}],
+            }
+        ]
+        mock_vp.list_unknown_speakers.return_value = [
+            {"slug": "unknown_1", "display_name": "Unknown 1", "sample_count": 3, "eras": ["2015_2026"], "sample_files": ["a.mp3"]}
+        ]
+
+        main(["voiceprints", "--list-unknowns"])
+        out = capsys.readouterr().out
+        assert "unknown_1" in out
+        assert "Guest Talk" in out
+
+        mock_tdb.rename_speaker.return_value = {
+            "old_slug": "unknown_1",
+            "new_slug": "ajahn_example",
+            "new_display_name": "Ajahn Example",
+            "new_role": "monastic_primary",
+            "segments_updated": 15,
+            "episodes_updated": 2,
+            "merged": False,
+        }
+        mock_vp.rename_speaker.return_value = 3
+
+        main(["voiceprints", "--identify", "unknown_1", "--name", "Ajahn Example"])
+        mock_tdb.rename_speaker.assert_called_once_with(
+            old_slug="unknown_1",
+            new_display_name="Ajahn Example",
+            new_slug=None,
+            new_role=None,
+            merge_into_slug=None,
+        )
+        mock_vp.rename_speaker.assert_called_once_with(
+            old_slug="unknown_1",
+            new_slug="ajahn_example",
+            new_display_name="Ajahn Example",
+            new_role="monastic_primary",
+        )
+        out2 = capsys.readouterr().out
+        assert "Renamed speaker 'unknown_1' -> 'ajahn_example'" in out2

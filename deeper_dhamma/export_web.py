@@ -15,6 +15,7 @@ import hashlib
 import http.server
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -22,6 +23,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 import urllib.request
@@ -33,10 +35,12 @@ from deeper_dhamma.config import (
     DEFAULT_WEB_HOST,
     DEFAULT_WEB_PORT,
     DIST_DIR,
+    DIST_SITES_DIR,
     PROJECT_ROOT,
     SITE_DATA_ARCHIVE_DIR,
     SITE_DATA_SNAPSHOT_RETENTION,
     TRANSCRIPTS_DB_PATH,
+    get_site_config,
 )
 from deeper_dhamma.status import make_progress_bar
 
@@ -643,6 +647,68 @@ def _archive_previous_site_data_snapshot(
     }
 
 
+def _choose_shard_count(total_bytes: int, target_bytes_per_shard: int, min_shards: int = 4) -> int:
+    """Computes balanced shard count to keep each gzipped SQLite shard well under host file-size limits."""
+    if total_bytes <= 0:
+        return 1
+    if target_bytes_per_shard <= 0:
+        return max(1, min_shards)
+    return max(min_shards, int(math.ceil(total_bytes / target_bytes_per_shard)))
+
+
+def _estimate_archive_shard_counts(
+    transcripts_db_path: Path | str,
+    archive: str,
+    target_talks_raw_bytes: int = 38 * 1024 * 1024,
+    target_words_raw_bytes: int = 42 * 1024 * 1024,
+    min_shards: int = 4,
+) -> Tuple[int, int]:
+    """Estimates optimal (num_talks_shards, num_words_shards) for the selected archive."""
+    db_p = Path(transcripts_db_path)
+    if not db_p.exists():
+        return min_shards, min_shards
+    try:
+        conn = sqlite3.connect(f"{db_p.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            ep_cols = {r[1] for r in conn.execute("PRAGMA table_info(episodes);").fetchall()}
+            if "archive_id" not in ep_cols:
+                return min_shards, min_shards
+            key = str(archive).strip().lower()
+            row_a = conn.execute(
+                "SELECT id FROM archives WHERE lower(code) = ? OR lower(slug) = ? LIMIT 1;",
+                (key, key),
+            ).fetchone()
+            if not row_a:
+                return min_shards, min_shards
+            aid = int(row_a[0])
+            ep_cnt = conn.execute(
+                "SELECT COUNT(*) FROM episodes WHERE archive_id = ? AND is_transcribed = 1;",
+                (aid,),
+            ).fetchone()[0]
+            if ep_cnt == 0:
+                return 1, 1
+            talks_bytes = conn.execute(
+                "SELECT COALESCE(SUM(LENGTH(CAST(s.text AS BLOB))), 0) "
+                "FROM speech_segments s JOIN episodes e ON e.id = s.episode_id "
+                "WHERE e.archive_id = ?;",
+                (aid,),
+            ).fetchone()[0] or 0
+            words_bytes = conn.execute(
+                "SELECT COALESCE(SUM(LENGTH(w.words_blob)), 0) "
+                "FROM episode_words w JOIN episodes e ON e.id = w.episode_id "
+                "WHERE e.archive_id = ?;",
+                (aid,),
+            ).fetchone()[0] or 0
+            return (
+                _choose_shard_count(int(talks_bytes), target_talks_raw_bytes, min_shards=min_shards),
+                _choose_shard_count(int(words_bytes), target_words_raw_bytes, min_shards=min_shards),
+            )
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return min_shards, min_shards
+
+
 def compile_sharded_static_databases(
     output_dir: Path | str,
     version_int: int,
@@ -652,6 +718,7 @@ def compile_sharded_static_databases(
     show_progress: bool = True,
     snapshot_archive_dir: Optional[Path | str] = None,
     max_snapshots: int = SITE_DATA_SNAPSHOT_RETENTION,
+    archive: Optional[str] = None,
 ) -> dict:
     """
     Compiles a PWA-ready sharded & gzipped database bundle atomically via an isolated temp stage:
@@ -677,17 +744,53 @@ def compile_sharded_static_databases(
 
     try:
         progress.update(2, "Scanning catalog & computing shard balance", force=True)
-        valid_ep_rows = src_conn.execute(
-            """
-            SELECT * FROM episodes
-            WHERE (
-                is_transcribed = 1
-                AND EXISTS (SELECT 1 FROM speech_segments s WHERE s.episode_id = episodes.id)
-            )
-               OR (is_transcribed = 0 AND media_url IS NOT NULL AND media_url != '');
-            """
-        ).fetchall()
         ep_cols = [desc[0] for desc in src_conn.execute("SELECT * FROM episodes LIMIT 0;").description]
+        has_archives_table = bool(
+            src_conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archives';").fetchone()
+        )
+        target_archive_id: Optional[int] = None
+        if archive is not None and "archive_id" in ep_cols and has_archives_table:
+            key = str(archive).strip().lower()
+            a_row = src_conn.execute(
+                "SELECT id FROM archives WHERE lower(code) = ? OR lower(slug) = ? LIMIT 1;",
+                (key, key),
+            ).fetchone()
+            if a_row is None:
+                raise ValueError(f"Unknown archive '{archive}' in {transcripts_db_path}")
+            target_archive_id = int(a_row[0])
+
+        if target_archive_id is not None:
+            valid_ep_rows = src_conn.execute(
+                """
+                SELECT * FROM episodes
+                WHERE archive_id = ?
+                  AND (
+                    (is_transcribed = 1 AND EXISTS (SELECT 1 FROM speech_segments s WHERE s.episode_id = episodes.id))
+                    OR (is_transcribed = 0 AND media_url IS NOT NULL AND media_url != '')
+                  );
+                """,
+                (target_archive_id,),
+            ).fetchall()
+        else:
+            valid_ep_rows = src_conn.execute(
+                """
+                SELECT * FROM episodes
+                WHERE (
+                    is_transcribed = 1
+                    AND EXISTS (SELECT 1 FROM speech_segments s WHERE s.episode_id = episodes.id)
+                )
+                   OR (is_transcribed = 0 AND media_url IS NOT NULL AND media_url != '');
+                """
+            ).fetchall()
+
+        if target_archive_id is not None and len(valid_ep_rows) == 0:
+            progress.finish()
+            return compile_empty_sharded_database(
+                out_dir,
+                version_int=version_int,
+                show_progress=show_progress,
+            )
+
         ep_id_idx = ep_cols.index("id")
         valid_ep_ids = {r[ep_id_idx] for r in valid_ep_rows}
 
@@ -699,7 +802,14 @@ def compile_sharded_static_databases(
             if ep_id in valid_ep_ids
         ]
         talks_shard_map = _assign_balanced_shards(seg_weights, num_talks_shards)
-        total_seg_rows_est = src_conn.execute("SELECT COUNT(*) FROM speech_segments;").fetchone()[0] or 1
+        total_seg_rows_est = (
+            src_conn.execute(
+                "SELECT COUNT(*) FROM speech_segments s JOIN episodes e ON e.id = s.episode_id WHERE e.archive_id = ?;",
+                (target_archive_id,),
+            ).fetchone()[0]
+            if target_archive_id is not None
+            else src_conn.execute("SELECT COUNT(*) FROM speech_segments;").fetchone()[0]
+        ) or 1
 
         word_weights = [
             (ep_id, weight)
@@ -718,19 +828,25 @@ def compile_sharded_static_databases(
         core_conn = sqlite3.connect(core_raw_path)
         try:
             core_conn.execute("PRAGMA foreign_keys = OFF;")
-            for tbl in ("episodes", "teachers", "episode_teachers", "talk_series", "series_episodes"):
+            for tbl in ("archives", "episodes", "teachers", "episode_teachers", "talk_series", "series_episodes"):
                 ddl = src_conn.execute(
                     "SELECT sql FROM sqlite_master WHERE type='table' AND name=?;", (tbl,)
                 ).fetchone()
                 if ddl and ddl[0]:
                     core_conn.execute(ddl[0])
 
+            if has_archives_table:
+                arch_rows = src_conn.execute("SELECT * FROM archives;").fetchall()
+                if arch_rows:
+                    a_ph = ",".join(["?"] * len(arch_rows[0]))
+                    core_conn.executemany(f"INSERT INTO archives VALUES ({a_ph});", arch_rows)
+
             core_conn.execute("ALTER TABLE episodes ADD COLUMN talks_shard INTEGER;")
             core_conn.execute("ALTER TABLE episodes ADD COLUMN words_shard INTEGER;")
 
             idx_rows = src_conn.execute(
                 "SELECT sql FROM sqlite_master WHERE type='index' "
-                "AND tbl_name IN ('episodes', 'teachers', 'episode_teachers', 'talk_series', 'series_episodes') AND sql IS NOT NULL;"
+                "AND tbl_name IN ('archives', 'episodes', 'teachers', 'episode_teachers', 'talk_series', 'series_episodes') AND sql IS NOT NULL;"
             ).fetchall()
             for (idx_sql,) in idx_rows:
                 core_conn.execute(idx_sql)
@@ -794,13 +910,24 @@ def compile_sharded_static_databases(
             _copy_lexicon_to_conn(core_conn)
 
             progress.update(10, "Indexing search_vocab from segments", force=True)
-            seg_vocab_cursor = src_conn.execute(
-                """
-                SELECT s.text FROM speech_segments s
-                JOIN episodes e ON s.episode_id = e.id
-                WHERE e.is_transcribed = 1 OR (e.media_url IS NOT NULL AND e.media_url != '');
-                """
-            )
+            if target_archive_id is not None:
+                seg_vocab_cursor = src_conn.execute(
+                    """
+                    SELECT s.text FROM speech_segments s
+                    JOIN episodes e ON s.episode_id = e.id
+                    WHERE e.archive_id = ?
+                      AND (e.is_transcribed = 1 OR (e.media_url IS NOT NULL AND e.media_url != ''));
+                    """,
+                    (target_archive_id,),
+                )
+            else:
+                seg_vocab_cursor = src_conn.execute(
+                    """
+                    SELECT s.text FROM speech_segments s
+                    JOIN episodes e ON s.episode_id = e.id
+                    WHERE e.is_transcribed = 1 OR (e.media_url IS NOT NULL AND e.media_url != '');
+                    """
+                )
             _build_search_vocab_into_conn(
                 core_conn,
                 seg_vocab_cursor,
@@ -1137,6 +1264,376 @@ def compile_sharded_static_databases(
     }
 
 
+def _transcripts_db_has_archive_column(db_path: Path | str) -> bool:
+    """Returns True if transcripts_db_path exists and its episodes table has an archive_id column."""
+    p = Path(db_path)
+    if not p.exists():
+        return False
+    try:
+        conn = sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(episodes);").fetchall()}
+            return "archive_id" in cols
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+
+
+def _create_empty_lexicon_schema(conn: sqlite3.Connection) -> None:
+    """Creates an empty lexicon schema fallback when buddhism_lexicon.db is absent."""
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS main.source_documents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            url TEXT UNIQUE NOT NULL,
+            mirror_url TEXT NOT NULL,
+            title TEXT NOT NULL,
+            author TEXT NOT NULL,
+            publisher TEXT NOT NULL,
+            retrieved_date TEXT NOT NULL,
+            content_format TEXT NOT NULL,
+            uncompressed_bytes INTEGER NOT NULL,
+            compressed_bytes INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            content_compressed BLOB,
+            content_text TEXT
+        );
+        CREATE TABLE IF NOT EXISTS main.terms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            pali_plain TEXT NOT NULL,
+            pali_diacritic TEXT,
+            category TEXT,
+            translation_bodhi TEXT,
+            translation_sujato TEXT,
+            translation_brahm TEXT,
+            translation_brahmali TEXT,
+            english_description TEXT,
+            context_keywords TEXT,
+            phonetic_variants TEXT,
+            source TEXT,
+            source_document_id INTEGER,
+            source_url TEXT
+        );
+        CREATE TABLE IF NOT EXISTS main.phrase_rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            pattern TEXT NOT NULL,
+            replacement TEXT NOT NULL
+        );
+        CREATE VIEW IF NOT EXISTS main.v_terms AS
+        SELECT
+            t.id,
+            t.pali_plain,
+            t.pali_diacritic,
+            t.category,
+            t.translation_bodhi,
+            t.translation_sujato,
+            t.translation_brahm,
+            t.translation_brahmali,
+            t.english_description,
+            t.context_keywords,
+            t.phonetic_variants,
+            t.source,
+            t.source_document_id,
+            COALESCE(t.source_url, s.url) AS source_url,
+            s.mirror_url AS source_mirror_url,
+            s.title AS source_title,
+            s.author AS source_author
+        FROM main.terms t
+        LEFT JOIN main.source_documents s ON t.source_document_id = s.id;
+        CREATE VIRTUAL TABLE IF NOT EXISTS main.fts_terms USING fts5(
+            pali_plain,
+            pali_diacritic,
+            english_description,
+            context_keywords,
+            translation_bodhi,
+            translation_sujato,
+            translation_brahm,
+            translation_brahmali,
+            content='terms',
+            content_rowid='id'
+        );
+    """)
+
+
+def compile_empty_sharded_database(
+    output_dir: Path | str,
+    version_int: int,
+    show_progress: bool = True,
+) -> dict:
+    """
+    Compiles a valid empty sharded SQLite WASM bundle (core + talks_1 + words_1)
+    populated with the Pali lexicon so a new archive subdomain (e.g. bp) can
+    boot cleanly before its episodes are transcribed.
+    """
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    progress = _BuildProgress(enabled=show_progress)
+    stage_dir = out_dir / f".build_stage_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        progress.update(10, "Building empty core.db & importing Pali lexicon", force=True)
+        core_raw_path = stage_dir / "core.db"
+        core_gz_path = stage_dir / "core.db.gz"
+        core_conn = sqlite3.connect(core_raw_path)
+        try:
+            core_conn.executescript("""
+                CREATE TABLE episodes (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    date TEXT,
+                    year INTEGER,
+                    primary_teacher TEXT,
+                    primary_display TEXT,
+                    media_url TEXT,
+                    permalink TEXT,
+                    duration_sec REAL NOT NULL,
+                    is_multi_speaker INTEGER DEFAULT 0,
+                    speaker_shares TEXT,
+                    terminology_changelog TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    identified_teachers TEXT,
+                    is_transcribed INTEGER DEFAULT 0,
+                    transcript_version INTEGER NOT NULL DEFAULT 1,
+                    transcript_updated_at TEXT,
+                    content_sha256 TEXT,
+                    talks_shard INTEGER,
+                    words_shard INTEGER
+                );
+                CREATE TABLE teachers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    slug TEXT UNIQUE NOT NULL,
+                    display_name TEXT NOT NULL,
+                    default_role TEXT DEFAULT 'monastic_primary',
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    color TEXT DEFAULT '#f59e0b'
+                );
+                CREATE TABLE episode_teachers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    episode_id TEXT NOT NULL,
+                    teacher_id INTEGER NOT NULL,
+                    detection_source TEXT NOT NULL,
+                    confidence REAL DEFAULT 1.0,
+                    share REAL DEFAULT 0.0,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(episode_id, teacher_id, detection_source)
+                );
+                CREATE TABLE talk_series (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    slug TEXT UNIQUE NOT NULL,
+                    title TEXT NOT NULL,
+                    year INTEGER,
+                    teacher_slug TEXT,
+                    expected_parts INTEGER,
+                    is_retreat INTEGER DEFAULT 0,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE series_episodes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    series_id INTEGER NOT NULL,
+                    episode_id TEXT NOT NULL,
+                    part_number INTEGER,
+                    total_parts INTEGER,
+                    talk_date TEXT,
+                    UNIQUE(series_id, episode_id)
+                );
+                CREATE INDEX idx_episodes_talks_shard ON episodes(talks_shard);
+                CREATE INDEX idx_episodes_words_shard ON episodes(words_shard);
+                CREATE VIEW v_episode_teachers AS
+                SELECT
+                    et.id AS association_id,
+                    e.id AS episode_id,
+                    e.title AS episode_title,
+                    t.id AS teacher_id,
+                    t.slug AS teacher_slug,
+                    t.display_name AS teacher_name,
+                    et.detection_source,
+                    et.confidence,
+                    et.share,
+                    e.identified_teachers
+                FROM episode_teachers et
+                JOIN episodes e ON et.episode_id = e.id
+                JOIN teachers t ON et.teacher_id = t.id;
+                CREATE VIEW v_talk_series_summary AS
+                SELECT
+                    ts.id,
+                    ts.slug,
+                    ts.title,
+                    ts.year,
+                    ts.teacher_slug,
+                    ts.expected_parts,
+                    ts.is_retreat,
+                    COUNT(se.episode_id) AS available_parts,
+                    SUM(CASE WHEN e.is_transcribed = 1 THEN 1 ELSE 0 END) AS transcribed_parts,
+                    MIN(se.talk_date) AS first_talk_date,
+                    MAX(se.talk_date) AS last_talk_date,
+                    CASE
+                        WHEN ts.expected_parts IS NOT NULL AND COUNT(se.episode_id) >= ts.expected_parts THEN 1
+                        ELSE 0
+                    END AS is_complete
+                FROM talk_series ts
+                LEFT JOIN series_episodes se ON se.series_id = ts.id
+                LEFT JOIN episodes e ON e.id = se.episode_id
+                GROUP BY ts.id;
+            """)
+            if BUDDHISM_LEXICON_DB_PATH.exists():
+                _copy_lexicon_to_conn(core_conn)
+            else:
+                _create_empty_lexicon_schema(core_conn)
+            _build_search_vocab_into_conn(core_conn, [])
+            core_conn.commit()
+            core_conn.isolation_level = None
+            core_conn.execute("PRAGMA journal_mode = DELETE;")
+            core_conn.execute(f"PRAGMA user_version = {version_int};")
+            core_conn.execute("VACUUM;")
+            terms_count = core_conn.execute("SELECT COUNT(*) FROM terms;").fetchone()[0]
+            core_content_sha = _hash_core_db(core_conn)
+        finally:
+            core_conn.close()
+
+        core_raw_bytes, core_gz_bytes, core_sha = _compress_db_gzip(core_raw_path, core_gz_path)
+        core_raw_path.unlink(missing_ok=True)
+
+        progress.update(55, "Building empty talks_1.db & words_1.db shards", force=True)
+        t_raw = stage_dir / "talks_1.db"
+        t_gz = stage_dir / "talks_1.db.gz"
+        t_conn = sqlite3.connect(t_raw)
+        try:
+            t_conn.executescript("""
+                CREATE TABLE speech_segments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    episode_id TEXT NOT NULL,
+                    turn_index INTEGER NOT NULL,
+                    start_sec REAL NOT NULL,
+                    end_sec REAL NOT NULL,
+                    speaker_slug TEXT NOT NULL,
+                    speaker_display TEXT NOT NULL,
+                    text TEXT NOT NULL
+                );
+                CREATE INDEX idx_segments_ep_turn ON speech_segments(episode_id, turn_index);
+                CREATE VIRTUAL TABLE transcripts_fts USING fts5(
+                    speaker_display,
+                    text,
+                    content='speech_segments',
+                    content_rowid='id'
+                );
+            """)
+            t_conn.commit()
+            t_conn.isolation_level = None
+            t_conn.execute("PRAGMA journal_mode = DELETE;")
+            t_conn.execute(f"PRAGMA user_version = {version_int};")
+            t_conn.execute("VACUUM;")
+        finally:
+            t_conn.close()
+        t_raw_b, t_gz_b, t_sha = _compress_db_gzip(t_raw, t_gz)
+        t_raw.unlink(missing_ok=True)
+
+        w_raw = stage_dir / "words_1.db"
+        w_gz = stage_dir / "words_1.db.gz"
+        w_conn = sqlite3.connect(w_raw)
+        try:
+            w_conn.executescript("""
+                CREATE TABLE episode_words (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    episode_id TEXT UNIQUE NOT NULL,
+                    words_blob BLOB NOT NULL,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX idx_episode_words_episode_id ON episode_words(episode_id);
+            """)
+            w_conn.commit()
+            w_conn.isolation_level = None
+            w_conn.execute("PRAGMA journal_mode = DELETE;")
+            w_conn.execute(f"PRAGMA user_version = {version_int};")
+            w_conn.execute("VACUUM;")
+        finally:
+            w_conn.close()
+        w_raw_b, w_gz_b, w_sha = _compress_db_gzip(w_raw, w_gz)
+        w_raw.unlink(missing_ok=True)
+
+        corpus_sha256 = _combine_corpus_sha256(core_content_sha, {}, {})
+        talks_meta = [{
+            "id": "talks_1",
+            "shard": 1,
+            "file": "talks_1.db.gz",
+            "raw_file": "talks_1.db",
+            "raw_bytes": t_raw_b,
+            "gz_bytes": t_gz_b,
+            "sha256": t_sha,
+            "episodes": 0,
+        }]
+        words_meta = [{
+            "id": "words_1",
+            "shard": 1,
+            "file": "words_1.db.gz",
+            "raw_file": "words_1.db",
+            "raw_bytes": w_raw_b,
+            "gz_bytes": w_gz_b,
+            "sha256": w_sha,
+            "episodes": 0,
+        }]
+        total_raw_bytes = core_raw_bytes + t_raw_b + w_raw_b
+        total_gz_bytes = core_gz_bytes + t_gz_b + w_gz_b
+        manifest = {
+            "format": "sharded_v1",
+            "version": version_int,
+            "corpus_sha256": corpus_sha256,
+            "core": {
+                "id": "core",
+                "file": core_gz_path.name,
+                "raw_file": core_raw_path.name,
+                "raw_bytes": core_raw_bytes,
+                "gz_bytes": core_gz_bytes,
+                "sha256": core_sha,
+            },
+            "talks": talks_meta,
+            "words": words_meta,
+            "episodes": 0,
+            "transcribed_episodes": 0,
+            "segments": 0,
+            "terms": terms_count,
+            "words_count": 0,
+            "total_raw_bytes": total_raw_bytes,
+            "total_gz_bytes": total_gz_bytes,
+        }
+        (stage_dir / "db_manifest.json").write_text(
+            json.dumps(manifest, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        promoted_names = set()
+        for staged_file in stage_dir.iterdir():
+            dst_file = out_dir / staged_file.name
+            staged_file.replace(dst_file)
+            promoted_names.add(staged_file.name)
+
+        for pattern in ("dhamma_web.db*", "core.db*", "talks_*.db*", "words_*.db*", "db_manifest.json"):
+            for old_p in out_dir.glob(pattern):
+                if old_p.name not in promoted_names:
+                    old_p.unlink(missing_ok=True)
+
+        progress.update(100, "Empty archive bundle ready", force=True)
+        progress.finish()
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+
+    return {
+        "version": version_int,
+        "corpus_sha256": corpus_sha256,
+        "size_bytes": total_gz_bytes,
+        "raw_size_bytes": total_raw_bytes,
+        "episodes": 0,
+        "transcribed_episodes": 0,
+        "segments": 0,
+        "terms": terms_count,
+        "words": 0,
+        "manifest": manifest,
+        "snapshot": {"archived": False, "reason": "empty_archive"},
+    }
+
+
 def _resolve_repo_path(path_or_str: Path | str) -> Path:
     """Resolves relative paths against PROJECT_ROOT so nothing leaks into parent CWD."""
     p = Path(path_or_str)
@@ -1190,11 +1687,21 @@ def export_static_site(
     static_only: bool = False,
     snapshot_archive_dir: Optional[Path | str] = None,
     max_snapshots: int = SITE_DATA_SNAPSHOT_RETENTION,
+    site: Optional[str] = None,
+    local_portal_port: Optional[int] = None,
 ) -> Path:
     """
     Builds the self-contained static site and SQLite WASM bundle.
     When static_only=True, skips SQLite database compilation and reuses the existing db_manifest.json and shards.
+    When site ('dd' or 'bp') is specified, parameterizes branding, Podbean host, theme accent, and CNAME.
     """
+    if site is not None and str(site).strip().lower() == "portal":
+        return export_portal_site(output_dir=output_dir)
+
+    site_cfg = get_site_config(site) if site is not None else get_site_config("dd")
+    site_code = str(site_cfg["code"])
+    cname_domain = str(site_cfg["domain"]) if site is not None else "deeperdhamma.com"
+
     out_path = _resolve_repo_path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
@@ -1202,13 +1709,20 @@ def export_static_site(
     version_int = int(time.time())
     date_str = today.strftime("%Y-%m-%d")
 
+    banner_title = (
+        site_cfg["title"]
+        if site_cfg["title"].upper().startswith("BSWA ")
+        else f"BSWA {site_cfg['title']}"
+    )
     print("\n" + "=" * 80)
     if static_only:
-        print("BSWA Deeper Dhamma: Static Assets Only Compiler")
+        print(f"{banner_title}: Static Assets Only Compiler")
     else:
-        print("BSWA Deeper Dhamma: Static Web & SQLite WASM Compiler")
+        print(f"{banner_title}: Static Web & SQLite WASM Compiler")
     print("=" * 80)
     print(f"[*] Target Directory:    {out_path}")
+    if site is not None:
+        print(f"[*] Target Subdomain:    {site_code} ({cname_domain})")
     if static_only:
         print(f"[*] Asset Version:       {version_int} (preserving existing DB bundle)")
     else:
@@ -1227,8 +1741,19 @@ def export_static_site(
             f"[i] Skipping SQLite DB compilation; reusing existing bundle "
             f"(DB v{manifest.get('version', 'unknown')}, {episodes_count:,} episodes)"
         )
+    elif site_code == "bp" and not _transcripts_db_has_archive_column(TRANSCRIPTS_DB_PATH):
+        metrics = compile_empty_sharded_database(
+            out_path,
+            version_int=version_int,
+            show_progress=show_progress,
+        )
+        manifest = metrics["manifest"]
+        print(
+            f"[✓] Compiled empty BSWA Podcast bundle: {metrics['size_bytes'] / (1024 * 1024):.2f} MB gzipped "
+            f"({metrics['terms']:,} Pali terms ready; episodes pending Phase 2 transcription)"
+        )
     else:
-        # 1. Compile sharded & gzipped SQLite PWA bundle (core + talks_1..4 + words_1..4)
+        # 1. Compile sharded & gzipped SQLite PWA bundle
         compile_kwargs: dict = {
             "version_int": version_int,
             "show_progress": show_progress,
@@ -1237,6 +1762,13 @@ def export_static_site(
             compile_kwargs["snapshot_archive_dir"] = snapshot_archive_dir
         if max_snapshots != SITE_DATA_SNAPSHOT_RETENTION:
             compile_kwargs["max_snapshots"] = max_snapshots
+        if site is not None and _transcripts_db_has_archive_column(TRANSCRIPTS_DB_PATH):
+            compile_kwargs["archive"] = site_code
+            n_talks, n_words = _estimate_archive_shard_counts(TRANSCRIPTS_DB_PATH, site_code)
+            compile_kwargs["num_talks_shards"] = n_talks
+            compile_kwargs["num_words_shards"] = n_words
+            if snapshot_archive_dir is None and out_path == Path(site_cfg["dist_dir"]).resolve():
+                compile_kwargs["snapshot_archive_dir"] = SITE_DATA_ARCHIVE_DIR / site_code
         metrics = compile_sharded_static_databases(out_path, **compile_kwargs)
         manifest = metrics["manifest"]
         print(
@@ -1315,6 +1847,29 @@ def export_static_site(
 
     print(f"[✓] Copied {copied_files} frontend/WASM assets into {out_path.name}/")
 
+    if site is not None:
+        (out_path / "CNAME").write_text(f"{cname_domain}\n", encoding="utf-8", newline="\n")
+        manifest_json_path = out_path / "manifest.json"
+        if manifest_json_path.exists():
+            try:
+                pwa_data = json.loads(manifest_json_path.read_text(encoding="utf-8"))
+                pwa_data["name"] = str(site_cfg["title"])
+                pwa_data["short_name"] = str(site_cfg["short_name"])
+                pwa_data["theme_color"] = str(site_cfg["theme_color"])
+                if site_code == "bp":
+                    pwa_data["description"] = (
+                        "Unofficial BSWA Podcast audio archive and independent study tool "
+                        "(not officially affiliated with or endorsed by the BSWA). "
+                        "Transcript search, synchronized audio reader, and comparative Pali lexicon."
+                    )
+                manifest_json_path.write_text(
+                    json.dumps(pwa_data, indent=2) + "\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+            except (OSError, json.JSONDecodeError):
+                pass
+
     # 4. Pre-render index.html with relative paths and version stamps
     index_template = VIEWS_SRC_DIR / "index.html"
     if not index_template.exists():
@@ -1327,13 +1882,62 @@ def export_static_site(
     html_src = html_src.replace('href="/static/', 'href="./')
     html_src = html_src.replace('src="/static/', 'src="./')
 
+    site_config_payload: Dict[str, object] = {
+        "archiveCode": site_code,
+        "title": site_cfg["title"],
+        "subtitle": site_cfg["subtitle"],
+        "domain": cname_domain,
+        "canonicalUrl": f"https://{cname_domain}/",
+        "portalUrl": site_cfg.get("portal_url", "https://deeperdhamma.com/"),
+        "podbeanBaseUrl": site_cfg.get("podbean_base_url", "https://deeperdhamma.podbean.com"),
+        "exportPrefix": site_cfg.get("export_prefix", "deeper_dhamma"),
+    }
+    if local_portal_port is not None:
+        site_config_payload["localPortalPort"] = int(local_portal_port)
+    site_config_json = json.dumps(site_config_payload, ensure_ascii=False).replace("</", "<\\/")
+
     # Standard template variable interpolation
     rendered_html = (
         html_src
         .replace("{{db_version}}", str(version_int))
         .replace("{{build_date}}", str(date_str))
         .replace("{{total_episodes}}", str(metrics["episodes"]))
+        .replace("{{site_config_json}}", site_config_json)
     )
+
+    if site is not None:
+        canonical_url = f"https://{cname_domain}/"
+        rendered_html = (
+            rendered_html
+            .replace('<link rel="canonical" href="https://deeperdhamma.com/">', f'<link rel="canonical" href="{canonical_url}">')
+            .replace('<meta property="og:url" content="https://deeperdhamma.com/">', f'<meta property="og:url" content="{canonical_url}">')
+        )
+
+    if site_code != "dd":
+        site_title = str(site_cfg["title"])
+        rendered_html = (
+            rendered_html
+            .replace('data-archive="dd"', f'data-archive="{site_code}"')
+            .replace('<h1 class="brand-title" id="site-title">Deeper Dhamma</h1>', f'<h1 class="brand-title" id="site-title">{site_title}</h1>')
+            .replace('<span class="app-loading-title">Deeper Dhamma</span>', f'<span class="app-loading-title">{site_title}</span>')
+            .replace('aria-label="Loading Deeper Dhamma"', f'aria-label="Loading {site_title}"')
+            .replace(
+                '<title>Deeper Dhamma — Unofficial BSWA Audio Archive, Study Tool & Pali Lexicon</title>',
+                f'<title>{site_title} — Unofficial BSWA Audio Archive, Study Tool & Pali Lexicon</title>',
+            )
+            .replace(
+                'content="Deeper Dhamma — Unofficial BSWA Audio Archive',
+                f'content="{site_title} — Unofficial BSWA Audio Archive',
+            )
+            .replace(
+                'Explore 30+ years of BSWA Deeper Dhamma podcast talks with word-synced transcripts and canonical Pali references.',
+                str(site_cfg["home_desc"]),
+            )
+            .replace(
+                'Search teachings, suttas, and transcripts across this unofficial study archive of the BSWA Deeper Dhamma podcast.',
+                str(site_cfg["search_desc"]),
+            )
+        )
 
     out_index = out_path / "index.html"
     with open(out_index, "w", encoding="utf-8", newline="\n") as f:
@@ -1369,23 +1973,126 @@ def export_static_site(
             except OSError:
                 pass
 
+    preview_cmd = f"python main.py web --site {site_code} --run" if site is not None else "python main.py web --run"
     print(f"[✓] Pre-rendered index.html with relative asset links")
     print("-" * 80)
     print("[✓] Static Site Build Complete!")
-    print(f"    To preview locally: python main.py web --run")
+    print(f"    To preview locally: {preview_cmd}")
     print(f"    To deploy: Upload the contents of '{out_path}' to GitHub Pages, Cloudflare Pages, or S3.")
     print("=" * 80 + "\n")
 
     return out_path
 
 
-def _is_dist_stale(dist_path: Path) -> bool:
+def _format_portal_stats_badge(manifest_dir: Path) -> str:
+    """Formats a concise stats badge from an archive's db_manifest.json."""
+    manifest_path = manifest_dir / "db_manifest.json"
+    if not manifest_path.exists():
+        return "Transcription in progress"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        transcribed = int(manifest.get("transcribed_episodes") or 0)
+        segments = int(manifest.get("segments") or 0)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return "Transcription in progress"
+    if transcribed <= 0:
+        return "Transcription in progress"
+    if segments > 0:
+        return f"{transcribed:,} talks · {segments:,} turns"
+    return f"{transcribed:,} talks"
+
+
+def export_portal_site(
+    output_dir: Path | str | None = None,
+    dd_dir: Optional[Path | str] = None,
+    bp_dir: Optional[Path | str] = None,
+    local_ports: Optional[Dict[str, int]] = None,
+) -> Path:
+    """
+    Compiles the lightweight apex portal (deeperdhamma.com) with links opening
+    dd.deeperdhamma.com and bp.deeperdhamma.com in dedicated tabs and automatic
+    legacy deep-link forwarding to dd.deeperdhamma.com.
+    """
+    portal_cfg = get_site_config("portal")
+    dd_cfg = get_site_config("dd")
+    bp_cfg = get_site_config("bp")
+
+    out_path = _resolve_repo_path(output_dir or portal_cfg["dist_dir"])
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    dd_manifest_dir = _resolve_repo_path(dd_dir or dd_cfg["dist_dir"])
+    if not (dd_manifest_dir / "db_manifest.json").exists() and (DIST_DIR / "db_manifest.json").exists():
+        dd_manifest_dir = DIST_DIR
+    bp_manifest_dir = _resolve_repo_path(bp_dir or bp_cfg["dist_dir"])
+
+    portal_template = VIEWS_SRC_DIR / "portal.html"
+    if not portal_template.exists():
+        raise FileNotFoundError(f"Template not found: {portal_template}")
+
+    version_int = int(time.time())
+    portal_config_payload: Dict[str, object] = {
+        "ddUrl": str(dd_cfg["canonical_url"]),
+        "bpUrl": str(bp_cfg["canonical_url"]),
+    }
+    if local_ports:
+        if "dd" in local_ports:
+            portal_config_payload["localDdPort"] = int(local_ports["dd"])
+        if "bp" in local_ports:
+            portal_config_payload["localBpPort"] = int(local_ports["bp"])
+    portal_config_json = json.dumps(portal_config_payload, ensure_ascii=False).replace("</", "<\\/")
+
+    rendered = (
+        portal_template.read_text(encoding="utf-8")
+        .replace("{{db_version}}", str(version_int))
+        .replace("{{dd_stats_badge}}", _format_portal_stats_badge(dd_manifest_dir))
+        .replace("{{bp_stats_badge}}", _format_portal_stats_badge(bp_manifest_dir))
+        .replace("{{portal_config_json}}", portal_config_json)
+    )
+
+    expected_entries = {"index.html", "404.html", "CNAME", ".nojekyll", "icons"}
+    (out_path / "index.html").write_text(rendered, encoding="utf-8", newline="\n")
+    (out_path / "404.html").write_text(rendered, encoding="utf-8", newline="\n")
+    (out_path / "CNAME").write_text(f"{portal_cfg['domain']}\n", encoding="utf-8", newline="\n")
+    nojekyll_path = out_path / ".nojekyll"
+    if not nojekyll_path.exists():
+        nojekyll_path.touch()
+
+    icons_src = STATIC_SRC_DIR / "icons"
+    if icons_src.exists() and icons_src.is_dir():
+        icons_dst = out_path / "icons"
+        if icons_dst.exists():
+            shutil.rmtree(icons_dst)
+        shutil.copytree(icons_src, icons_dst)
+
+    for entry in list(out_path.iterdir()):
+        if entry.name in expected_entries:
+            continue
+        if entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            try:
+                entry.unlink()
+            except OSError:
+                pass
+
+    print(f"[✓] Portal site built at {out_path} ({portal_cfg['domain']})")
+    return out_path
+
+
+def _is_dist_stale(dist_path: Path, site: Optional[str] = None) -> bool:
     """Checks whether any source asset or database is newer than its corresponding dist/ output."""
     index_out = dist_path / "index.html"
-    manifest_out = dist_path / "db_manifest.json"
-    if not index_out.exists() or not manifest_out.exists():
+    if not index_out.exists():
         return True
     index_mtime = index_out.stat().st_mtime
+
+    if site == "portal":
+        portal_src = VIEWS_SRC_DIR / "portal.html"
+        return bool(portal_src.exists() and portal_src.stat().st_mtime > index_mtime)
+
+    manifest_out = dist_path / "db_manifest.json"
+    if not manifest_out.exists():
+        return True
     manifest_mtime = manifest_out.stat().st_mtime
 
     db_candidates = [
@@ -1520,15 +2227,22 @@ def run_web_preview(
     port: str | int = DEFAULT_WEB_PORT,
     dist_dir: Path | str = DIST_DIR,
     check_stale: bool = True,
+    site: Optional[str] = None,
 ) -> None:
     """
     Serves the static distribution folder using pure Python standard library HTTP server
     with native HTTP Range request support for SQLite WASM.
     """
     dist_path = _resolve_repo_path(dist_dir)
-    if check_stale and _is_dist_stale(dist_path):
+    is_stale = _is_dist_stale(dist_path, site=site) if site is not None else _is_dist_stale(dist_path)
+    if check_stale and is_stale:
         print(f"[*] Rebuilding static bundle in '{dist_path}' to ensure latest assets...")
-        export_static_site(dist_path)
+        if site == "portal":
+            export_portal_site(output_dir=dist_path)
+        elif site is not None:
+            export_static_site(dist_path, site=site)
+        else:
+            export_static_site(dist_path)
 
     print("\n" + "=" * 80)
     print("BSWA Deeper Dhamma: Static Web Preview Server (Serverless PWA)")
@@ -1551,7 +2265,84 @@ def run_web_preview(
         server.server_close()
 
 
-def _validate_staged_pages_index(dist_path: Path, env: dict) -> None:
+def run_multi_site_preview(
+    host: str = DEFAULT_WEB_HOST,
+    port: str | int = DEFAULT_WEB_PORT,
+    dist_root: Path | str = DIST_SITES_DIR,
+    check_stale: bool = True,
+) -> None:
+    """
+    Serves portal, dd, and bp sites concurrently on consecutive ports:
+      - portal: port
+      - dd:     port + 1
+      - bp:     port + 2
+    """
+    base_port = int(port)
+    root_path = _resolve_repo_path(dist_root)
+    portal_dir = root_path / "portal"
+    dd_dir = root_path / "dd"
+    bp_dir = root_path / "bp"
+
+    for code, target_dir in (("dd", dd_dir), ("bp", bp_dir)):
+        has_manifest = (target_dir / "db_manifest.json").exists()
+        if not has_manifest:
+            export_static_site(target_dir, site=code, local_portal_port=base_port)
+        elif check_stale and _is_dist_stale(target_dir, site=code):
+            export_static_site(target_dir, static_only=True, site=code, local_portal_port=base_port)
+        else:
+            export_static_site(target_dir, static_only=True, site=code, local_portal_port=base_port)
+
+    export_portal_site(
+        output_dir=portal_dir,
+        dd_dir=dd_dir,
+        bp_dir=bp_dir,
+        local_ports={"dd": base_port + 1, "bp": base_port + 2},
+    )
+
+    servers: List[Tuple[str, int, http.server.ThreadingHTTPServer]] = []
+    threads: List[threading.Thread] = []
+    try:
+        for label, p_num, s_dir in (
+            ("portal", base_port, portal_dir),
+            ("dd", base_port + 1, dd_dir),
+            ("bp", base_port + 2, bp_dir),
+        ):
+            srv = http.server.ThreadingHTTPServer(
+                (host, p_num),
+                lambda *args, d=str(s_dir), **kwargs: StaticPreviewHandler(*args, directory=d, **kwargs),
+            )
+            servers.append((label, p_num, srv))
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            threads.append(t)
+
+        print("\n" + "=" * 80)
+        print("BSWA Deeper Dhamma: Multi-Site Local Preview")
+        print("=" * 80)
+        print(f"[*] Portal (Apex):   http://{host}:{base_port}/        -> {portal_dir}")
+        print(f"[*] Deeper Dhamma:   http://{host}:{base_port + 1}/        -> {dd_dir}")
+        print(f"[*] BSWA Podcast:    http://{host}:{base_port + 2}/        -> {bp_dir}")
+        print("=" * 80)
+        print("Press Ctrl+C to stop all servers.\n")
+
+        stop_event = threading.Event()
+        while not stop_event.is_set():
+            stop_event.wait(0.5)
+    except KeyboardInterrupt:
+        print("\nStopping multi-site preview servers...")
+    finally:
+        for _label, _p_num, srv in servers:
+            try:
+                srv.shutdown()
+            except Exception:
+                pass
+            try:
+                srv.server_close()
+            except Exception:
+                pass
+
+
+def _validate_staged_pages_index(dist_path: Path, env: dict, is_portal: bool = False) -> None:
     """Verifies staged gh-pages blobs exclude staging/raw DB artifacts and fit GitHub limits."""
     staged_raw = subprocess.check_output(
         ["git", "ls-files", "--stage"],
@@ -1576,17 +2367,20 @@ def _validate_staged_pages_index(dist_path: Path, env: dict) -> None:
         staged_entries.append((oid, norm_rel))
 
     staged_paths = {rel_path for _, rel_path in staged_entries}
-    required_paths = {"index.html", "404.html", "svc_worker.js", "db_manifest.json", "core.db.gz", "CNAME", ".nojekyll"}
-    manifest_path = dist_path / "db_manifest.json"
-    if manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        core_file = (manifest.get("core") or {}).get("file")
-        if core_file:
-            required_paths.add(core_file)
-        for shard_group in ("talks", "words"):
-            for shard_meta in manifest.get(shard_group, []):
-                if shard_meta.get("file"):
-                    required_paths.add(shard_meta["file"])
+    if is_portal:
+        required_paths = {"index.html", "404.html", "CNAME", ".nojekyll"}
+    else:
+        required_paths = {"index.html", "404.html", "svc_worker.js", "db_manifest.json", "core.db.gz", "CNAME", ".nojekyll"}
+        manifest_path = dist_path / "db_manifest.json"
+        if manifest_path.exists():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            core_file = (manifest.get("core") or {}).get("file")
+            if core_file:
+                required_paths.add(core_file)
+            for shard_group in ("talks", "words"):
+                for shard_meta in manifest.get(shard_group, []):
+                    if shard_meta.get("file"):
+                        required_paths.add(shard_meta["file"])
     missing = sorted(required_paths - staged_paths)
     if missing:
         raise RuntimeError(f"Refusing to deploy incomplete dist/ bundle; missing staged files: {', '.join(missing)}")
@@ -1627,20 +2421,31 @@ def deploy_to_github_pages(
     remote: str = "origin",
     branch: str = "gh-pages",
     repo_root: Path | str = PROJECT_ROOT,
+    site: Optional[str] = None,
 ) -> None:
     """
     Deploys the static site distribution directly to GitHub Pages (gh-pages branch)
     using git plumbing without checking build artifacts into the main branch.
     """
+    site_cfg = get_site_config(site) if site is not None else get_site_config("dd")
+    domain = str(site_cfg["domain"]) if site is not None else "deeperdhamma.com"
+    is_portal = site == "portal"
+
     dist_path = _resolve_repo_path(dist_dir)
-    if not dist_path.exists() or _is_dist_stale(dist_path):
+    is_stale = _is_dist_stale(dist_path, site=site) if site is not None else _is_dist_stale(dist_path)
+    if not dist_path.exists() or is_stale:
         print(f"[*] Rebuilding static distribution in '{dist_path}' before deployment...")
-        export_static_site(dist_path)
+        if is_portal:
+            export_portal_site(output_dir=dist_path)
+        elif site is not None:
+            export_static_site(dist_path, site=site)
+        else:
+            export_static_site(dist_path)
 
     # Ensure CNAME and .nojekyll are present
     cname_path = dist_path / "CNAME"
     if not cname_path.exists():
-        cname_path.write_text("deeperdhamma.com\n", encoding="utf-8", newline="\n")
+        cname_path.write_text(f"{domain}\n", encoding="utf-8", newline="\n")
 
     nojekyll_path = dist_path / ".nojekyll"
     if not nojekyll_path.exists():
@@ -1664,7 +2469,7 @@ def deploy_to_github_pages(
             manifest_version = None
 
     print("\n" + "=" * 80)
-    print("BSWA Deeper Dhamma: Deploy to GitHub Pages (deeperdhamma.com)")
+    print(f"BSWA {site_cfg['title']}: Deploy to GitHub Pages ({domain})")
     print("=" * 80)
     print(f"[*] Distribution Directory: {dist_path}")
     print(f"[*] Remote Repository:      {remote}")
@@ -1702,7 +2507,7 @@ def deploy_to_github_pages(
         )
 
         # 2. Verify staged files exclude staging/raw DB artifacts and stay within GitHub limits
-        _validate_staged_pages_index(dist_path, env)
+        _validate_staged_pages_index(dist_path, env, is_portal=is_portal)
 
         # 3. Write tree object
         tree_sha = subprocess.check_output(
@@ -1712,7 +2517,7 @@ def deploy_to_github_pages(
         # 4. Create commit object
         today_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         deploy_ver = manifest_version if manifest_version is not None else int(time.time())
-        commit_msg = f"Deploy Deeper Dhamma v{deploy_ver} to deeperdhamma.com ({today_str})"
+        commit_msg = f"Deploy {site_cfg['title']} v{deploy_ver} to {domain} ({today_str})"
         commit_sha = subprocess.check_output(
             ["git", "commit-tree", tree_sha, "-m", commit_msg],
             cwd=str(dist_path.resolve()),
@@ -1730,7 +2535,7 @@ def deploy_to_github_pages(
 
         print("-" * 80)
         print("[✓] Successfully deployed to GitHub Pages!")
-        print("    Live URL:  https://deeperdhamma.com/")
+        print(f"    Live URL:  https://{domain}/")
         print(f"    Branch:    {branch}")
         print("=" * 80 + "\n")
 

@@ -885,7 +885,7 @@ function rebuildEpisodesMetaCache() {
         slug !== 'unknown_teacher' &&
         slug !== 'unregistered_speaker' &&
         slug !== 'questioner' &&
-        (!reg || (reg.default_role !== 'unregistered' && reg.default_role !== 'lay_questioner'))
+        (!reg || (reg.default_role !== 'unregistered' && reg.default_role !== 'lay_questioner' && reg.default_role !== 'unknown_speaker'))
       ) {
         realMonasticSlugs.push(slug);
       }
@@ -2106,7 +2106,7 @@ function handleGetStats() {
   }
 
   const browseTeachers = teachersList
-    .filter((r) => r.default_role !== 'unregistered' && r.default_role !== 'lay_questioner' && (teacherCounts[r.slug] || 0) > 0)
+    .filter((r) => r.default_role !== 'unregistered' && r.default_role !== 'lay_questioner' && r.default_role !== 'unknown_speaker' && (teacherCounts[r.slug] || 0) > 0)
     .map((r) => ({
       slug: r.slug,
       name: r.display_name,
@@ -2146,7 +2146,7 @@ function handleGetStats() {
     transcribed_hours: dur && dur.s ? Math.round((dur.s / 3600.0) * 10) / 10 : 0.0,
     total_segments: segsCount,
     teachers: teachersList
-      .filter((r) => r.default_role !== 'unregistered' && r.default_role !== 'lay_questioner' && r.slug !== 'unknown_teacher' && (teacherCounts[r.slug] || 0) > 0)
+      .filter((r) => r.default_role !== 'unregistered' && r.default_role !== 'lay_questioner' && r.default_role !== 'unknown_speaker' && r.slug !== 'unknown_teacher' && (teacherCounts[r.slug] || 0) > 0)
       .map((r) => r.display_name),
     browse_teachers: browseTeachers,
     teacher_map: teacherMap,

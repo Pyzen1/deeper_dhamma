@@ -7,12 +7,20 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple, Union
 
-from deeper_dhamma.config import ARCHIVE_DIR, PIPELINE_DB_PATH, PODCAST_FEEDS, TRANSCRIPTS_DB_PATH
+from deeper_dhamma.config import (
+    ARCHIVE_DIR,
+    DEFAULT_FEED,
+    PIPELINE_DB_PATH,
+    PODCAST_FEEDS,
+    TRANSCRIPTS_DB_PATH,
+    get_feed_config,
+)
 
 logger = logging.getLogger("storage")
 
@@ -984,56 +992,105 @@ class PipelineStateDatabase:
                     operation=None,
                 )
 
-    def get_exclusion_reason(self, identifier: str) -> Optional[str]:
+    def get_exclusion_reason(
+        self,
+        identifier: str,
+        archive_root_slug: Optional[str] = None,
+    ) -> Optional[str]:
         """Returns the exclusion reason if identifier (UID or filename stem) is marked excluded, else None."""
         raw = str(identifier or "").strip()
         if not raw:
             return None
         with self._get_connection() as conn:
-            row = conn.execute(
-                """
-                SELECT exclusion_reason
-                FROM v_episode_states
-                WHERE (episode_uid = ? OR filename_stem = ?)
-                  AND COALESCE(is_excluded, 0) = 1
-                ORDER BY CASE WHEN episode_uid = ? THEN 0 ELSE 1 END ASC, updated_at DESC, id ASC
-                LIMIT 1;
-                """,
-                (raw, raw, raw),
-            ).fetchone()
+            if archive_root_slug:
+                row = conn.execute(
+                    """
+                    SELECT exclusion_reason
+                    FROM v_episode_states
+                    WHERE (episode_uid = ? OR (filename_stem = ? AND archive_root_slug = ?))
+                      AND COALESCE(is_excluded, 0) = 1
+                    ORDER BY CASE WHEN episode_uid = ? THEN 0 ELSE 1 END ASC, updated_at DESC, id ASC
+                    LIMIT 1;
+                    """,
+                    (raw, raw, archive_root_slug, raw),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT exclusion_reason
+                    FROM v_episode_states
+                    WHERE (episode_uid = ? OR filename_stem = ?)
+                      AND COALESCE(is_excluded, 0) = 1
+                    ORDER BY CASE WHEN episode_uid = ? THEN 0 ELSE 1 END ASC, updated_at DESC, id ASC
+                    LIMIT 1;
+                    """,
+                    (raw, raw, raw),
+                ).fetchone()
             if not row:
                 return None
             return row["exclusion_reason"] or "excluded"
 
-    def get_excluded_episodes(self) -> List[Dict[str, Any]]:
-        """Returns all episodes marked excluded in episode_states."""
+    def get_excluded_episodes(
+        self, archive_root_slug: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """Returns all episodes marked excluded in episode_states (optionally scoped by archive root)."""
         with self._get_connection() as conn:
-            rows = conn.execute(
-                """
-                SELECT id AS state_id, episode_uid AS id, title, filepath, filename_stem,
-                       year, exclusion_reason, updated_at
-                FROM v_episode_states
-                WHERE COALESCE(is_excluded, 0) = 1
-                ORDER BY updated_at DESC, id ASC;
-                """
-            ).fetchall()
+            if archive_root_slug:
+                rows = conn.execute(
+                    """
+                    SELECT id AS state_id, episode_uid AS id, title, filepath, filename_stem,
+                           archive_root_slug, year, exclusion_reason, updated_at
+                    FROM v_episode_states
+                    WHERE COALESCE(is_excluded, 0) = 1
+                      AND archive_root_slug = ?
+                    ORDER BY updated_at DESC, id ASC;
+                    """,
+                    (archive_root_slug,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id AS state_id, episode_uid AS id, title, filepath, filename_stem,
+                           archive_root_slug, year, exclusion_reason, updated_at
+                    FROM v_episode_states
+                    WHERE COALESCE(is_excluded, 0) = 1
+                    ORDER BY updated_at DESC, id ASC;
+                    """
+                ).fetchall()
             return [dict(r) for r in rows]
 
-    def get_excluded_identifiers(self) -> Tuple[set[str], set[str]]:
+    def get_excluded_identifiers(
+        self, archive_root_slug: Optional[str] = None
+    ) -> Tuple[set[str], set[str]]:
         """Returns (excluded_uids, excluded_stems) for fast filtering across catalog/disk scans."""
         with self._get_connection() as conn:
-            rows = conn.execute(
-                """
-                SELECT episode_uid, filename_stem
-                FROM v_episode_states
-                WHERE COALESCE(is_excluded, 0) = 1;
-                """
-            ).fetchall()
+            if archive_root_slug:
+                rows = conn.execute(
+                    """
+                    SELECT episode_uid, filename_stem
+                    FROM v_episode_states
+                    WHERE COALESCE(is_excluded, 0) = 1
+                      AND (archive_root_slug = ? OR archive_root_slug IS NULL);
+                    """,
+                    (archive_root_slug,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT episode_uid, filename_stem
+                    FROM v_episode_states
+                    WHERE COALESCE(is_excluded, 0) = 1;
+                    """
+                ).fetchall()
             uids = {r["episode_uid"] for r in rows if r["episode_uid"]}
             stems = {r["filename_stem"] for r in rows if r["filename_stem"]}
             return uids, stems
 
-    def get_filepath(self, identifier: str) -> Optional[str]:
+    def get_filepath(
+        self,
+        identifier: str,
+        archive_root_slug: Optional[str] = None,
+    ) -> Optional[str]:
         raw = str(identifier).strip()
         candidates = [raw]
         if not raw.startswith("pb"):
@@ -1043,14 +1100,25 @@ class PipelineStateDatabase:
 
         placeholders = ", ".join(["?"] * len(candidates))
         with self._get_connection() as conn:
-            row = conn.execute(
-                f"""
-                SELECT filepath FROM v_episode_states
-                WHERE episode_uid IN ({placeholders}) OR filename_stem IN ({placeholders})
-                LIMIT 1;
-                """,
-                candidates + candidates,
-            ).fetchone()
+            if archive_root_slug:
+                row = conn.execute(
+                    f"""
+                    SELECT filepath FROM v_episode_states
+                    WHERE (episode_uid IN ({placeholders}) OR filename_stem IN ({placeholders}))
+                      AND (archive_root_slug = ? OR archive_root_slug IS NULL)
+                    LIMIT 1;
+                    """,
+                    candidates + candidates + [archive_root_slug],
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    f"""
+                    SELECT filepath FROM v_episode_states
+                    WHERE episode_uid IN ({placeholders}) OR filename_stem IN ({placeholders})
+                    LIMIT 1;
+                    """,
+                    candidates + candidates,
+                ).fetchone()
             return row["filepath"] if row and row["filepath"] else None
 
     def get_filepath_map(self) -> Dict[str, str]:
@@ -1093,34 +1161,66 @@ class PipelineStateDatabase:
         conn: sqlite3.Connection,
         identifier: str,
         include_filepath_like: bool = False,
+        archive_root_slug: Optional[str] = None,
     ) -> List[str]:
-        rows = conn.execute(
-            """
-            SELECT episode_uid FROM v_episode_states
-            WHERE episode_uid = ? OR filename_stem = ?
-            ORDER BY
-                CASE WHEN episode_uid = ? THEN 0 ELSE 1 END ASC,
-                is_transcribed DESC,
-                CASE WHEN last_error IS NULL OR last_error = '' THEN 0 ELSE 1 END ASC,
-                updated_at DESC,
-                id ASC;
-            """,
-            (identifier, identifier, identifier),
-        ).fetchall()
-        uids = [r["episode_uid"] for r in rows]
-        if not uids and include_filepath_like:
-            like_rows = conn.execute(
+        if archive_root_slug:
+            rows = conn.execute(
                 """
                 SELECT episode_uid FROM v_episode_states
-                WHERE filepath LIKE ?
+                WHERE episode_uid = ?
+                   OR (filename_stem = ? AND (archive_root_slug = ? OR archive_root_slug IS NULL))
                 ORDER BY
+                    CASE WHEN episode_uid = ? THEN 0 ELSE 1 END ASC,
                     is_transcribed DESC,
                     CASE WHEN last_error IS NULL OR last_error = '' THEN 0 ELSE 1 END ASC,
                     updated_at DESC,
                     id ASC;
                 """,
-                (f"%{identifier}%",),
+                (identifier, identifier, archive_root_slug, identifier),
             ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT episode_uid FROM v_episode_states
+                WHERE episode_uid = ? OR filename_stem = ?
+                ORDER BY
+                    CASE WHEN episode_uid = ? THEN 0 ELSE 1 END ASC,
+                    is_transcribed DESC,
+                    CASE WHEN last_error IS NULL OR last_error = '' THEN 0 ELSE 1 END ASC,
+                    updated_at DESC,
+                    id ASC;
+                """,
+                (identifier, identifier, identifier),
+            ).fetchall()
+        uids = [r["episode_uid"] for r in rows]
+        if not uids and include_filepath_like:
+            if archive_root_slug:
+                like_rows = conn.execute(
+                    """
+                    SELECT episode_uid FROM v_episode_states
+                    WHERE filepath LIKE ?
+                      AND (archive_root_slug = ? OR archive_root_slug IS NULL)
+                    ORDER BY
+                        is_transcribed DESC,
+                        CASE WHEN last_error IS NULL OR last_error = '' THEN 0 ELSE 1 END ASC,
+                        updated_at DESC,
+                        id ASC;
+                    """,
+                    (f"%{identifier}%", archive_root_slug),
+                ).fetchall()
+            else:
+                like_rows = conn.execute(
+                    """
+                    SELECT episode_uid FROM v_episode_states
+                    WHERE filepath LIKE ?
+                    ORDER BY
+                        is_transcribed DESC,
+                        CASE WHEN last_error IS NULL OR last_error = '' THEN 0 ELSE 1 END ASC,
+                        updated_at DESC,
+                        id ASC;
+                    """,
+                    (f"%{identifier}%",),
+                ).fetchall()
             for r in like_rows:
                 if r["episode_uid"] not in uids:
                     uids.append(r["episode_uid"])
@@ -1129,12 +1229,18 @@ class PipelineStateDatabase:
         return uids
 
     def resolve_candidate_uids(
-        self, identifier: str, include_filepath_like: bool = True
+        self,
+        identifier: str,
+        include_filepath_like: bool = True,
+        archive_root_slug: Optional[str] = None,
     ) -> List[str]:
         """Returns all candidate episode UIDs matching an identifier in priority order."""
         with self._get_connection() as conn:
             return self._resolve_candidate_uids(
-                conn, identifier, include_filepath_like=include_filepath_like
+                conn,
+                identifier,
+                include_filepath_like=include_filepath_like,
+                archive_root_slug=archive_root_slug,
             )
 
     def _mark_history_cleared(
@@ -1470,17 +1576,60 @@ class TranscriptDatabase:
 
     connection = _get_connection
 
+    def _seed_archives(self, conn: sqlite3.Connection) -> None:
+        """Idempotently seeds canonical podcast archives (default feed first so id=1 is 'dd')."""
+        ordered_slugs = [DEFAULT_FEED] + [
+            slug for slug in sorted(PODCAST_FEEDS) if slug != DEFAULT_FEED
+        ]
+        for slug in ordered_slugs:
+            cfg = PODCAST_FEEDS.get(slug)
+            if not cfg:
+                continue
+            conn.execute(
+                """
+                INSERT INTO archives (code, slug, name, base_url)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(slug) DO UPDATE SET
+                    code = excluded.code,
+                    name = excluded.name,
+                    base_url = excluded.base_url;
+                """,
+                (
+                    str(cfg["url_code"]),
+                    str(cfg["slug"]),
+                    str(cfg["name"]),
+                    str(cfg["base_url"]),
+                ),
+            )
+
     def _init_schema(self) -> None:
-        """Initializes tables, triggers, and FTS5 external content virtual table."""
+        """Initializes tables, triggers, FTS5 virtual table, and multi-archive migrations."""
         with self._get_connection() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS archives (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT UNIQUE NOT NULL,
+                    slug TEXT UNIQUE NOT NULL,
+                    name TEXT NOT NULL,
+                    base_url TEXT NOT NULL,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            with conn:
+                self._seed_archives(conn)
+
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS episodes (
                     id TEXT PRIMARY KEY,
+                    archive_id INTEGER NOT NULL DEFAULT 1 REFERENCES archives(id),
                     title TEXT NOT NULL,
                     date TEXT,
                     year INTEGER,
                     primary_teacher TEXT,
+                    primary_teacher_id INTEGER REFERENCES teachers(id),
                     primary_display TEXT,
                     identified_teachers TEXT,
                     is_transcribed INTEGER DEFAULT 0,
@@ -1539,6 +1688,7 @@ class TranscriptDatabase:
                     start_sec REAL NOT NULL,
                     end_sec REAL NOT NULL,
                     speaker_slug TEXT NOT NULL,
+                    speaker_id INTEGER REFERENCES teachers(id),
                     speaker_display TEXT NOT NULL,
                     text TEXT NOT NULL
                 );
@@ -1573,7 +1723,8 @@ class TranscriptDatabase:
                     VALUES('delete', old.id, old.speaker_display, old.text);
                 END;
 
-                CREATE TRIGGER IF NOT EXISTS segments_au AFTER UPDATE ON speech_segments BEGIN
+                DROP TRIGGER IF EXISTS segments_au;
+                CREATE TRIGGER segments_au AFTER UPDATE OF speaker_display, text ON speech_segments BEGIN
                     INSERT INTO transcripts_fts(transcripts_fts, rowid, speaker_display, text)
                     VALUES('delete', old.id, old.speaker_display, old.text);
                     INSERT INTO transcripts_fts(rowid, speaker_display, text)
@@ -1582,14 +1733,16 @@ class TranscriptDatabase:
 
                 CREATE TABLE IF NOT EXISTS talk_series (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    slug TEXT UNIQUE NOT NULL,
+                    archive_id INTEGER NOT NULL DEFAULT 1 REFERENCES archives(id),
+                    slug TEXT NOT NULL,
                     title TEXT NOT NULL,
                     year INTEGER,
                     teacher_slug TEXT,
                     expected_parts INTEGER,
                     is_retreat INTEGER DEFAULT 0,
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(archive_id, slug)
                 );
 
                 CREATE TABLE IF NOT EXISTS series_episodes (
@@ -1606,36 +1759,67 @@ class TranscriptDatabase:
                     ON series_episodes(series_id, part_number);
                 CREATE INDEX IF NOT EXISTS idx_series_episodes_ep
                     ON series_episodes(episode_id);
-
-                CREATE VIEW IF NOT EXISTS v_talk_series_summary AS
-                SELECT
-                    ts.id,
-                    ts.slug,
-                    ts.title,
-                    ts.year,
-                    ts.teacher_slug,
-                    ts.expected_parts,
-                    ts.is_retreat,
-                    COUNT(se.episode_id) AS available_parts,
-                    SUM(CASE WHEN e.is_transcribed = 1 THEN 1 ELSE 0 END) AS transcribed_parts,
-                    MIN(se.talk_date) AS first_talk_date,
-                    MAX(se.talk_date) AS last_talk_date,
-                    CASE
-                        WHEN ts.expected_parts IS NOT NULL AND COUNT(se.episode_id) >= ts.expected_parts THEN 1
-                        ELSE 0
-                    END AS is_complete
-                FROM talk_series ts
-                LEFT JOIN series_episodes se ON se.series_id = ts.id
-                LEFT JOIN episodes e ON e.id = se.episode_id
-                GROUP BY ts.id;
                 """
             )
 
         with self._get_connection() as conn:
+            ts_cols = {
+                r[1] for r in conn.execute("PRAGMA table_info(talk_series);").fetchall()
+            }
+            if "archive_id" not in ts_cols:
+                conn.commit()
+                conn.execute("PRAGMA foreign_keys = OFF;")
+                conn.execute("PRAGMA legacy_alter_table = ON;")
+                try:
+                    with conn:
+                        conn.execute("DROP VIEW IF EXISTS v_talk_series_summary;")
+                        conn.execute("DROP TABLE IF EXISTS talk_series_new;")
+                        conn.execute(
+                            """
+                            CREATE TABLE talk_series_new (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                archive_id INTEGER NOT NULL DEFAULT 1 REFERENCES archives(id),
+                                slug TEXT NOT NULL,
+                                title TEXT NOT NULL,
+                                year INTEGER,
+                                teacher_slug TEXT,
+                                expected_parts INTEGER,
+                                is_retreat INTEGER DEFAULT 0,
+                                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                                updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                                UNIQUE(archive_id, slug)
+                            );
+                            """
+                        )
+                        conn.execute(
+                            """
+                            INSERT INTO talk_series_new (
+                                id, archive_id, slug, title, year, teacher_slug,
+                                expected_parts, is_retreat, created_at, updated_at
+                            )
+                            SELECT
+                                id, 1, slug, title, year, teacher_slug,
+                                expected_parts, is_retreat, created_at, updated_at
+                            FROM talk_series;
+                            """
+                        )
+                        conn.execute("DROP TABLE talk_series;")
+                        conn.execute("ALTER TABLE talk_series_new RENAME TO talk_series;")
+                finally:
+                    conn.execute("PRAGMA legacy_alter_table = OFF;")
+                    conn.execute("PRAGMA foreign_keys = ON;")
+
             with conn:
                 existing_cols = {
                     r[1] for r in conn.execute("PRAGMA table_info(episodes);").fetchall()
                 }
+                if "archive_id" not in existing_cols:
+                    conn.execute(
+                        "ALTER TABLE episodes ADD COLUMN archive_id INTEGER REFERENCES archives(id);"
+                    )
+                    conn.execute(
+                        "UPDATE episodes SET archive_id = 1 WHERE archive_id IS NULL;"
+                    )
                 if "transcript_version" not in existing_cols:
                     conn.execute(
                         "ALTER TABLE episodes ADD COLUMN transcript_version INTEGER NOT NULL DEFAULT 1;"
@@ -1648,9 +1832,264 @@ class TranscriptDatabase:
                     conn.execute(
                         "ALTER TABLE episodes ADD COLUMN content_sha256 TEXT;"
                     )
+                if "primary_teacher_id" not in existing_cols:
+                    conn.execute(
+                        "ALTER TABLE episodes ADD COLUMN primary_teacher_id INTEGER REFERENCES teachers(id);"
+                    )
+                seg_cols = {
+                    r[1] for r in conn.execute("PRAGMA table_info(speech_segments);").fetchall()
+                }
+                if "speaker_id" not in seg_cols:
+                    conn.execute(
+                        "ALTER TABLE speech_segments ADD COLUMN speaker_id INTEGER REFERENCES teachers(id);"
+                    )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_episodes_archive_id ON episodes(archive_id);"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_episodes_primary_teacher_id ON episodes(primary_teacher_id);"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_segments_speaker_id ON speech_segments(speaker_id);"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_talk_series_archive ON talk_series(archive_id);"
+                )
+                conn.execute("DROP TRIGGER IF EXISTS teachers_au_propagate;")
+                conn.execute(
+                    """
+                    CREATE TRIGGER teachers_au_propagate
+                    AFTER UPDATE OF slug, display_name ON teachers
+                    WHEN old.slug != new.slug OR old.display_name != new.display_name
+                    BEGIN
+                        UPDATE speech_segments
+                        SET speaker_slug = new.slug,
+                            speaker_display = new.display_name
+                        WHERE speaker_id = new.id;
+
+                        UPDATE episodes
+                        SET primary_teacher = new.slug,
+                            primary_display = new.display_name
+                        WHERE primary_teacher_id = new.id;
+                    END;
+                    """
+                )
+                conn.execute("DROP VIEW IF EXISTS v_episodes;")
+                conn.execute(
+                    """
+                    CREATE VIEW v_episodes AS
+                    SELECT
+                        e.*,
+                        a.code AS archive_code,
+                        a.slug AS archive_slug,
+                        a.name AS archive_name,
+                        a.base_url AS archive_base_url
+                    FROM episodes e
+                    JOIN archives a ON e.archive_id = a.id;
+                    """
+                )
+                conn.execute("DROP VIEW IF EXISTS v_talk_series_summary;")
+                conn.execute(
+                    """
+                    CREATE VIEW v_talk_series_summary AS
+                    SELECT
+                        ts.id,
+                        ts.archive_id,
+                        a.code AS archive_code,
+                        ts.slug,
+                        ts.title,
+                        ts.year,
+                        ts.teacher_slug,
+                        ts.expected_parts,
+                        ts.is_retreat,
+                        COUNT(se.episode_id) AS available_parts,
+                        SUM(CASE WHEN e.is_transcribed = 1 THEN 1 ELSE 0 END) AS transcribed_parts,
+                        MIN(se.talk_date) AS first_talk_date,
+                        MAX(se.talk_date) AS last_talk_date,
+                        CASE
+                            WHEN ts.expected_parts IS NOT NULL AND COUNT(se.episode_id) >= ts.expected_parts THEN 1
+                            ELSE 0
+                        END AS is_complete
+                    FROM talk_series ts
+                    JOIN archives a ON ts.archive_id = a.id
+                    LEFT JOIN series_episodes se ON se.series_id = ts.id
+                    LEFT JOIN episodes e ON e.id = se.episode_id
+                    GROUP BY ts.id;
+                    """
+                )
                 self._backfill_transcript_versions(conn)
 
         self.seed_teachers()
+        with self._get_connection() as conn:
+            with conn:
+                self._backfill_speaker_links(conn)
+
+    @staticmethod
+    def _infer_speaker_role(slug: str, explicit_role: Optional[str] = None) -> str:
+        if explicit_role:
+            return explicit_role
+        if re.match(r"^unknown_\d+$", slug):
+            return "unknown_speaker"
+        if slug.startswith("unregistered") or slug in {"unknown", "unknown_teacher"}:
+            return "unregistered"
+        if slug == "questioner":
+            return "lay_questioner"
+        return "monastic_primary"
+
+    def _ensure_speaker_id(
+        self,
+        conn: sqlite3.Connection,
+        slug: str,
+        display_name: Optional[str] = None,
+        default_role: Optional[str] = None,
+    ) -> Optional[int]:
+        clean_slug_val = str(slug or "").strip()
+        if not clean_slug_val:
+            return None
+        row = conn.execute(
+            "SELECT id FROM teachers WHERE slug = ? LIMIT 1;",
+            (clean_slug_val,),
+        ).fetchone()
+        if row is not None:
+            return int(row["id"])
+
+        role_val = self._infer_speaker_role(clean_slug_val, explicit_role=default_role)
+        disp_val = (display_name or clean_slug_val.replace("_", " ").title()).strip()
+        color_val = "#94a3b8" if role_val in {"unknown_speaker", "unregistered", "lay_questioner"} else "#f59e0b"
+        cur = conn.execute(
+            """
+            INSERT INTO teachers (slug, display_name, default_role, color)
+            VALUES (?, ?, ?, ?);
+            """,
+            (clean_slug_val, disp_val, role_val, color_val),
+        )
+        return int(cur.lastrowid)
+
+    def _backfill_speaker_links(self, conn: sqlite3.Connection) -> None:
+        has_ep = (
+            conn.execute(
+                "SELECT 1 FROM episodes WHERE primary_teacher_id IS NULL AND primary_teacher IS NOT NULL AND primary_teacher != '' LIMIT 1;"
+            ).fetchone()
+            is not None
+        )
+        has_seg = (
+            conn.execute(
+                "SELECT 1 FROM speech_segments WHERE speaker_id IS NULL AND speaker_slug IS NOT NULL AND speaker_slug != '' LIMIT 1;"
+            ).fetchone()
+            is not None
+        )
+        if not has_ep and not has_seg:
+            return
+
+        if has_ep:
+            missing_ep = conn.execute(
+                """
+                SELECT DISTINCT primary_teacher, primary_display
+                FROM episodes
+                WHERE primary_teacher_id IS NULL
+                  AND primary_teacher IS NOT NULL
+                  AND primary_teacher != ''
+                  AND primary_teacher NOT IN (SELECT slug FROM teachers);
+                """
+            ).fetchall()
+            for r in missing_ep:
+                self._ensure_speaker_id(conn, r["primary_teacher"], r["primary_display"])
+            conn.execute(
+                """
+                UPDATE episodes
+                SET primary_teacher_id = (SELECT id FROM teachers WHERE slug = episodes.primary_teacher)
+                WHERE primary_teacher_id IS NULL
+                  AND primary_teacher IS NOT NULL
+                  AND primary_teacher != '';
+                """
+            )
+
+        if has_seg:
+            missing_seg = conn.execute(
+                """
+                SELECT DISTINCT speaker_slug, speaker_display
+                FROM speech_segments
+                WHERE speaker_id IS NULL
+                  AND speaker_slug IS NOT NULL
+                  AND speaker_slug != ''
+                  AND speaker_slug NOT IN (SELECT slug FROM teachers);
+                """
+            ).fetchall()
+            for r in missing_seg:
+                self._ensure_speaker_id(conn, r["speaker_slug"], r["speaker_display"])
+            conn.execute(
+                """
+                UPDATE speech_segments
+                SET speaker_id = (SELECT id FROM teachers WHERE slug = speech_segments.speaker_slug)
+                WHERE speaker_id IS NULL
+                  AND speaker_slug IS NOT NULL
+                  AND speaker_slug != '';
+                """
+            )
+
+    def _resolve_archive_row(
+        self,
+        conn: sqlite3.Connection,
+        archive: Optional[Union[str, int]] = None,
+    ) -> sqlite3.Row:
+        """Resolves archive id, code ('dd'/'bp'), or feed slug ('deeperdhamma'/'bswa_podcast') to an archives row."""
+        if archive is None or str(archive).strip() == "":
+            row = conn.execute(
+                "SELECT * FROM archives WHERE slug = ? LIMIT 1;",
+                (DEFAULT_FEED,),
+            ).fetchone()
+            if row is None:
+                row = conn.execute("SELECT * FROM archives ORDER BY id ASC LIMIT 1;").fetchone()
+            if row is None:
+                raise ValueError("No archives registered in database.")
+            return row
+
+        if isinstance(archive, int) or (isinstance(archive, str) and archive.strip().isdigit()):
+            row = conn.execute(
+                "SELECT * FROM archives WHERE id = ? LIMIT 1;",
+                (int(archive),),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Unknown archive id: {archive}")
+            return row
+
+        key = str(archive).strip().lower()
+        row = conn.execute(
+            "SELECT * FROM archives WHERE lower(code) = ? OR lower(slug) = ? LIMIT 1;",
+            (key, key),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown archive '{archive}'.")
+        return row
+
+    def _resolve_archive_id(
+        self,
+        conn: sqlite3.Connection,
+        archive: Optional[Union[str, int]] = None,
+    ) -> int:
+        return int(self._resolve_archive_row(conn, archive)["id"])
+
+    def get_archive_id(self, archive: Optional[Union[str, int]] = None) -> int:
+        """Returns the integer primary key for an archive code, feed slug, or id."""
+        with self._get_connection() as conn:
+            return self._resolve_archive_id(conn, archive)
+
+    def _archive_slug_for_arg(
+        self,
+        conn: sqlite3.Connection,
+        archive: Optional[Union[str, int]],
+    ) -> Optional[str]:
+        if archive is None or str(archive).strip() == "":
+            return None
+        return str(self._resolve_archive_row(conn, archive)["slug"])
+
+    def list_archives(self) -> List[Dict[str, Any]]:
+        """Returns all registered archives ordered by id."""
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, code, slug, name, base_url, created_at FROM archives ORDER BY id ASC;"
+            ).fetchall()
+            return [dict(r) for r in rows]
 
     def _backfill_transcript_versions(self, conn: sqlite3.Connection) -> None:
         """Backfills content SHA-256 and version metadata for existing transcribed episodes."""
@@ -1706,6 +2145,7 @@ class TranscriptDatabase:
         year: str,
         filename_stem: str,
         terminology_changelog: Optional[List[Dict]] = None,
+        archive: Optional[Union[str, int]] = None,
     ) -> None:
         ep_id = episode_metadata.get("id", filename_stem)
         title = episode_metadata.get("title", filename_stem)
@@ -1714,6 +2154,11 @@ class TranscriptDatabase:
         primary_slug = episode_metadata.get("primary_teacher", "")
         primary_display = episode_metadata.get("primary_display", primary_slug)
         upload_date = episode_metadata.get("upload_date", "")
+        archive_ref = (
+            archive
+            if archive is not None
+            else episode_metadata.get("archive_id", episode_metadata.get("archive"))
+        )
 
         date_display = (
             f"{upload_date[:4]}-{upload_date[4:6]}-{upload_date[6:8]}"
@@ -1732,6 +2177,7 @@ class TranscriptDatabase:
 
         with self._get_connection() as conn:
             with conn:
+                archive_id = self._resolve_archive_id(conn, archive_ref)
                 existing = conn.execute(
                     """
                     SELECT is_transcribed, transcript_version, transcript_updated_at, content_sha256
@@ -1765,20 +2211,25 @@ class TranscriptDatabase:
                         next_ver = old_ver
                         next_updated_at = existing["transcript_updated_at"] or now_iso
 
+                primary_teacher_id = self._ensure_speaker_id(conn, primary_slug, primary_display)
+                extra_unknown_slugs: Set[str] = set()
+
                 conn.execute(
                     """
                     INSERT INTO episodes (
-                        id, title, date, year, primary_teacher, primary_display,
+                        id, archive_id, title, date, year, primary_teacher, primary_teacher_id, primary_display,
                         identified_teachers, is_transcribed,
                         media_url, permalink, duration_sec, is_multi_speaker,
                         speaker_shares, terminology_changelog,
                         transcript_version, transcript_updated_at, content_sha256
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
+                        archive_id = excluded.archive_id,
                         title = excluded.title,
                         date = excluded.date,
                         year = excluded.year,
                         primary_teacher = excluded.primary_teacher,
+                        primary_teacher_id = excluded.primary_teacher_id,
                         primary_display = excluded.primary_display,
                         identified_teachers = COALESCE(episodes.identified_teachers, excluded.identified_teachers),
                         is_transcribed = 1,
@@ -1793,7 +2244,7 @@ class TranscriptDatabase:
                         content_sha256 = excluded.content_sha256;
                     """,
                     (
-                        ep_id, title, date_display, year_int, primary_slug, primary_display,
+                        ep_id, archive_id, title, date_display, year_int, primary_slug, primary_teacher_id, primary_display,
                         primary_display,
                         media_url, permalink, duration_sec, is_multi,
                         shares_json, changelog_json,
@@ -1803,24 +2254,35 @@ class TranscriptDatabase:
 
                 conn.execute("DELETE FROM speech_segments WHERE episode_id = ?;", (ep_id,))
 
-                segment_rows = [
-                    (
-                        ep_id,
-                        idx,
-                        round(float(seg["start"]), 3),
-                        round(float(seg["end"]), 3),
-                        seg.get("speaker", "unknown"),
-                        seg.get("speaker_display", seg.get("speaker", "Unknown")),
-                        seg.get("text", "").strip(),
+                seg_speaker_cache: Dict[str, Optional[int]] = {}
+                segment_rows = []
+                for idx, seg in enumerate(attributed_segments):
+                    seg_slug = str(seg.get("speaker", seg.get("speaker_slug", "unknown"))).strip()
+                    seg_disp = str(seg.get("speaker_display", seg_slug)).strip()
+                    if seg_slug not in seg_speaker_cache:
+                        seg_speaker_cache[seg_slug] = self._ensure_speaker_id(
+                            conn, seg_slug, seg_disp, default_role=seg.get("role")
+                        )
+                    if re.match(r"^unknown_\d+$", seg_slug) and seg_slug != primary_slug:
+                        extra_unknown_slugs.add(seg_slug)
+                    segment_rows.append(
+                        (
+                            ep_id,
+                            idx,
+                            round(float(seg["start"]), 3),
+                            round(float(seg["end"]), 3),
+                            seg_slug,
+                            seg_speaker_cache[seg_slug],
+                            seg_disp,
+                            seg.get("text", "").strip(),
+                        )
                     )
-                    for idx, seg in enumerate(attributed_segments)
-                ]
                 conn.executemany(
                     """
                     INSERT INTO speech_segments (
                         episode_id, turn_index, start_sec, end_sec,
-                        speaker_slug, speaker_display, text
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?);
+                        speaker_slug, speaker_id, speaker_display, text
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
                     """,
                     segment_rows,
                 )
@@ -1848,6 +2310,14 @@ class TranscriptDatabase:
                 detection_source="pipeline",
                 confidence=1.0,
                 share=1.0,
+            )
+        for u_slug in sorted(extra_unknown_slugs):
+            self.associate_teacher(
+                episode_id=ep_id,
+                teacher_slug=u_slug,
+                detection_source="pipeline",
+                confidence=0.8,
+                share=0.0,
             )
 
         logger.info(f"[✓] Saved '{title}' to database ({len(segment_rows)} turns indexed).")
@@ -1895,9 +2365,19 @@ class TranscriptDatabase:
                     removed += cur.rowcount
         return removed
 
-    def is_excluded(self, identifier: str) -> Optional[str]:
+    def is_excluded(
+        self,
+        identifier: str,
+        archive: Optional[Union[str, int]] = None,
+    ) -> Optional[str]:
         """Returns the exclusion reason if `identifier` (UID or filename stem) is excluded, else None."""
-        return self.pipeline_db.get_exclusion_reason(identifier)
+        archive_root_slug = None
+        if archive is not None:
+            with self._get_connection() as conn:
+                archive_root_slug = self._archive_slug_for_arg(conn, archive)
+        return self.pipeline_db.get_exclusion_reason(
+            identifier, archive_root_slug=archive_root_slug
+        )
 
     def reprocess_episodes(
         self,
@@ -2140,6 +2620,50 @@ class TranscriptDatabase:
                     )
         return added
 
+    def _refresh_episode_identified_teachers(self, conn: sqlite3.Connection, episode_id: str) -> None:
+        """Recomputes the denormalized `episodes.identified_teachers` column from `episode_teachers`."""
+        assoc_rows = conn.execute(
+            """
+            SELECT t.display_name, et.detection_source, et.confidence
+            FROM episode_teachers et
+            JOIN teachers t ON et.teacher_id = t.id
+            WHERE et.episode_id = ?
+            ORDER BY et.confidence DESC, et.id ASC;
+            """,
+            (episode_id,),
+        ).fetchall()
+
+        if not assoc_rows:
+            return
+
+        non_voiceprint_names = {
+            a["display_name"].strip().lower()
+            for a in assoc_rows
+            if a["detection_source"] != "voiceprint"
+        }
+
+        items = []
+        seen_names = set()
+        for a in assoc_rows:
+            if a["display_name"] == "Unknown Teacher" and len(assoc_rows) > 1:
+                continue
+            name_key = a["display_name"].strip().lower()
+            if name_key in seen_names:
+                continue
+            if a["detection_source"] == "voiceprint" and name_key in non_voiceprint_names:
+                continue
+            if a["detection_source"] == "voiceprint":
+                items.append(f"{a['display_name']} (voiceprint {a['confidence']:.2f})")
+            else:
+                items.append(a["display_name"])
+            seen_names.add(name_key)
+
+        if items:
+            conn.execute(
+                "UPDATE episodes SET identified_teachers = ? WHERE id = ?;",
+                (", ".join(items), episode_id),
+            )
+
     def associate_teacher(
         self,
         episode_id: str,
@@ -2154,18 +2678,9 @@ class TranscriptDatabase:
         """
         with self._get_connection() as conn:
             with conn:
-                cur = conn.execute("SELECT id, display_name FROM teachers WHERE slug = ?;", (teacher_slug,))
-                row = cur.fetchone()
-                if not row:
-                    cur2 = conn.execute(
-                        "INSERT INTO teachers (slug, display_name) VALUES (?, ?);",
-                        (teacher_slug, teacher_slug.replace("_", " ").title()),
-                    )
-                    teacher_id = cur2.lastrowid
-                    display_name = teacher_slug.replace("_", " ").title()
-                else:
-                    teacher_id = row["id"]
-                    display_name = row["display_name"]
+                teacher_id = self._ensure_speaker_id(conn, teacher_slug)
+                if teacher_id is None:
+                    return
 
                 conn.execute(
                     """
@@ -2178,40 +2693,231 @@ class TranscriptDatabase:
                     """,
                     (episode_id, teacher_id, detection_source, confidence, share),
                 )
+                self._refresh_episode_identified_teachers(conn, episode_id)
 
-                # Recompute identified_teachers summary column
-                assoc_rows = conn.execute(
-                    """
-                    SELECT t.display_name, et.detection_source, et.confidence
-                    FROM episode_teachers et
-                    JOIN teachers t ON et.teacher_id = t.id
-                    WHERE et.episode_id = ?
-                    ORDER BY et.confidence DESC, et.id ASC;
-                    """,
-                    (episode_id,),
-                ).fetchall()
+    def get_unknown_speaker_slugs(self) -> Set[str]:
+        """Returns all persistent `unknown_N` slugs registered in `teachers`."""
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                "SELECT slug FROM teachers WHERE default_role = 'unknown_speaker' OR slug GLOB 'unknown_[0-9]*';"
+            ).fetchall()
+            return {str(r["slug"]) for r in rows if re.match(r"^unknown_\d+$", str(r["slug"]))}
 
-                items = []
-                for a in assoc_rows:
-                    if a["display_name"] == "Unknown Teacher" and len(assoc_rows) > 1:
-                        continue
-                    if a["detection_source"] == "voiceprint":
-                        items.append(f"{a['display_name']} (voiceprint {a['confidence']:.2f})")
-                    else:
-                        items.append(a["display_name"])
-
-                unique_items = list(dict.fromkeys(items))
-                summary_str = ", ".join(unique_items) if unique_items else display_name
-
-                conn.execute(
-                    "UPDATE episodes SET identified_teachers = ? WHERE id = ?;",
-                    (summary_str, episode_id),
+    def list_unknown_speakers(self) -> List[Dict[str, Any]]:
+        """Lists persistent `unknown_N` speakers with segment/episode counts and sample talks."""
+        with self._get_connection() as conn:
+            t_rows = conn.execute(
+                """
+                SELECT id, slug, display_name
+                FROM teachers
+                WHERE default_role = 'unknown_speaker'
+                ORDER BY
+                    CASE WHEN slug GLOB 'unknown_[0-9]*'
+                         THEN CAST(substr(slug, 9) AS INTEGER)
+                         ELSE 999999 END ASC,
+                    slug ASC;
+                """
+            ).fetchall()
+            out = []
+            for tr in t_rows:
+                tid = int(tr["id"])
+                seg_cnt = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM speech_segments WHERE speaker_id = ?;",
+                        (tid,),
+                    ).fetchone()[0]
                 )
+                ep_rows = conn.execute(
+                    """
+                    SELECT DISTINCT e.id, e.title
+                    FROM episodes e
+                    LEFT JOIN speech_segments s ON s.episode_id = e.id
+                    WHERE e.primary_teacher_id = ? OR s.speaker_id = ?
+                    ORDER BY e.date DESC, e.id DESC;
+                    """,
+                    (tid, tid),
+                ).fetchall()
+                out.append({
+                    "id": tid,
+                    "slug": tr["slug"],
+                    "display_name": tr["display_name"],
+                    "segment_count": seg_cnt,
+                    "episode_count": len(ep_rows),
+                    "episodes": [{"id": er["id"], "title": er["title"]} for er in ep_rows[:5]],
+                })
+            return out
+
+    def rename_speaker(
+        self,
+        old_slug: str,
+        new_display_name: Optional[str] = None,
+        new_slug: Optional[str] = None,
+        new_role: Optional[str] = None,
+        merge_into_slug: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Renames or merges a speaker (`unknown_1` -> named teacher) across `teachers`,
+        `speech_segments`, `transcripts_fts`, `episodes`, `episode_teachers`, and `speaker_shares`.
+        """
+        from deeper_dhamma.catalog import clean_slug
+
+        with self._get_connection() as conn:
+            with conn:
+                src = conn.execute(
+                    "SELECT id, slug, display_name, default_role FROM teachers WHERE slug = ? LIMIT 1;",
+                    (old_slug,),
+                ).fetchone()
+                if src is None:
+                    raise ValueError(f"Speaker slug '{old_slug}' not found in database.")
+                src_id = int(src["id"])
+
+                affected_ep_ids = {
+                    r[0]
+                    for r in conn.execute(
+                        """
+                        SELECT id FROM episodes WHERE primary_teacher_id = ?
+                        UNION
+                        SELECT DISTINCT episode_id FROM speech_segments WHERE speaker_id = ?
+                        UNION
+                        SELECT DISTINCT episode_id FROM episode_teachers WHERE teacher_id = ?;
+                        """,
+                        (src_id, src_id, src_id),
+                    ).fetchall()
+                }
+                seg_count = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM speech_segments WHERE speaker_id = ?;",
+                        (src_id,),
+                    ).fetchone()[0]
+                )
+                ep_count = len(affected_ep_ids)
+
+                def _rewrite_shares(src_slug_val: str, dst_slug_val: str) -> None:
+                    for ep_id_val in affected_ep_ids:
+                        row = conn.execute(
+                            "SELECT speaker_shares FROM episodes WHERE id = ?;",
+                            (ep_id_val,),
+                        ).fetchone()
+                        if not row or not row["speaker_shares"]:
+                            continue
+                        try:
+                            shares_dict = json.loads(row["speaker_shares"])
+                        except Exception:
+                            continue
+                        if isinstance(shares_dict, dict) and src_slug_val in shares_dict:
+                            val = float(shares_dict.pop(src_slug_val))
+                            shares_dict[dst_slug_val] = round(float(shares_dict.get(dst_slug_val, 0.0)) + val, 4)
+                            conn.execute(
+                                "UPDATE episodes SET speaker_shares = ? WHERE id = ?;",
+                                (json.dumps(shares_dict, ensure_ascii=False), ep_id_val),
+                            )
+
+                if merge_into_slug:
+                    target_slug = merge_into_slug.strip()
+                else:
+                    if not new_display_name and not new_slug:
+                        raise ValueError("Provide new_display_name, new_slug, or merge_into_slug.")
+                    target_slug = (new_slug or clean_slug(str(new_display_name))).strip()
+                    existing_target = conn.execute(
+                        "SELECT id FROM teachers WHERE slug = ? AND id != ? LIMIT 1;",
+                        (target_slug, src_id),
+                    ).fetchone()
+                    if existing_target is not None:
+                        merge_into_slug = target_slug
+
+                if merge_into_slug:
+                    dst = conn.execute(
+                        "SELECT id, slug, display_name, default_role FROM teachers WHERE slug = ? LIMIT 1;",
+                        (merge_into_slug,),
+                    ).fetchone()
+                    if dst is None:
+                        raise ValueError(f"Target teacher slug '{merge_into_slug}' not found for merge.")
+                    dst_id = int(dst["id"])
+                    dst_slug = str(dst["slug"])
+                    dst_name = str(dst["display_name"])
+                    dst_role = str(dst["default_role"] or "monastic_primary")
+
+                    conn.execute(
+                        """
+                        UPDATE speech_segments
+                        SET speaker_id = ?, speaker_slug = ?, speaker_display = ?
+                        WHERE speaker_id = ?;
+                        """,
+                        (dst_id, dst_slug, dst_name, src_id),
+                    )
+                    conn.execute(
+                        """
+                        UPDATE episodes
+                        SET primary_teacher_id = ?, primary_teacher = ?, primary_display = ?
+                        WHERE primary_teacher_id = ?;
+                        """,
+                        (dst_id, dst_slug, dst_name, src_id),
+                    )
+                    src_assocs = conn.execute(
+                        "SELECT id, episode_id, detection_source, confidence, share FROM episode_teachers WHERE teacher_id = ?;",
+                        (src_id,),
+                    ).fetchall()
+                    for sa in src_assocs:
+                        exists = conn.execute(
+                            "SELECT id FROM episode_teachers WHERE episode_id = ? AND teacher_id = ? AND detection_source = ?;",
+                            (sa["episode_id"], dst_id, sa["detection_source"]),
+                        ).fetchone()
+                        if exists is None:
+                            conn.execute(
+                                "UPDATE episode_teachers SET teacher_id = ? WHERE id = ?;",
+                                (dst_id, sa["id"]),
+                            )
+                        else:
+                            conn.execute("DELETE FROM episode_teachers WHERE id = ?;", (sa["id"],))
+                    conn.execute("DELETE FROM teachers WHERE id = ?;", (src_id,))
+                    _rewrite_shares(old_slug, dst_slug)
+                    for ep_id_val in affected_ep_ids:
+                        self._refresh_episode_identified_teachers(conn, ep_id_val)
+                    return {
+                        "old_slug": old_slug,
+                        "new_slug": dst_slug,
+                        "new_display_name": dst_name,
+                        "new_role": dst_role,
+                        "segments_updated": seg_count,
+                        "episodes_updated": ep_count,
+                        "merged": True,
+                    }
+
+                # Rename single `teachers` row in place; trigger propagates to segments, FTS5, and episodes
+                final_name = (new_display_name or src["display_name"]).strip()
+                inferred_role = (
+                    "monastic_primary"
+                    if re.match(r"^(?:ajahn|venerable|ven\.?|bhante|ayya|bhikkhuni|sayalay)\b", final_name, re.IGNORECASE)
+                    else "lay_teacher"
+                )
+                final_role = new_role or inferred_role
+                conn.execute(
+                    """
+                    UPDATE teachers
+                    SET slug = ?, display_name = ?, default_role = ?,
+                        color = CASE WHEN color = '#94a3b8' THEN '#f59e0b' ELSE color END
+                    WHERE id = ?;
+                    """,
+                    (target_slug, final_name, final_role, src_id),
+                )
+                _rewrite_shares(old_slug, target_slug)
+                for ep_id_val in affected_ep_ids:
+                    self._refresh_episode_identified_teachers(conn, ep_id_val)
+                return {
+                    "old_slug": old_slug,
+                    "new_slug": target_slug,
+                    "new_display_name": final_name,
+                    "new_role": final_role,
+                    "segments_updated": seg_count,
+                    "episodes_updated": ep_count,
+                    "merged": False,
+                }
 
     def index_archive_audio_files(
         self,
         archive_dir: Path | str = ARCHIVE_DIR,
         catalog_path: Optional[Union[Path, str]] = None,
+        feed: Optional[str] = None,
     ) -> Dict[str, int]:
         """
         Indexes all audio files on disk into `episodes` and creates initial teacher
@@ -2227,8 +2933,20 @@ class TranscriptDatabase:
         from deeper_dhamma.config import CATALOG_PATH
         import html
 
-        archive_dir = Path(archive_dir)
-        effective_catalog = Path(catalog_path) if catalog_path is not None else CATALOG_PATH
+        feed_cfg = get_feed_config(feed) if feed else None
+        if feed_cfg is not None:
+            archive_dir = Path(feed_cfg["archive_dir"]) if Path(archive_dir) == ARCHIVE_DIR else Path(archive_dir)
+            effective_catalog = Path(catalog_path) if catalog_path is not None else Path(feed_cfg["catalog_path"])
+        else:
+            archive_dir = Path(archive_dir)
+            local_cat = archive_dir / "catalog.json"
+            if catalog_path is not None:
+                effective_catalog = Path(catalog_path)
+            elif local_cat.exists():
+                effective_catalog = local_cat
+            else:
+                effective_catalog = CATALOG_PATH
+
         total_files = 0
         added_episodes = 0
         associated_teachers = 0
@@ -2249,14 +2967,21 @@ class TranscriptDatabase:
             except Exception as e:
                 logger.warning(f"Could not load catalog in scan_archive_directory: {e}")
 
-        permanently_broken_ids = {
-            r["id"]
-            for r in self.pipeline_db.list_errors()
-            if "404" in (r.get("last_error") or "") or "removed from cdn" in (r.get("last_error") or "").lower()
-        }
-        excluded_uids, excluded_stems = self.pipeline_db.get_excluded_identifiers()
-
         with self._get_connection() as conn:
+            archive_row = self._resolve_archive_row(conn, feed_cfg["slug"] if feed_cfg else None)
+            archive_id = int(archive_row["id"])
+            archive_root_slug = str(archive_row["slug"]) if feed_cfg else None
+
+            permanently_broken_ids = {
+                r["id"]
+                for r in self.pipeline_db.list_errors()
+                if ("404" in (r.get("last_error") or "") or "removed from cdn" in (r.get("last_error") or "").lower())
+                and (not archive_root_slug or not r.get("archive_root_slug") or r.get("archive_root_slug") == archive_root_slug)
+            }
+            excluded_uids, excluded_stems = self.pipeline_db.get_excluded_identifiers(
+                archive_root_slug=archive_root_slug
+            )
+
             with conn:
                 teacher_id_map = {
                     r["slug"]: (r["id"], r["display_name"])
@@ -2322,13 +3047,14 @@ class TranscriptDatabase:
                             conn.execute(
                                 """
                                 INSERT INTO episodes (
-                                    id, title, date, year, primary_teacher, primary_display,
+                                    id, archive_id, title, date, year, primary_teacher, primary_display,
                                     duration_sec, is_transcribed, identified_teachers,
                                     media_url, permalink
-                                ) VALUES (?, ?, ?, ?, ?, ?, 0.0, 0, ?, ?, ?);
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0.0, 0, ?, ?, ?);
                                 """,
                                 (
                                     ep_id,
+                                    archive_id,
                                     clean_title,
                                     date_display,
                                     year_val,
@@ -2344,6 +3070,7 @@ class TranscriptDatabase:
                         conn.execute(
                             """
                             UPDATE episodes SET
+                                archive_id = ?,
                                 date = COALESCE(NULLIF(date, ''), ?),
                                 year = COALESCE(NULLIF(year, 0), ?),
                                 primary_teacher = CASE WHEN primary_teacher IS NULL OR primary_teacher = '' OR primary_teacher = 'unknown_teacher' THEN ? ELSE primary_teacher END,
@@ -2355,6 +3082,7 @@ class TranscriptDatabase:
                             WHERE id = ?;
                             """,
                             (
+                                archive_id,
                                 date_display,
                                 year_val,
                                 teacher_slug,
@@ -2409,6 +3137,7 @@ class TranscriptDatabase:
                         conn.execute(
                             """
                             UPDATE episodes SET
+                                archive_id = ?,
                                 title = COALESCE(NULLIF(title, ''), ?),
                                 date = COALESCE(NULLIF(date, ''), ?),
                                 year = COALESCE(NULLIF(year, 0), ?),
@@ -2420,6 +3149,7 @@ class TranscriptDatabase:
                             WHERE id = ?;
                             """,
                             (
+                                archive_id,
                                 clean_title,
                                 date_display,
                                 year_val,
@@ -2435,13 +3165,14 @@ class TranscriptDatabase:
                         conn.execute(
                             """
                             INSERT INTO episodes (
-                                id, title, date, year, primary_teacher, primary_display,
+                                id, archive_id, title, date, year, primary_teacher, primary_display,
                                 duration_sec, is_transcribed, identified_teachers,
                                 media_url, permalink
-                            ) VALUES (?, ?, ?, ?, ?, ?, 0.0, 0, ?, ?, ?);
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0.0, 0, ?, ?, ?);
                             """,
                             (
                                 ep_id,
+                                archive_id,
                                 clean_title,
                                 date_display,
                                 year_val,
@@ -2527,9 +3258,10 @@ class TranscriptDatabase:
                                 (primary_cand[0], primary_cand[1], eid),
                             )
 
-                # Clean up any leftover non-pb rows that match catalog_map and any empty unplayable draft rows
+                # Clean up any leftover non-pb rows for this archive that match catalog_map and empty unplayable drafts
                 leftover_stems = conn.execute(
-                    "SELECT id, primary_teacher, primary_display, identified_teachers FROM episodes WHERE id NOT LIKE 'pb%' AND is_transcribed = 0;"
+                    "SELECT id, primary_teacher, primary_display, identified_teachers FROM episodes WHERE id NOT LIKE 'pb%' AND is_transcribed = 0 AND archive_id = ?;",
+                    (archive_id,),
                 ).fetchall()
                 for lr in leftover_stems:
                     l_stem = lr["id"]
@@ -2552,33 +3284,42 @@ class TranscriptDatabase:
                 if permanently_broken_ids:
                     placeholders = ", ".join("?" for _ in permanently_broken_ids)
                     conn.execute(
-                        f"DELETE FROM episodes WHERE is_transcribed = 0 AND id IN ({placeholders});",
-                        tuple(permanently_broken_ids),
+                        f"DELETE FROM episodes WHERE is_transcribed = 0 AND archive_id = ? AND id IN ({placeholders});",
+                        (archive_id, *permanently_broken_ids),
                     )
                 if excluded_uids:
                     placeholders = ", ".join("?" for _ in excluded_uids)
-                    conn.execute(
-                        f"DELETE FROM speech_segments WHERE episode_id IN ({placeholders});",
-                        tuple(excluded_uids),
-                    )
-                    conn.execute(
-                        f"DELETE FROM episode_words WHERE episode_id IN ({placeholders});",
-                        tuple(excluded_uids),
-                    )
-                    conn.execute(
-                        f"DELETE FROM episode_teachers WHERE episode_id IN ({placeholders});",
-                        tuple(excluded_uids),
-                    )
-                    conn.execute(
-                        f"DELETE FROM episodes WHERE id IN ({placeholders});",
-                        tuple(excluded_uids),
-                    )
+                    scoped_ex_rows = conn.execute(
+                        f"SELECT id FROM episodes WHERE archive_id = ? AND id IN ({placeholders});",
+                        (archive_id, *excluded_uids),
+                    ).fetchall()
+                    scoped_ex_ids = [r["id"] for r in scoped_ex_rows]
+                    if scoped_ex_ids:
+                        ex_ph = ", ".join("?" for _ in scoped_ex_ids)
+                        conn.execute(
+                            f"DELETE FROM speech_segments WHERE episode_id IN ({ex_ph});",
+                            tuple(scoped_ex_ids),
+                        )
+                        conn.execute(
+                            f"DELETE FROM episode_words WHERE episode_id IN ({ex_ph});",
+                            tuple(scoped_ex_ids),
+                        )
+                        conn.execute(
+                            f"DELETE FROM episode_teachers WHERE episode_id IN ({ex_ph});",
+                            tuple(scoped_ex_ids),
+                        )
+                        conn.execute(
+                            f"DELETE FROM episodes WHERE archive_id = ? AND id IN ({ex_ph});",
+                            (archive_id, *scoped_ex_ids),
+                        )
                 conn.execute(
                     """
                     DELETE FROM episodes
                     WHERE is_transcribed = 0
+                      AND archive_id = ?
                       AND (media_url IS NULL OR media_url = '');
-                    """
+                    """,
+                    (archive_id,),
                 )
                 conn.execute("DELETE FROM episode_teachers WHERE episode_id NOT IN (SELECT id FROM episodes);")
 
@@ -2625,18 +3366,19 @@ class TranscriptDatabase:
         with self._get_connection() as conn:
             ep_rows = conn.execute(
                 """
-                SELECT id, title, date, year, primary_teacher
+                SELECT id, archive_id, title, date, year, primary_teacher
                 FROM episodes
                 ORDER BY id;
                 """
             ).fetchall()
 
         # Group parsed candidates by anchor key before chronological splitting
-        retreat_buckets: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
-        topic_buckets: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+        retreat_buckets: Dict[Tuple[int, str, int], List[Dict[str, Any]]] = {}
+        topic_buckets: Dict[Tuple[int, str, str], List[Dict[str, Any]]] = {}
 
         for row in ep_rows:
             ep_id = row["id"]
+            ep_archive_id = int(row["archive_id"] or 1)
             title = row["title"] or ""
             db_date = row["date"] or ""
             db_year = int(row["year"]) if row["year"] else 0
@@ -2657,6 +3399,7 @@ class TranscriptDatabase:
 
             item = {
                 "episode_id": ep_id,
+                "archive_id": ep_archive_id,
                 "series_title": info["series_title"],
                 "base_slug": info["base_slug"],
                 "part_number": info["part_number"],
@@ -2673,14 +3416,14 @@ class TranscriptDatabase:
                 # Check if series_title already embeds a year (e.g. "2026 Rains Retreat")
                 m_yr_in_title = re.search(r"\b(19\d\d|20\d\d)\b", info["series_title"])
                 anchor_year = int(m_yr_in_title.group(1)) if m_yr_in_title else talk_year
-                retreat_buckets.setdefault((info["base_slug"], anchor_year), []).append(item)
+                retreat_buckets.setdefault((ep_archive_id, info["base_slug"], anchor_year), []).append(item)
             else:
-                topic_buckets.setdefault((info["base_slug"], teacher_slug), []).append(item)
+                topic_buckets.setdefault((ep_archive_id, info["base_slug"], teacher_slug), []).append(item)
 
         final_clusters: List[Dict[str, Any]] = []
 
-        # 1. Retreat / Event buckets (already year-scoped; multi-teacher allowed)
-        for (base_slug, anchor_year), items in retreat_buckets.items():
+        # 1. Retreat / Event buckets (already year- and archive-scoped; multi-teacher allowed)
+        for (ep_archive_id, base_slug, anchor_year), items in retreat_buckets.items():
             items.sort(key=lambda x: (x["part_number"] or 0, x["talk_date"] or "", x["episode_id"]))
             teachers_in_series = {x["teacher_slug"] for x in items if x["teacher_slug"] != "unknown_teacher"}
             teacher_col = next(iter(teachers_in_series)) if len(teachers_in_series) == 1 else "multiple"
@@ -2688,6 +3431,7 @@ class TranscriptDatabase:
             slug = base_slug if starts_with_yr or not anchor_year else f"{anchor_year}_{base_slug}"
             exp_vals = [x["expected_parts"] for x in items if x["expected_parts"] is not None]
             final_clusters.append({
+                "archive_id": ep_archive_id,
                 "slug": slug,
                 "title": items[0]["series_title"],
                 "year": anchor_year or (items[0]["talk_year"] or None),
@@ -2697,8 +3441,8 @@ class TranscriptDatabase:
                 "episodes": items,
             })
 
-        # 2. Teacher-anchored Sutta / Topic buckets (split by chronological version)
-        for (base_slug, teacher_slug), items in topic_buckets.items():
+        # 2. Teacher-anchored Sutta / Topic buckets (split by chronological version, archive-scoped)
+        for (ep_archive_id, base_slug, teacher_slug), items in topic_buckets.items():
             items.sort(key=lambda x: (
                 x["date_obj"] or dt_date(1900, 1, 1),
                 x["part_number"] or 0,
@@ -2748,6 +3492,7 @@ class TranscriptDatabase:
 
                 exp_vals = [x["expected_parts"] for x in ver_items if x["expected_parts"] is not None]
                 final_clusters.append({
+                    "archive_id": ep_archive_id,
                     "slug": slug,
                     "title": ver_items[0]["series_title"],
                     "year": ver_year,
@@ -2767,9 +3512,9 @@ class TranscriptDatabase:
                     cur = conn.execute(
                         """
                         INSERT INTO talk_series (
-                            slug, title, year, teacher_slug, expected_parts, is_retreat, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                        ON CONFLICT(slug) DO UPDATE SET
+                            archive_id, slug, title, year, teacher_slug, expected_parts, is_retreat, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                        ON CONFLICT(archive_id, slug) DO UPDATE SET
                             title = excluded.title,
                             year = excluded.year,
                             teacher_slug = excluded.teacher_slug,
@@ -2778,6 +3523,7 @@ class TranscriptDatabase:
                             updated_at = CURRENT_TIMESTAMP;
                         """,
                         (
+                            cl["archive_id"],
                             cl["slug"],
                             cl["title"],
                             cl["year"],
@@ -2789,7 +3535,8 @@ class TranscriptDatabase:
                     series_id = cur.lastrowid
                     if not series_id:
                         row_id = conn.execute(
-                            "SELECT id FROM talk_series WHERE slug = ?;", (cl["slug"],)
+                            "SELECT id FROM talk_series WHERE archive_id = ? AND slug = ?;",
+                            (cl["archive_id"], cl["slug"]),
                         ).fetchone()
                         series_id = row_id["id"]
 
@@ -2816,22 +3563,37 @@ class TranscriptDatabase:
             "linked_episodes": linked_count,
         }
 
-    def has_episode(self, episode_id: str) -> bool:
-        candidate_ids = self.pipeline_db.resolve_candidate_uids(
-            episode_id, include_filepath_like=False
-        )
-        placeholders = ", ".join(["?"] * len(candidate_ids))
+    def has_episode(
+        self,
+        episode_id: str,
+        archive: Optional[Union[str, int]] = None,
+    ) -> bool:
         with self._get_connection() as conn:
-            cur = conn.execute(
-                f"SELECT 1 FROM episodes WHERE id IN ({placeholders}) AND is_transcribed = 1 LIMIT 1;",
-                tuple(candidate_ids),
+            archive_id = self._resolve_archive_id(conn, archive) if archive is not None else None
+            archive_root_slug = self._archive_slug_for_arg(conn, archive) if archive is not None else None
+            candidate_ids = self.pipeline_db.resolve_candidate_uids(
+                episode_id,
+                include_filepath_like=False,
+                archive_root_slug=archive_root_slug,
             )
+            placeholders = ", ".join(["?"] * len(candidate_ids))
+            if archive_id is not None:
+                cur = conn.execute(
+                    f"SELECT 1 FROM episodes WHERE id IN ({placeholders}) AND archive_id = ? AND is_transcribed = 1 LIMIT 1;",
+                    (*candidate_ids, archive_id),
+                )
+            else:
+                cur = conn.execute(
+                    f"SELECT 1 FROM episodes WHERE id IN ({placeholders}) AND is_transcribed = 1 LIMIT 1;",
+                    tuple(candidate_ids),
+                )
             return cur.fetchone() is not None
 
     def resolve_audio_path(
         self,
         identifier: str,
         archive_dir: Optional[Union[Path, str]] = None,
+        catalog_path: Optional[Union[Path, str]] = None,
     ) -> Tuple[Optional[Path], Optional[str]]:
         """
         Resolves an episode identifier (Podbean ID like 'pbXXXX', filename stem, or raw path)
@@ -2857,11 +3619,26 @@ class TranscriptDatabase:
             candidates.append(raw[2:])
 
         arch_dir = Path(archive_dir) if archive_dir else ARCHIVE_DIR
+        archive_root_slug = None
+        for slug, cfg in PODCAST_FEEDS.items():
+            try:
+                if Path(cfg["archive_dir"]).resolve() == arch_dir.resolve():
+                    archive_root_slug = slug
+                    break
+            except Exception:
+                pass
+        if catalog_path is not None:
+            effective_catalog = Path(catalog_path)
+        elif archive_dir is not None and (arch_dir / "catalog.json").exists():
+            effective_catalog = arch_dir / "catalog.json"
+        else:
+            effective_catalog = CATALOG_PATH
+
         expected_path: Optional[Path] = None
 
         # 1. Check pipeline_db episode_states
         for cid in candidates:
-            fp = self.pipeline_db.get_filepath(cid)
+            fp = self.pipeline_db.get_filepath(cid, archive_root_slug=archive_root_slug)
             if fp:
                 p = Path(fp)
                 if p.is_file() and p.exists():
@@ -2870,9 +3647,9 @@ class TranscriptDatabase:
 
         # 2. Check catalog.json
         cat_entry = None
-        if CATALOG_PATH and Path(CATALOG_PATH).exists():
+        if effective_catalog and Path(effective_catalog).exists():
             try:
-                with open(CATALOG_PATH, "r", encoding="utf-8") as f:
+                with open(effective_catalog, "r", encoding="utf-8") as f:
                     for entry in json.load(f):
                         if entry.get("id") in candidates:
                             cat_entry = entry
@@ -2973,12 +3750,25 @@ class TranscriptDatabase:
             ).fetchone()
             return bytes(row["words_blob"]) if row and row["words_blob"] else None
 
-    def list_episodes(self, year: Optional[int] = None) -> List[Dict]:
+    def list_episodes(
+        self,
+        year: Optional[int] = None,
+        archive: Optional[Union[str, int]] = None,
+    ) -> List[Dict]:
         with self._get_connection() as conn:
+            clauses: List[str] = []
+            params: List[Any] = []
             if year is not None:
-                rows = conn.execute("SELECT * FROM episodes WHERE year = ? ORDER BY date ASC;", (year,)).fetchall()
-            else:
-                rows = conn.execute("SELECT * FROM episodes ORDER BY date ASC;").fetchall()
+                clauses.append("year = ?")
+                params.append(year)
+            if archive is not None:
+                clauses.append("archive_id = ?")
+                params.append(self._resolve_archive_id(conn, archive))
+            where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = conn.execute(
+                f"SELECT * FROM episodes{where_sql} ORDER BY date ASC;",
+                tuple(params),
+            ).fetchall()
             return [dict(r) for r in rows]
 
     def search_fts(
@@ -2987,6 +3777,7 @@ class TranscriptDatabase:
         limit: int = 25,
         return_meta: bool = False,
         exact: bool = False,
+        archive: Optional[Union[str, int]] = None,
     ) -> Union[List[Dict], Tuple[List[Dict], Dict]]:
         """
         Executes full-text search with automatic tiered query expansion:
@@ -3012,9 +3803,12 @@ class TranscriptDatabase:
         content_words = filtered_content if has_content_words else words
 
         with self._get_connection() as conn:
-            sql = """
+            archive_id = self._resolve_archive_id(conn, archive) if archive is not None else None
+            archive_clause = " AND e.archive_id = ?" if archive_id is not None else ""
+            sql = f"""
                 SELECT
                     e.id as episode_id,
+                    e.archive_id,
                     e.title,
                     e.date,
                     e.duration_sec,
@@ -3033,14 +3827,15 @@ class TranscriptDatabase:
                 FROM transcripts_fts
                 JOIN speech_segments s ON transcripts_fts.rowid = s.id
                 JOIN episodes e ON s.episode_id = e.id
-                WHERE transcripts_fts MATCH ?
+                WHERE transcripts_fts MATCH ?{archive_clause}
                 ORDER BY rank
                 LIMIT ?;
             """
 
             def _try_query(q_str: str) -> List[Dict]:
                 try:
-                    res = conn.execute(sql, (q_str, limit)).fetchall()
+                    params = (q_str, archive_id, limit) if archive_id is not None else (q_str, limit)
+                    res = conn.execute(sql, params).fetchall()
                     return [dict(r) for r in res]
                 except sqlite3.OperationalError:
                     return []

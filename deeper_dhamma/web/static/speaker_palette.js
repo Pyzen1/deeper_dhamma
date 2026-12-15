@@ -585,9 +585,13 @@
     if (permalink.startsWith('http://') || permalink.startsWith('https://')) {
       return permalink;
     }
+    const baseUrl = (
+      (typeof window !== 'undefined' && window.__SITE_CONFIG__ && window.__SITE_CONFIG__.podbeanBaseUrl) ||
+      'https://deeperdhamma.podbean.com'
+    ).replace(/\/+$/, '');
     const cleanPath = permalink.startsWith('/') ? permalink : `/${permalink}`;
     const withSlash = cleanPath.endsWith('/') ? cleanPath : `${cleanPath}/`;
-    return `https://deeperdhamma.podbean.com${withSlash}`;
+    return `${baseUrl}${withSlash}`;
   }
 
   function formatTranscriptParagraphs(rawText) {

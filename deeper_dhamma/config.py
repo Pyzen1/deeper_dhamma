@@ -51,6 +51,7 @@ SITE_DATA_SNAPSHOT_RETENTION = 5
 SUPPORTED_AUDIO_EXTENSIONS = frozenset({".mp3", ".m4a", ".aac", ".mp4", ".m4b", ".opus", ".wav"})
 DATABASES_DIR = PROJECT_ROOT / "databases"
 DIST_DIR = PROJECT_ROOT / "dist"
+DIST_SITES_DIR = PROJECT_ROOT / "dist_sites"
 LOGS_DIR = PROJECT_ROOT / "logs"
 CATALOG_PATH = ARCHIVE_DIR / "catalog.json"
 ARCHIVE_LOG_PATH = ARCHIVE_DIR / "archive.log"
@@ -62,6 +63,7 @@ DEFAULT_PODBEAN_BASE_URL = "https://deeperdhamma.podbean.com"
 
 def _build_feed_config(
     slug: str,
+    url_code: str,
     name: str,
     base_url: str,
     archive_dir: Path,
@@ -70,6 +72,7 @@ def _build_feed_config(
     """Builds a uniform per-feed configuration rooted inside `archive_dir`."""
     return {
         "slug": slug,
+        "url_code": url_code,
         "name": name,
         "base_url": base_url,
         "archive_dir": archive_dir,
@@ -83,6 +86,7 @@ def _build_feed_config(
 PODCAST_FEEDS: dict[str, dict[str, object]] = {
     "deeperdhamma": _build_feed_config(
         slug="deeperdhamma",
+        url_code="dd",
         name="BSWA Deeper Dhamma",
         base_url=DEFAULT_PODBEAN_BASE_URL,
         archive_dir=ARCHIVE_DIR,
@@ -90,10 +94,11 @@ PODCAST_FEEDS: dict[str, dict[str, object]] = {
     ),
     "bswa_podcast": _build_feed_config(
         slug="bswa_podcast",
+        url_code="bp",
         name="BSWA Podcast",
         base_url="https://podcast.bswa.org",
         archive_dir=BSWA_PODCAST_ARCHIVE_DIR,
-        auto_index_db=False,
+        auto_index_db=True,
     ),
 }
 
@@ -105,6 +110,80 @@ def get_feed_config(feed: str = DEFAULT_FEED) -> dict[str, object]:
         valid = ", ".join(sorted(PODCAST_FEEDS))
         raise ValueError(f"Unknown podcast feed '{feed}'. Valid choices: {valid}")
     return dict(PODCAST_FEEDS[key])
+
+
+def get_feed_by_code(code: str) -> dict[str, object]:
+    """Resolves a short archive URL code ('dd' or 'bp') to its podcast feed configuration."""
+    clean = str(code or "").strip().lower()
+    for cfg in PODCAST_FEEDS.values():
+        if str(cfg.get("url_code") or "").lower() == clean:
+            return dict(cfg)
+    valid = ", ".join(sorted(str(cfg["url_code"]) for cfg in PODCAST_FEEDS.values()))
+    raise ValueError(f"Unknown archive code '{code}'. Valid choices: {valid}")
+
+
+SITE_CONFIGS: dict[str, dict[str, object]] = {
+    "dd": {
+        "code": "dd",
+        "feed_slug": "deeperdhamma",
+        "title": "Deeper Dhamma",
+        "short_name": "Deeper Dhamma",
+        "subtitle": "Unofficial BSWA Audio Archive",
+        "domain": "dd.deeperdhamma.com",
+        "canonical_url": "https://dd.deeperdhamma.com/",
+        "portal_url": "https://deeperdhamma.com/",
+        "podbean_base_url": DEFAULT_PODBEAN_BASE_URL,
+        "accent": "saffron",
+        "theme_color": "#0b1120",
+        "export_prefix": "deeper_dhamma",
+        "home_desc": "Explore 30+ years of BSWA Deeper Dhamma podcast talks with word-synced transcripts and canonical Pali references.",
+        "search_desc": "Search teachings, suttas, and transcripts across this unofficial study archive of the BSWA Deeper Dhamma podcast.",
+        "card_desc": "Retreats, sutta courses, and deep monastic teachings from the BSWA Deeper Dhamma podcast.",
+        "dist_dir": DIST_SITES_DIR / "dd",
+        "default_remote": "origin",
+        "default_branch": "gh-pages",
+    },
+    "bp": {
+        "code": "bp",
+        "feed_slug": "bswa_podcast",
+        "title": "BSWA Podcast",
+        "short_name": "BSWA Podcast",
+        "subtitle": "Unofficial BSWA Audio Archive",
+        "domain": "bp.deeperdhamma.com",
+        "canonical_url": "https://bp.deeperdhamma.com/",
+        "portal_url": "https://deeperdhamma.com/",
+        "podbean_base_url": "https://podcast.bswa.org",
+        "accent": "sage",
+        "theme_color": "#0b1120",
+        "export_prefix": "bswa_podcast",
+        "home_desc": "Explore BSWA Podcast talks, guided meditations, and Q&A sessions with word-synced transcripts and canonical Pali references.",
+        "search_desc": "Search teachings, guided meditations, and Q&As across this unofficial study archive of the BSWA Podcast.",
+        "card_desc": "Friday night Dhamma talks, guided meditations, and Q&As from the main BSWA Podcast.",
+        "dist_dir": DIST_SITES_DIR / "bp",
+        "default_remote": "bswa-pages",
+        "default_branch": "gh-pages",
+    },
+    "portal": {
+        "code": "portal",
+        "title": "Deeper Dhamma",
+        "short_name": "Deeper Dhamma",
+        "subtitle": "Unofficial BSWA Audio Archives",
+        "domain": "deeperdhamma.com",
+        "canonical_url": "https://deeperdhamma.com/",
+        "dist_dir": DIST_SITES_DIR / "portal",
+        "default_remote": "portal-pages",
+        "default_branch": "gh-pages",
+    },
+}
+
+
+def get_site_config(site: str = "dd") -> dict[str, object]:
+    """Returns a shallow copy of the static site configuration for 'dd', 'bp', or 'portal'."""
+    key = str(site or "").strip().lower()
+    if key not in SITE_CONFIGS:
+        valid = ", ".join(sorted(SITE_CONFIGS))
+        raise ValueError(f"Unknown static site '{site}'. Valid choices: {valid}")
+    return dict(SITE_CONFIGS[key])
 
 BUDDHISM_LEXICON_DB_PATH = DATABASES_DIR / "buddhism_lexicon.db"
 LEXICON_DB_PATH = BUDDHISM_LEXICON_DB_PATH

@@ -43,6 +43,14 @@
   --transition-normal: 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+body[data-archive="bp"] {
+  --border-glow: rgba(16, 185, 129, 0.4);
+  --accent-saffron: #10b981;
+  --accent-saffron-light: #34d399;
+  --accent-saffron-glow: rgba(16, 185, 129, 0.22);
+  --shadow-glow: 0 0 25px rgba(16, 185, 129, 0.15);
+}
+
 /* Base Reset & Setup */
 *, *::before, *::after {
   box-sizing: border-box;
@@ -87,6 +95,10 @@ body::before {
   background: radial-gradient(circle, rgba(245, 158, 11, 0.08) 0%, rgba(99, 102, 241, 0.04) 40%, transparent 70%);
   z-index: -1;
   pointer-events: none;
+}
+
+body[data-archive="bp"]::before {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.09) 0%, rgba(99, 102, 241, 0.04) 40%, transparent 70%);
 }
 
 /* ==========================================================================

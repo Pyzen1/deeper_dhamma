@@ -98,3 +98,55 @@ def test_collect_status_tracks_excluded_untranscribable_tracks(tmp_path: Path):
     assert st["archive_disk"]["excluded_on_disk"] == 1
     assert st["archive_disk"]["pending_transcription_on_disk"] == 0
     assert st["excluded"]["count"] == 1
+
+
+def test_collect_status_feed_scopes_db_and_errors(tmp_path: Path):
+    """collect_status(feed='bswa_podcast') must isolate DB episodes, segments, and errors from deeperdhamma."""
+    from deeper_dhamma.storage import TranscriptDatabase
+
+    db_path = tmp_path / "transcripts.db"
+    pipe_path = tmp_path / "pipe.db"
+    tdb = TranscriptDatabase(db_path=db_path, pipeline_db_path=pipe_path)
+
+    dd_dir = tmp_path / "dd"
+    bp_dir = tmp_path / "bp"
+    dd_dir.mkdir()
+    bp_dir.mkdir()
+    tdb.pipeline_db.register_archive_root("deeperdhamma", dd_dir)
+    tdb.pipeline_db.register_archive_root("bswa_podcast", bp_dir)
+
+    tdb.save_episode(
+        episode_metadata={"id": "pb_dd_only", "title": "DD Talk | Ajahn Brahm", "upload_date": "20250101", "primary_teacher": "ajahn_brahm", "primary_display": "Ajahn Brahm"},
+        attributed_segments=[{"start": 0.0, "end": 5.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Hello DD."}],
+        duration_sec=300.0,
+        year="2025",
+        filename_stem="pb_dd_only",
+        archive="dd",
+    )
+    tdb.pipeline_db.record_error(
+        episode_id="pb_dd_err",
+        error_message="DD failure",
+        operation="transcribe",
+        filepath=str(dd_dir / "2025" / "standalone" / "err.mp3"),
+    )
+
+    bp_mp3 = bp_dir / "2025" / "standalone" / "2025-02-02_bp_talk.mp3"
+    bp_mp3.parent.mkdir(parents=True)
+    bp_mp3.write_bytes(b"mp3")
+    bp_cat = bp_dir / "catalog.json"
+    bp_cat.write_text("[]", encoding="utf-8")
+    bp_log = bp_dir / "archive.log"
+    bp_log.write_text("", encoding="utf-8")
+
+    st_bp = collect_status(
+        archive_dir=bp_dir,
+        db_path=db_path,
+        catalog_path=bp_cat,
+        archive_log_path=bp_log,
+        feed="bswa_podcast",
+    )
+    assert st_bp["feed"] == "bswa_podcast"
+    assert st_bp["transcripts"]["records_count"] == 0
+    assert st_bp["transcripts"]["total_segments"] == 0
+    assert st_bp["errors_count"] == 0
+    assert st_bp["archive_disk"]["pending_transcription_on_disk"] == 1
