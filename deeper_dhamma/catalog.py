@@ -7,6 +7,10 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
+# Bump this signature version whenever catalog auto-discovery logic changes so
+# `ensure_voiceprints_ready()` automatically runs an incremental refresh.
+CATALOG_DISCOVERY_VERSION = "v2_dynamic_monastic_2026-12-15"
+
 # Era classifications based on temporal vocal drift and recording media transitions
 ERA_ANALOG = "1997_2003"        # Cassette recordings, higher pitch, faster cadence
 ERA_EARLY_DIGITAL = "2004_2014"  # Early digital compression, intermediate cadence
@@ -31,6 +35,7 @@ KNOWN_TEACHERS = [
             r"brahjmavamso",
             r"\bajahn\s*brahm\b",
             r"\bajahn\s+brahmi\b",
+            r"\bajahn\s+brahn\b",
             r"\bbrahm\b(?!ali)",
             r"\bajahn\s+bram\b",
             r"\bbram\b(?!ali)",
@@ -76,7 +81,7 @@ KNOWN_TEACHERS = [
     {
         "slug": "ajahn_appicchato",
         "display_name": "Ajahn Appicchato",
-        "patterns": [r"(?:ajahn|venerable|ven)\s+appic+h?ato\b", r"\bappic+h?ato\b"],
+        "patterns": [r"(?:ajahn|venerable|ven)\s+appic+h?ato\b", r"\bappic+h?ato\b", r"\bajahn\s+appi\b"],
         "default_role": "monastic_primary",
         "color": "#06b6d4",
     },
@@ -512,6 +517,27 @@ KNOWN_TEACHERS = [
         "color": "#6d28d9",
     },
     {
+        "slug": "ajahn_jagaro",
+        "display_name": "Ajahn Jagaro",
+        "patterns": [r"(?:ajahn|venerable|ven\.?)\s+jagaro\b", r"\bjagaro\b"],
+        "default_role": "monastic_primary",
+        "color": "#f97316",
+    },
+    {
+        "slug": "venerable_pasado",
+        "display_name": "Venerable Pasado",
+        "patterns": [r"(?:venerable|ven\.?|bhante)\s+pasado\b"],
+        "default_role": "monastic_primary",
+        "color": "#0ea5e9",
+    },
+    {
+        "slug": "bhante_aranavihari",
+        "display_name": "Bhante Aranavihari",
+        "patterns": [r"(?:bhante|venerable|ven\.?)\s+arr?anavihar[ia]\b"],
+        "default_role": "monastic_primary",
+        "color": "#14b8a6",
+    },
+    {
         "slug": "dennis_sheppard",
         "display_name": "Dennis Sheppard",
         "patterns": [r"\bdenn?is\s+sheppard\b"],
@@ -733,6 +759,253 @@ def extract_recording_year(text: str, fallback_year: int = 2010) -> int:
     return fallback_year
 
 
+_MONTH_WORDS = frozenset({
+    "january", "jan", "february", "feb", "march", "mar", "april", "apr",
+    "may", "june", "jun", "july", "jul", "august", "aug",
+    "september", "sep", "sept", "october", "oct", "november", "nov", "december", "dec",
+})
+
+_DYNAMIC_HONORIFICS: List[Tuple[re.Pattern, str, str]] = [
+    (re.compile(r"^rev(?:\s*\.\s*|\s+)sr\.?$", re.IGNORECASE), "rev_sr", "Rev. Sr."),
+    (re.compile(r"^(?:venerables?|ven\.?)$", re.IGNORECASE), "venerable", "Venerable"),
+    (re.compile(r"^bhikkhunis?$", re.IGNORECASE), "bhikkhuni", "Bhikkhuni"),
+    (re.compile(r"^bhikkhus?$", re.IGNORECASE), "bhikkhu", "Bhikkhu"),
+    (re.compile(r"^bhante$", re.IGNORECASE), "bhante", "Bhante"),
+    (re.compile(r"^sayalay$", re.IGNORECASE), "sayalay", "Sayalay"),
+    (re.compile(r"^ajahn$", re.IGNORECASE), "ajahn", "Ajahn"),
+    (re.compile(r"^ayya$", re.IGNORECASE), "ayya", "Ayya"),
+]
+
+_DYNAMIC_MONASTIC_STOPWORDS = _MONTH_WORDS | frozenset({
+    "day", "days", "ordination", "sangha", "monastery", "monasteries", "monk", "monks",
+    "nun", "nuns", "patimokkha", "precepts", "vinaya", "vows", "retreat", "retreats",
+    "group", "groups", "talk", "talks", "chanting", "meditation", "society", "foundation",
+    "council", "ceremony", "community", "history", "lineage", "tradition", "refuge",
+    "and", "or", "with", "of", "the", "in", "on", "at", "to", "for", "from", "by",
+    "is", "are", "was", "were", "be", "an", "a", "as", "into", "about", "our", "your",
+    "message", "story", "stories", "life", "teachings", "teaching", "dhamma", "dharma",
+    "sutta", "suttas", "buddha", "buddhism", "buddhist", "blessing", "blessings",
+    "speaking", "discussing", "explaining", "talking", "leading", "teaching",
+    "session", "sessions", "weekend", "friday", "monday", "tuesday", "wednesday",
+    "thursday", "saturday", "sunday", "panel", "discussion", "qa", "question", "questions",
+    "guided", "night", "morning", "evening", "afternoon", "interview", "guest", "speaker",
+    "visiting", "senior", "junior", "elder", "forest", "city", "center", "centre",
+    "working", "finding", "living", "knowing", "being", "restoring", "cultivating",
+    "celebration", "anniversary", "pilgrimage", "opening", "closing", "memorial",
+    "book", "club", "dhammaloka", "bodhinyana", "dhammasara", "armadale", "jhana",
+    "grove", "perth", "australia", "western", "international", "national", "world",
+})
+
+_TWO_WORD_MONASTIC_FIRST_NAMES = frozenset({
+    "robina", "thubten", "fa", "tenzin", "pema", "lobsang", "hsing",
+    "sheng", "yin", "chuan", "cheng", "xing", "shi", "chi", "master",
+})
+
+_HISTORICAL_MONASTIC_SLUGS = frozenset({
+    "ajahn_chah",
+    "venerable_chah",
+    "ajahn_mun",
+    "venerable_mun",
+    "venerable_sariputta",
+    "bhikkhu_sariputta",
+    "venerable_ananda",
+    "bhikkhu_ananda",
+    "venerable_moggallana",
+    "venerable_mahakassapa",
+    "venerable_anuruddha",
+    "venerable_rahula",
+    "venerable_upali",
+    "venerable_punnaji",
+    "venerable_angulimala",
+    "venerable_nagasena",
+    "venerable_buddhaghosa",
+    "venerable_bodhidharma",
+})
+
+
+def _strip_possessive_and_normalize(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    ascii_folded = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    cleaned = re.sub(r"(?:['\u2019]s|_s)(?=\b|[|:\s_\-])", "", ascii_folded, flags=re.IGNORECASE)
+    return cleaned.lower().replace("_", " ")
+
+
+def extract_dynamic_monastic_teachers(text: str) -> List[Tuple[str, str]]:
+    """
+    Extracts unrecognized monastic teachers from episode titles or filenames
+    using explicit honorific prefixes (`Ajahn`, `Ayya`, `Bhante`, `Bhikkhu`,
+    `Bhikkhuni`, `Venerable`/`Ven.`, `Sayalay`, `Rev. Sr.`) guarded by
+    delimiter boundaries and topic/historical-figure stoplists.
+    """
+    if not text:
+        return []
+
+    norm = _strip_possessive_and_normalize(text)
+    chunks = re.split(r"[|:\(\)\[\],;\"\u201c\u201d]|\s+-\s+", norm)
+
+    results: List[Tuple[str, str]] = []
+    seen_slugs = set()
+
+    hon_union = re.compile(
+        r"\b(?:"
+        r"rev(?:\s*\.\s*|\s+)sr\.?"
+        r"|venerables?"
+        r"|ven\.?"
+        r"|bhikkhunis?"
+        r"|bhikkhus?"
+        r"|bhante"
+        r"|sayalay"
+        r"|ajahn"
+        r"|ayya"
+        r")(?=\s)",
+        re.IGNORECASE,
+    )
+
+    for raw_chunk in chunks:
+        chunk = " ".join(raw_chunk.strip().split())
+        if not chunk:
+            continue
+        chunk_words = chunk.split()
+
+        for m in hon_union.finditer(chunk):
+            raw_hon = m.group(0)
+            hon_slug = None
+            hon_disp = None
+            for pat, slug_p, disp_p in _DYNAMIC_HONORIFICS:
+                if pat.fullmatch(raw_hon) or pat.search(raw_hon):
+                    hon_slug = slug_p
+                    hon_disp = disp_p
+                    break
+            if not hon_slug or not hon_disp:
+                continue
+
+            tail = chunk[m.end():].strip()
+            if not tail:
+                continue
+            tail_words = [w.strip(".") for w in tail.split() if w.strip(".")]
+            if not tail_words:
+                continue
+
+            w1 = tail_words[0]
+            if not re.fullmatch(r"[a-z]{2,24}", w1) or w1 in _DYNAMIC_MONASTIC_STOPWORDS:
+                continue
+
+            chosen = [w1]
+            if len(tail_words) >= 2:
+                w2 = tail_words[1]
+                w2_ok = re.fullmatch(r"[a-z]{2,24}", w2) and w2 not in _DYNAMIC_MONASTIC_STOPWORDS
+                if w2_ok:
+                    # Only include a 2nd name token when `w1` is a known two-word first name
+                    # OR when the entire delimiter-isolated chunk is strictly `<honorific> <w1> <w2>`.
+                    sole_chunk_match = len(chunk_words) <= len(raw_hon.split()) + 2 and m.start() == 0
+                    if w1 in _TWO_WORD_MONASTIC_FIRST_NAMES or sole_chunk_match:
+                        chosen.append(w2)
+
+            cand_slug = f"{hon_slug}_{'_'.join(chosen)}"
+            if cand_slug in _HISTORICAL_MONASTIC_SLUGS or cand_slug in seen_slugs:
+                continue
+
+            disp_words = [
+                ("JR" if w == "jr" else w.capitalize())
+                for w in chosen
+            ]
+            cand_display = f"{hon_disp} {' '.join(disp_words)}"
+            seen_slugs.add(cand_slug)
+            results.append((cand_slug, cand_display))
+
+    return results
+
+
+_SUGGEST_ORG_REJECT = re.compile(
+    r"\b(?:armadale|boundless|meditation\s+group|book\s+club|sakyadhita|ehipassiko|"
+    r"wat\b|cambodian|buddhist\s+society|bswa|dhammaloka|bodhinyana|dhammasara|"
+    r"friday\s+night|monday\s+night|guided\s+meditation|anniversary|pilgrimage|"
+    r"retreat|workshop|festival|ceremony|edition|foundation|international)\b",
+    re.IGNORECASE,
+)
+_SUGGEST_DATE_REJECT = re.compile(
+    r"\b(?:19\d\d|20\d\d|january|february|march|april|may|june|july|august|"
+    r"september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b"
+    r"|\d",
+    re.IGNORECASE,
+)
+_SUGGEST_TOPIC_WORDS = frozenset({
+    "meditation", "mindfulness", "buddhism", "dhamma", "dharma", "ordination",
+    "illness", "stages", "working", "peace", "happiness", "greed", "activism",
+    "seeds", "heart", "life", "love", "practice", "truths", "dying", "living",
+    "knowing", "finding", "being", "making", "decision", "courageous", "mental",
+    "spiritual", "conversation", "listening", "presence", "message", "opening",
+    "generosity", "wisdom", "meaning", "fear", "missing", "prisoner", "mind",
+    "fortune", "restoring", "sangha", "pilgrims", "understanding", "foundation",
+    "paramitas", "breath", "own", "correct", "the", "and", "for", "with", "from",
+    "into", "about", "your", "our", "this", "that", "how", "what", "why", "when",
+    "problem", "solved", "opportunity", "discover", "daily", "good", "all",
+    "beings", "better", "person", "noble", "eight", "times", "poland", "perth",
+    "relief", "compassion", "sutta", "mahaparinibbana", "community", "night",
+    "europe", "eastern", "translation", "robots", "artificial", "intelligence",
+    "interview", "part",
+})
+_SUGGEST_NAME_PREFIXES = frozenset({"dr", "prof", "imam", "rev", "sr", "mr", "ms", "mrs", "de", "van", "von", "bin"})
+
+
+def suggest_speaker_from_title(title: str) -> Optional[str]:
+    """
+    Tier 2 non-destructive speaker suggestion for `unknown_N` triage:
+    returns a resolved monastic or structured pipe-title / guest-speaker
+    lay-teacher candidate, or `None` when no trustworthy person name exists.
+    """
+    if not title:
+        return None
+    raw = " ".join(html.unescape(str(title)).split()).strip()
+    if not raw:
+        return None
+
+    primary_slug, primary_disp = identify_primary_teacher(raw)
+    if primary_slug != "unknown_teacher":
+        return primary_disp
+
+    m_explicit = re.search(
+        r"\b(?:[Gg]uest\s+[Ss]peaker|[Ii]nterview\s+[Ww]ith):?\s+"
+        r"([A-Z][A-Za-z.\'\-]+(?:\s+[A-Z][A-Za-z.\'\-]+){1,3})",
+        raw,
+    )
+    if m_explicit:
+        cand = m_explicit.group(1).strip(" .|:-")
+        if cand and not _SUGGEST_ORG_REJECT.search(cand) and not _SUGGEST_DATE_REJECT.search(cand):
+            return cand
+
+    if "|" not in raw:
+        return None
+
+    for slot in [s.strip() for s in raw.split("|")]:
+        if not slot or len(slot) < 4:
+            continue
+        if any(ch in slot for ch in ("?", ":", '"', "\u201c", "\u201d")):
+            continue
+        if _SUGGEST_ORG_REJECT.search(slot) or _SUGGEST_DATE_REJECT.search(slot):
+            continue
+        words = slot.split()
+        if not (2 <= len(words) <= 4):
+            continue
+        valid = True
+        for w in words:
+            bare = w.strip(".,'\"-")
+            if not bare:
+                valid = False
+                break
+            low = bare.lower()
+            if low in _SUGGEST_TOPIC_WORDS:
+                valid = False
+                break
+            if not (bare[0].isupper() or low in _SUGGEST_NAME_PREFIXES):
+                valid = False
+                break
+        if valid:
+            return slot
+
+    return None
+
+
 def _normalize_teacher_text(text: str) -> str:
     """Fold diacritics, lowercase, and replace underscores for teacher pattern matching."""
     decomposed = unicodedata.normalize("NFKD", text or "")
@@ -741,28 +1014,48 @@ def _normalize_teacher_text(text: str) -> str:
 
 
 def identify_all_teachers(text: str) -> List[Tuple[str, str]]:
-    """Identifies all matching teachers from text metadata like episode title or filename."""
+    """Identifies all matching teachers from text metadata (KNOWN_TEACHERS + dynamic monastic fallback)."""
     lower_text = _normalize_teacher_text(text)
-    results = []
+    results: List[Tuple[str, str]] = []
     seen = set()
+    known_tokens = set()
     for teacher in KNOWN_TEACHERS:
         for pattern in teacher["patterns"]:
-            if re.search(pattern, lower_text):
+            m = re.search(pattern, lower_text)
+            if m:
                 slug = teacher["slug"]
                 if slug not in seen and slug != "unknown_teacher":
                     seen.add(slug)
                     results.append((slug, teacher["display_name"]))
+                    for tok in slug.split("_"):
+                        if len(tok) >= 3:
+                            known_tokens.add(tok)
+                    for tok in re.findall(r"[a-z]{3,}", m.group(0)):
+                        known_tokens.add(tok)
                 break
+
+    for dyn_slug, dyn_display in extract_dynamic_monastic_teachers(text):
+        if dyn_slug in seen:
+            continue
+        parts = [p for p in dyn_slug.split("_") if len(p) >= 2]
+        tail_tokens = parts[2:] if dyn_slug.startswith("rev_sr_") else parts[1:]
+        if tail_tokens and all(t in known_tokens for t in tail_tokens):
+            continue
+        seen.add(dyn_slug)
+        results.append((dyn_slug, dyn_display))
     return results
 
 
 def identify_primary_teacher(text: str) -> Tuple[str, str]:
-    """Identifies teacher from text metadata like episode title or filename."""
+    """Identifies teacher from text metadata (KNOWN_TEACHERS first, then dynamic monastic fallback)."""
     lower_text = _normalize_teacher_text(text)
     for teacher in KNOWN_TEACHERS:
         for pattern in teacher["patterns"]:
             if re.search(pattern, lower_text):
                 return teacher["slug"], teacher["display_name"]
+    dynamic = extract_dynamic_monastic_teachers(text)
+    if dynamic:
+        return dynamic[0]
     return "unknown_teacher", "Unknown Teacher"
 
 
@@ -785,6 +1078,7 @@ NON_ENGLISH_PATTERNS = [
     r"\b(?:in\s+)?thai(?!\s+(?:forest|tradition|monaster\w*|monk\w*|sangha|buddhis\w*))(?:\s+language)?\b",
     r"\b(?:with\s+)?sinhalese(?:\s+translation)?\b",
     r"\b(?:in\s+)?sinhala(?:\s+language)?\b",
+    r"\b(?:in\s+)?indonesian(?:\s+language)?\b",
     r"\b(?:in\s+)?chinese(?:\s+language)?\b",
     r"\bmandarin\b",
     r"\bcantonese\b",

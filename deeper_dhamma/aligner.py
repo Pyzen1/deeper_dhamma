@@ -434,8 +434,16 @@ class SpeakerAligner:
                 cur["role"] = prev_s.get("role", "monastic_primary")
         return out
 
-    def _merge_consecutive_turns(self, segments: List[Dict], max_gap: float) -> List[Dict]:
-        """Merges consecutive segments by the same speaker."""
+    def _merge_consecutive_turns(
+        self,
+        segments: List[Dict],
+        max_gap: float,
+        max_turn_sec: float = 90.0,
+        pause_split_after_sec: float = 60.0,
+        pause_split_gap_sec: float = 0.9,
+        hard_max_turn_sec: float = 150.0,
+    ) -> List[Dict]:
+        """Merges consecutive segments by the same speaker, breaking long turns cleanly into paragraphs."""
         if not segments:
             return []
 
@@ -445,8 +453,16 @@ class SpeakerAligner:
         for nxt in segments[1:]:
             same_speaker = nxt["speaker"] == current["speaker"]
             gap = nxt["start"] - current["end"]
+            cur_dur = float(current["end"]) - float(current["start"])
+            cur_text = (current.get("text") or "").rstrip()
+            ends_sentence = bool(cur_text) and cur_text[-1] in ".?!"
+            should_split_paragraph = (
+                (ends_sentence and cur_dur >= max_turn_sec)
+                or (ends_sentence and cur_dur >= pause_split_after_sec and gap >= pause_split_gap_sec)
+                or (cur_dur >= hard_max_turn_sec)
+            )
 
-            if same_speaker and gap <= max_gap:
+            if same_speaker and gap <= max_gap and not should_split_paragraph:
                 current["end"] = nxt["end"]
                 current["text"] = current["text"].rstrip() + " " + nxt["text"].lstrip()
                 if "words" in current and "words" in nxt:

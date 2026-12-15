@@ -17,6 +17,7 @@ import torch
 
 from deeper_dhamma.config import ARCHIVE_DIR, DEFAULT_FEED, VOICEPRINTS_DB_PATH
 from deeper_dhamma.catalog import (
+    CATALOG_DISCOVERY_VERSION,
     KNOWN_TEACHERS,
     determine_era,
     extract_recording_year,
@@ -34,16 +35,19 @@ LEGACY_SLUG_MAP: Dict[str, Tuple[str, str]] = {
 
 
 def compute_known_teachers_signature() -> str:
-    """Returns a deterministic SHA-256 digest of the canonical KNOWN_TEACHERS registry."""
-    payload = [
-        [
-            t["slug"],
-            t["display_name"],
-            t.get("default_role", "monastic_primary"),
-            list(t.get("patterns", ())),
-        ]
-        for t in KNOWN_TEACHERS
-    ]
+    """Returns a deterministic SHA-256 digest of the canonical KNOWN_TEACHERS registry and discovery rules."""
+    payload = {
+        "discovery_version": CATALOG_DISCOVERY_VERSION,
+        "known_teachers": [
+            [
+                t["slug"],
+                t["display_name"],
+                t.get("default_role", "monastic_primary"),
+                list(t.get("patterns", ())),
+            ]
+            for t in KNOWN_TEACHERS
+        ],
+    }
     encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 

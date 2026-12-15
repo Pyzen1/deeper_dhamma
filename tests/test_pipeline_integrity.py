@@ -437,3 +437,52 @@ def test_process_file_excludes_zero_speech_episode_and_respects_force(tmp_path):
         res_force = pipe.process_file(audio_path=audio_file, force=True, export_words_blob=False, show_progress=False)
         assert res_force["status"] == "excluded"
         mock_transcriber.return_value.transcribe.assert_called_once()
+
+
+def test_speaker_aligner_paragraph_splits_and_brahmavamso_cleanup():
+    """
+    Verifies _merge_consecutive_turns splits long continuous same-speaker turns at
+    sentence boundaries (>= 90s), pause-assisted boundaries (>= 60s + gap >= 0.9s),
+    and the 150s hard ceiling without dropping any words or timings, plus
+    postprocessor normalization of 'Ajahn Brahm of Amso'.
+    """
+    from deeper_dhamma.postprocess import TranscriptPostProcessor
+
+    aligner = SpeakerAligner.__new__(SpeakerAligner)
+
+    # 1. >= 90s sentence boundary split
+    segs_90 = [
+        {"start": 0.0, "end": 50.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "First half without stop", "words": [{"word": "First", "start": 0.0, "end": 0.5}]},
+        {"start": 50.2, "end": 95.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "finishes sentence.", "words": [{"word": "finishes", "start": 50.2, "end": 50.7}]},
+        {"start": 95.2, "end": 120.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Second paragraph begins.", "words": [{"word": "Second", "start": 95.2, "end": 95.7}]},
+    ]
+    merged_90 = aligner._merge_consecutive_turns(segs_90, max_gap=2.0)
+    assert len(merged_90) == 2
+    assert sum(len(t["words"]) for t in merged_90) == 3
+    assert merged_90[0]["text"].endswith("finishes sentence.")
+    assert merged_90[1]["text"] == "Second paragraph begins."
+
+    # 2. >= 60s with >= 0.9s gap sentence split
+    segs_60 = [
+        {"start": 0.0, "end": 65.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Sentence done.", "words": [{"word": "Sentence", "start": 0.0, "end": 0.5}]},
+        {"start": 66.0, "end": 80.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Next thought.", "words": [{"word": "Next", "start": 66.0, "end": 66.5}]},
+    ]
+    merged_60 = aligner._merge_consecutive_turns(segs_60, max_gap=2.0)
+    assert len(merged_60) == 2
+
+    # 3. Hard ceiling >= 150s unpunctuated split
+    segs_150 = [
+        {"start": 0.0, "end": 155.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Long unpunctuated stream", "words": [{"word": "Long", "start": 0.0, "end": 0.5}]},
+        {"start": 155.1, "end": 170.0, "speaker": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "still continuing", "words": [{"word": "still", "start": 155.1, "end": 155.5}]},
+    ]
+    merged_150 = aligner._merge_consecutive_turns(segs_150, max_gap=2.0)
+    assert len(merged_150) == 2
+    assert sum(len(t["words"]) for t in merged_150) == 2
+
+    # 4. Phonetic collocation rule
+    proc = TranscriptPostProcessor()
+    cleaned, _ = proc.process_segments([
+        {"start": 0.0, "end": 5.0, "speaker": "unknown_47", "speaker_display": "Unknown 47", "text": "On making a mistake, Ajahn Brahm of Amso is the abbot."}
+    ])
+    assert "Ajahn Brahmavamso" in cleaned[0]["text"]
+    assert "of Amso" not in cleaned[0]["text"]

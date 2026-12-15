@@ -144,8 +144,15 @@ def cmd_voiceprints(args):
         return
 
     if getattr(args, "list_unknowns", False):
+        from deeper_dhamma.catalog import identify_primary_teacher, suggest_speaker_from_title
+
         tdb = TranscriptDatabase()
         vp_db = VoiceprintDatabase()
+        known_enrolled_slugs = {
+            g["teacher_slug"]
+            for g in vp_db.load_gallery(era=None)
+            if g.get("role") != "unknown_speaker"
+        }
         db_unks = {u["slug"]: u for u in tdb.list_unknown_speakers()}
         vp_unks = {u["slug"]: u for u in vp_db.list_unknown_speakers()}
         all_slugs = sorted(
@@ -156,6 +163,24 @@ def cmd_voiceprints(args):
         if not all_slugs:
             print("    (None enrolled yet.)\n")
             return
+        stem_title_map = {}
+        pipe_db = getattr(tdb, "pipeline_db", None)
+        if pipe_db is not None and hasattr(pipe_db, "_get_connection"):
+            try:
+                with pipe_db._get_connection() as pconn:
+                    for stem_val, title_val in pconn.execute(
+                        """
+                        SELECT af.filename_stem, es.title
+                        FROM archive_files af
+                        JOIN episode_states es ON es.archive_file_id = af.id
+                        WHERE es.title IS NOT NULL AND es.title != '';
+                        """
+                    ).fetchall():
+                        if stem_val and title_val:
+                            stem_title_map[str(stem_val)] = str(title_val)
+            except Exception:
+                pass
+
         for slug in all_slugs:
             du = db_unks.get(slug, {})
             vu = vp_unks.get(slug, {})
@@ -164,8 +189,32 @@ def cmd_voiceprints(args):
             seg_cnt = du.get("segment_count", 0)
             vp_cnt = vu.get("sample_count", 0)
             print(f"  - {slug:<14} ({disp}): {ep_cnt} episode(s), {seg_cnt} segment(s), {vp_cnt} voiceprint(s)")
-            for ep in du.get("episodes", [])[:3]:
+            episodes = du.get("episodes", [])
+            for ep in episodes[:3]:
                 print(f"      * [{ep['id']}] {ep['title']}")
+
+            candidate_titles = []
+            for sf in vu.get("sample_files", []):
+                sf_stem = Path(sf).stem
+                candidate_titles.append(stem_title_map.get(sf_stem) or sf_stem.replace("_", " "))
+            for ep in episodes:
+                candidate_titles.append(ep.get("title", ""))
+
+            suggestion = None
+            for cand_title in candidate_titles:
+                cand = suggest_speaker_from_title(cand_title)
+                if not cand:
+                    continue
+                cand_slug, _ = identify_primary_teacher(cand)
+                if cand_slug in known_enrolled_slugs:
+                    continue
+                suggestion = cand
+                break
+            if suggestion and suggestion.lower() != disp.lower() and suggestion != "Unknown Teacher":
+                print(
+                    f"      -> suggested: {suggestion}  "
+                    f'(run: python main.py voiceprints --identify {slug} --name "{suggestion}")'
+                )
         print()
         return
 

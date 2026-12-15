@@ -104,7 +104,7 @@ class PromptSteeringPolicy:
 
     mode: str = "persistent"
     enrich_from_title: bool = True
-    frame_as_prose: bool = False
+    frame_as_prose: bool = True
     max_terms: int = 30
 
     def __post_init__(self) -> None:

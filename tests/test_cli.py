@@ -841,24 +841,40 @@ def test_cli_voiceprints_list_unknowns_and_identify(capsys):
     with patch("deeper_dhamma.cli.TranscriptDatabase") as mock_tdb_cls, \
          patch("deeper_dhamma.voiceprints.VoiceprintDatabase") as mock_vp_cls:
         mock_tdb = mock_tdb_cls.return_value
+        mock_tdb.pipeline_db = None
         mock_vp = mock_vp_cls.return_value
+        mock_vp.load_gallery.return_value = [
+            {"teacher_slug": "ajahn_brahm", "role": "monastic_primary"}
+        ]
         mock_tdb.list_unknown_speakers.return_value = [
             {
                 "slug": "unknown_1",
                 "display_name": "Unknown 1",
                 "episode_count": 2,
                 "segment_count": 15,
-                "episodes": [{"id": "pb1", "title": "Guest Talk"}],
-            }
+                "episodes": [{"id": "pb1", "title": "Dharma in Daily Life | Glenda Lee"}],
+            },
+            {
+                "slug": "unknown_2",
+                "display_name": "Unknown 2",
+                "episode_count": 1,
+                "segment_count": 1,
+                "episodes": [{"id": "pb2", "title": "On Making A Mistake | Ajahn Brahm | 1990"}],
+            },
         ]
         mock_vp.list_unknown_speakers.return_value = [
-            {"slug": "unknown_1", "display_name": "Unknown 1", "sample_count": 3, "eras": ["2015_2026"], "sample_files": ["a.mp3"]}
+            {"slug": "unknown_1", "display_name": "Unknown 1", "sample_count": 3, "eras": ["2015_2026"], "sample_files": ["a.mp3"]},
+            {"slug": "unknown_2", "display_name": "Unknown 2", "sample_count": 1, "eras": ["1997_2003"], "sample_files": ["b.mp3"]},
         ]
 
         main(["voiceprints", "--list-unknowns"])
         out = capsys.readouterr().out
         assert "unknown_1" in out
-        assert "Guest Talk" in out
+        assert "Dharma in Daily Life | Glenda Lee" in out
+        assert 'suggested: Glenda Lee' in out
+        assert '--identify unknown_1 --name "Glenda Lee"' in out
+        # Already-enrolled known speaker (Ajahn Brahm) must not be falsely suggested for unknown_2
+        assert "suggested: Ajahn Brahm" not in out
 
         mock_tdb.rename_speaker.return_value = {
             "old_slug": "unknown_1",

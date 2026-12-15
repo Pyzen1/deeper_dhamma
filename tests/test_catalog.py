@@ -220,3 +220,72 @@ def test_identify_bswa_teachers_diacritics_and_pali_false_positive_guards():
     assert identify_primary_teacher("The Patipada of Practice | Guided Talk") == ("unknown_teacher", "Unknown Teacher")
     assert identify_primary_teacher("Nirodha and Cessation | Friday Evening") == ("unknown_teacher", "Unknown Teacher")
     assert identify_primary_teacher("On Viveka (Seclusion) | Meditation") == ("unknown_teacher", "Unknown Teacher")
+
+
+def test_dynamic_monastic_discovery_suggestions_and_indonesian_filter():
+    """Verifies Tier 1 dynamic monastic extraction, Indonesian exclusion, and Tier 2 lay suggestions."""
+    from deeper_dhamma.catalog import (
+        extract_dynamic_monastic_teachers,
+        identify_all_teachers,
+        identify_primary_teacher,
+        is_english_talk,
+        suggest_speaker_from_title,
+    )
+
+    # Canonical BSWA additions
+    assert identify_primary_teacher("Blessings | Ajahn Brahn") == ("ajahn_brahm", "Ajahn Brahm")
+    assert identify_primary_teacher("Change Happens | Ajahn Appi") == ("ajahn_appicchato", "Ajahn Appicchato")
+    assert identify_primary_teacher("Five Spiritual Faculties | Ajahn Jagaro | 22 March 1992") == ("ajahn_jagaro", "Ajahn Jagaro")
+    assert identify_primary_teacher("Bhante Pasado | Escape The Pressure") == ("venerable_pasado", "Venerable Pasado")
+    assert identify_primary_teacher("Bhante Arranavihari | Peaceful Meditation") == ("bhante_aranavihari", "Bhante Aranavihari")
+
+    # Tier 1 dynamic single-word and two-word monastics
+    assert identify_primary_teacher("Cultivating the One that Knows | Ajahn Cattamalo | 17 January 2026") == ("ajahn_cattamalo", "Ajahn Cattamalo")
+    assert identify_primary_teacher("Loving Kindness | Sayalay Sabbamitta | The Boundless Meditation Group") == ("sayalay_sabbamitta", "Sayalay Sabbamitta")
+    assert identify_primary_teacher("Meditating with Wisdom | Ajahn Yiu") == ("ajahn_yiu", "Ajahn Yiu")
+    assert identify_primary_teacher("Knowing Your True Nature | Bhante Nyaninda") == ("bhante_nyaninda", "Bhante Nyaninda")
+    assert identify_primary_teacher("What Is Mindfulness | Venerable Damita") == ("venerable_damita", "Venerable Damita")
+    assert identify_primary_teacher("Laughing Wisdom | Venerable Akincana") == ("venerable_akincana", "Venerable Akincana")
+    assert identify_primary_teacher("Dhammaloka Book Club: \u201dEverything Arises, Everything Falls Away\u201d | Ven Vippassako") == ("venerable_vippassako", "Venerable Vippassako")
+    assert identify_primary_teacher("Finding Peace Amidst War | Bhante Thithidhammo") == ("bhante_thithidhammo", "Bhante Thithidhammo")
+    assert identify_primary_teacher("The Life and Legacy of Master Hsing Yun | Venerable Juefang") == ("venerable_juefang", "Venerable Juefang")
+    assert identify_primary_teacher("The Heart That Knows Generosity | Ajahn Katapunno") == ("ajahn_katapunno", "Ajahn Katapunno")
+    assert identify_primary_teacher("Venerable JR | Preparing For Meditation") == ("venerable_jr", "Venerable JR")
+    assert identify_primary_teacher("Friday Night Guided Meditation | Rev Sr Visuddha | 9 August 2013") == ("rev_sr_visuddha", "Rev. Sr. Visuddha")
+    assert identify_primary_teacher("Noble Eightfold Path | Venerable Fa Xun") == ("venerable_fa_xun", "Venerable Fa Xun")
+    assert identify_primary_teacher("Greed | Venerable Thubten Drolma") == ("venerable_thubten_drolma", "Venerable Thubten Drolma")
+    assert identify_primary_teacher("How To Approach Our Fear Of Missing Out | Venerable Robina Courtin") == ("venerable_robina_courtin", "Venerable Robina Courtin")
+    assert identify_primary_teacher("Bhikkhu Bodhi's Message to Opening of the 9th GCB in Perth") == ("bhikkhu_bodhi", "Bhikkhu Bodhi")
+    assert identify_all_teachers("Peace in a Conflicted World | Ayya Medhanandi and Ayya Nimmala | 9 November 2024") == [
+        ("ayya_medhanandi", "Ayya Medhanandi"),
+        ("ayya_nimmala", "Ayya Nimmala"),
+    ]
+
+    # False-positive guards
+    assert identify_primary_teacher("International Bhikkhuni Day 2023 | Sakyadhita WA Group") == ("unknown_teacher", "Unknown Teacher")
+    assert identify_primary_teacher("Courageous Decision-Making: Bhikkhuni Ordination | 23 October 2009") == ("unknown_teacher", "Unknown Teacher")
+    assert identify_primary_teacher("Venerable's Speaking on Mindfulness at Berkeley Buddhist Temple") == ("unknown_teacher", "Unknown Teacher")
+    assert extract_dynamic_monastic_teachers("Teachings of Ajahn Chah") == []
+    assert identify_primary_teacher("Stories of Venerable Sariputta") == ("unknown_teacher", "Unknown Teacher")
+    assert identify_primary_teacher("2020-01-16_venerable_pannavuddho_working_to_be_a_better_person.mp3") == (
+        "venerable_pannavuddho",
+        "Venerable Pannavuddho",
+    )
+    # Known tail deduplication prevents duplicate dynamic entry alongside Ayya Tathaaloka
+    assert identify_all_teachers("Restoring the Sangha - Ayya Tathaloka") == [("ayya_tathaaloka", "Ayya Tathaaloka")]
+    assert extract_dynamic_monastic_teachers("") == []
+
+    # Indonesian non-English filter
+    assert is_english_talk("Exemplary Life of a Forest Monk (in Indonesian Language) | Ehipassiko Foundation") is False
+
+    # Tier 2 lay-guest suggestions
+    assert suggest_speaker_from_title("Guest Speaker Dr Geoff Gallop | 24 August 2018") == "Dr Geoff Gallop"
+    assert suggest_speaker_from_title("Guest Speaker Dr. David Joske | 28 September  2018") == "Dr. David Joske"
+    assert suggest_speaker_from_title("Dharma in Daily Life | Glenda Lee") == "Glenda Lee"
+    assert suggest_speaker_from_title("Chris Lafrentz | Breath Meditation | The Armadale Meditation Group") == "Chris Lafrentz"
+    assert suggest_speaker_from_title("Interview with Maureen Barton - BSWA 50th Anniversary Edition | 4 June 2023") == "Maureen Barton"
+    assert suggest_speaker_from_title("Buddhist Compassion Relief | Dr Lydia See | Tzu Chi Foundation | 11 October 2024") == "Dr Lydia See"
+    assert suggest_speaker_from_title("Mahaparinibbana Sutta | Sylvia Bay | 24 November 2024") == "Sylvia Bay"
+    assert suggest_speaker_from_title("Community Night | 16 August 2019") is None
+    assert suggest_speaker_from_title("Courageous Decision-Making: Bhikkhuni Ordination | 23 October 2009") is None
+    assert suggest_speaker_from_title("2006 Nepal and India Pilgrimage - 03") is None

@@ -21,11 +21,11 @@ from deeper_dhamma.prompt_policy import (
 
 
 def test_prompt_steering_policy_defaults_and_validation():
-    """Verifies promoted Stage 1b defaults and strict validation."""
+    """Verifies promoted Stage 1b + prose-framing defaults and strict validation."""
     policy = PromptSteeringPolicy()
     assert policy.mode == "persistent"
     assert policy.enrich_from_title is True
-    assert policy.frame_as_prose is False
+    assert policy.frame_as_prose is True
     assert policy.max_terms == 30
     assert DEFAULT_PROMPT_POLICY == policy
 
@@ -36,23 +36,22 @@ def test_prompt_steering_policy_defaults_and_validation():
 
 
 def test_format_and_resolve_whisper_prompt_kwargs():
-    """Verifies routing across persistent default, initial_only rollback, prose framing, and overrides."""
+    """Verifies routing across persistent prose-framed default, unframed option, initial_only rollback, and overrides."""
     prompt = "Ajahn Brahm, jhana, samadhi"
+    framed = "Dhamma talk discussing Ajahn Brahm, jhana, samadhi."
 
-    # Promoted default persistent routes via hotwords with initial_prompt=None
-    assert resolve_whisper_prompt_kwargs(prompt, None, PromptSteeringPolicy()) == (None, prompt)
+    # Promoted default persistent routes via hotwords with initial_prompt=None and prose framing
+    assert format_steering_prompt(prompt, PromptSteeringPolicy()) == framed
+    assert resolve_whisper_prompt_kwargs(prompt, None, PromptSteeringPolicy()) == (None, framed)
+
+    # Explicit unframed persistent rollback
+    p_unframed = PromptSteeringPolicy(mode="persistent", frame_as_prose=False)
+    assert format_steering_prompt(prompt, p_unframed) == prompt
+    assert resolve_whisper_prompt_kwargs(prompt, None, p_unframed) == (None, prompt)
 
     # Explicit rollback to initial_only preserves legacy window-0 behavior
     p_initial = PromptSteeringPolicy(mode="initial_only", enrich_from_title=False)
     assert resolve_whisper_prompt_kwargs(prompt, None, p_initial) == (prompt, None)
-
-    # Prose framing wraps terms only when persistent or formatted directly
-    p_prose = PromptSteeringPolicy(mode="persistent", frame_as_prose=True)
-    assert format_steering_prompt(prompt, p_prose) == "Dhamma talk discussing Ajahn Brahm, jhana, samadhi."
-    assert resolve_whisper_prompt_kwargs(prompt, None, p_prose) == (
-        None,
-        "Dhamma talk discussing Ajahn Brahm, jhana, samadhi.",
-    )
 
     # Explicit hotwords override is always respected
     assert resolve_whisper_prompt_kwargs(prompt, "explicit term", PromptSteeringPolicy()) == (prompt, "explicit term")
@@ -104,6 +103,16 @@ def test_transcriber_prompt_policy_routing():
         tr_default = Transcriber(model_size="tiny", device="cpu", compute_type="float32")
         tr_default.transcribe(dummy_audio, prompt="jhana, samadhi", show_progress=False)
         assert mock_model.transcribe.call_args.kwargs["initial_prompt"] is None
+        assert mock_model.transcribe.call_args.kwargs["hotwords"] == "Dhamma talk discussing jhana, samadhi."
+
+        tr_unframed = Transcriber(
+            model_size="tiny",
+            device="cpu",
+            compute_type="float32",
+            prompt_policy=PromptSteeringPolicy(mode="persistent", frame_as_prose=False),
+        )
+        tr_unframed.transcribe(dummy_audio, prompt="jhana, samadhi", show_progress=False)
+        assert mock_model.transcribe.call_args.kwargs["initial_prompt"] is None
         assert mock_model.transcribe.call_args.kwargs["hotwords"] == "jhana, samadhi"
 
         tr_rollback = Transcriber(
@@ -142,7 +151,7 @@ def test_transcriber_prompt_policy_routing():
         )
         mock_prep.assert_called_once()
         assert mock_prep.call_args.kwargs["active_prompt"] is None
-        assert mock_prep.call_args.kwargs["hotwords"] == "jhana, samadhi"
+        assert mock_prep.call_args.kwargs["hotwords"] == "Dhamma talk discussing jhana, samadhi."
 
 
 def test_cli_prompt_mode_flag_parsing():

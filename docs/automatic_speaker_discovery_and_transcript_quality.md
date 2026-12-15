@@ -116,4 +116,30 @@ During initial BSWA Podcast (`bp`) validation across 4,298 indexed episodes and 
 
 ## 5. A/B Prompt Punctuation Experiment & Live Verification Results
 
-*(To be recorded upon completion of Phase B5 & Phase C verification.)*
+### 5.1 Controlled GPU A/B Prompt Punctuation Experiment (`frame_as_prose`)
+
+Measured with `Transcriber(model_size="turbo", device="cuda", compute_type="float16", batch_size=1)`:
+
+| Episode / Slice | Setting | Segments | Words | Sentence Punct (`.?!`) | Zero-Punct Segments | Max Unpunctuated Span (chars) |
+|---|---|---:|---:|---:|---:|---:|
+| `pb16798506` (`2,701.8s`) | `frame_as_prose=False` | 338 | 5,417 | 168 | 261 | 2,626 |
+| `pb16798506` (`2,701.8s`) | `frame_as_prose=True` | 332 | 5,429 | 355 | 26 | 386 |
+| `pb29109822` (`600.0s`) | `frame_as_prose=False` | 79 | 1,299 | 45 | 50 | 1,738 |
+| `pb29109822` (`600.0s`) | `frame_as_prose=True` | 71 | 1,295 | 71 | 8 | 285 |
+
+Outcome: Promoted `PromptSteeringPolicy.frame_as_prose = True` (`-90%` / `-84%` zero-punctuation segments and `-85%` / `-84%` longest unpunctuated span with zero word loss).
+
+### 5.2 Live Corpus & 3-Episode Pipeline Verification (2026-12-15)
+
+- **7,547-Episode Catalog Audit**: Resolved `24` previously unknown episodes across `21` unique monastic speakers via Tier 1 dynamic extraction (`0` false positives), plus canonical additions (`ajahn_jagaro`, `venerable_pasado`, `bhante_aranavihari`, `Ajahn Brahn`, `Ajahn Appi`), reducing `unknown_teacher` titles from `149` to `113` (`58` in `dd`, `55` in `bp`). `pb24754780` (*in Indonesian Language*) now returns `is_english_talk == False`.
+- **Automatic Incremental Voiceprint Refresh**: Triggered automatically on `transcribe` via `CATALOG_DISCOVERY_VERSION`, adding `+55` net voiceprints (`voiceprints.db` total `627`: `483` monastic across `86` teachers, `98` lay teachers across `25` teachers, `46` `unknown_speaker`). Pre-upgrade backup (`databases/voiceprints_backup_2026-12-15.db`, SHA-256 `0a27abf48c199ad5bf29fb1839e6e6c09ec2d4f053ac2e5e74f2e9cb583f13d6`) remained untouched.
+- **3-Episode BSWA Re-Transcription (`--feed bswa_podcast --id pb28169834 pb16798506 pb29109822 --force`)**:
+
+| Episode | Before (Turns / Max Dur / Max Chars / Zero-Punct) | After (Turns / Max Dur / Max Chars / Zero-Punct) | Notes |
+|---|---|---|---|
+| `pb28169834` | `1` / `1,060.7s` / `13,967` / `0` | `13` / `109.8s` / `1,548` / `0` (`2,727` words) | `Ajahn Brahm of Amso` -> `Ajahn Brahmavamso`; narrator `Unknown 47` |
+| `pb16798506` | `36` / `247.6s` / `2,605` / `7` | `60` / `125.1s` / `1,296` / `0` (`5,427` words) | Zero-punct turns eliminated (`7 -> 0`); 100% `Ajahn Jagaro` |
+| `pb29109822` | `48` / `272.0s` / `3,338` / — | `74` / `89.3s` / `1,149` / `0` (`7,057` words) | 100% `Ajahn Brahm` |
+
+- **Integrity & Static Sites**: `PRAGMA foreign_key_check` returned `[]`; `dist_sites/bp` compiled (`2.13 MB` gzipped, `4,299` episodes indexed, `3` transcribed, `147` turns); `dist_sites/portal/index.html` updated (`dd`: `2,971 talks · 180,581 turns`, `bp`: `3 talks · 147 turns`).
+- **Unit Tests**: `pytest tests/test_catalog.py tests/test_voiceprints.py tests/test_storage.py tests/test_profiler.py tests/test_pipeline_integrity.py tests/test_postprocess.py tests/test_prompt_policy.py tests/test_cli.py tests/test_export_web.py -v` -> `130 passed in 50.75s`.

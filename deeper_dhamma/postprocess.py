@@ -110,6 +110,16 @@ COLLOCATION_RULES: List[Dict] = [
     },
     {
         "pattern": re.compile(
+            r"\bajahn\s+brahm\s+of\s+amso\b",
+            re.IGNORECASE,
+        ),
+        "replacement": "Ajahn Brahmavamso",
+        "category": "monastic_name",
+        "explanation": "Forest Sangha monastic name ('Ajahn Brahm of Amso' -> 'Ajahn Brahmavamso')",
+        "context_requirement": None,
+    },
+    {
+        "pattern": re.compile(
             r"(?<!\bmountain\s)(?<!\bshooting\s)(?<!\bgolf\s)(?<!\bdriving\s)"
             r"(?<!\bprice\s)(?<!\blong\s)(?<!\bshort\s)"
             r"\b(?:range|reigns?|reins|vains|veins|rayns|vanes)\s+(retreats?)\b",
