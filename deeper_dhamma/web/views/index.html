@@ -8,7 +8,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://deeperdhamma.com/">
   <meta property="og:title" content="Deeper Dhamma — Unofficial BSWA Audio Archive, Study Tool & Pali Lexicon">
-  <meta property="og:description" content="Independent community study tool and unofficial BSWA audio archive (not affiliated with or endorsed by the BSWA). Search transcripts with sub-second word synchronization, stream 2,971 English monastic talks from Podbean, and compare 2,482 canonical Pali terms.">
+  <meta property="og:description" content="{{og_description_text}}">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Deeper Dhamma — Unofficial BSWA Audio Archive & Study Tool">
   <meta name="twitter:description" content="Unofficial BSWA audio archive and independent Theravada Buddhist transcript search, synchronized audio reader, and comparative Pali lexicon.">
@@ -574,7 +574,7 @@
           <div class="empty-icon empty-icon-art" aria-hidden="true">
             <img src="/static/icons/lotus_pink.svg?v={{db_version}}" alt="">
           </div>
-          <h2 id="search-empty-heading">Search 2,971 English Theravada Teachings</h2>
+          <h2 id="search-empty-heading">{{search_empty_heading_text}}</h2>
           <p>Instant zero-copy search across high-accuracy Whisper transcripts. Click any speech segment to stream directly from Podbean at that precise second.</p>
           <div class="example-chips" id="example-queries">
             <span>Try searching:</span>
@@ -1156,8 +1156,8 @@
               </p>
             </div>
             <div class="about-hero-chips">
-              <span class="about-chip" id="about-talks-chip"><span class="chip-icon">🪷</span> 2,971 English Monastic Talks</span>
-              <span class="about-chip"><span class="chip-icon">⏱️</span> 1994 – Present Audio Heritage</span>
+              <span class="about-chip" id="about-talks-chip" data-pending="{{about_talks_pending_flag}}"><span class="chip-icon">🪷</span> {{about_talks_chip_text}}</span>
+              <span class="about-chip"><span class="chip-icon">⏱️</span> {{about_era_chip_text}}</span>
               <span class="about-chip"><span class="chip-icon">📖</span> 2,482 Pali Lexicon Terms</span>
               <span class="about-chip"><span class="chip-icon">⚡</span> Sub-5ms Client-Side Search</span>
               <span class="about-chip"><span class="chip-icon">🔒</span> Privacy-Focused (Anonymous Diagnostics Only)</span>
@@ -1171,7 +1171,7 @@
               <div class="about-disclaimer-body">
                 <h3 class="about-disclaimer-title">Unofficial &amp; Independent Community Project</h3>
                 <p>
-                  <strong>Deeper Dhamma</strong> (<code>deeperdhamma.com</code>) is an independent, volunteer-built study tool and unofficial BSWA audio transcript archive. It is <strong>not officially affiliated with, operated by, or endorsed by the Buddhist Society of Western Australia (BSWA)</strong>.
+                  {{about_disclaimer_brand_html}} is an independent, volunteer-built study tool and unofficial BSWA audio transcript archive. It is <strong>not officially affiliated with, operated by, or endorsed by the Buddhist Society of Western Australia (BSWA)</strong>.
                 </p>
                 <p>
                   All audio recordings remain the copyright of the BSWA and are streamed directly from the BSWA’s Podbean feed. Transcripts are AI-generated and community-curated for study convenience and may contain transcription errors. For the official archive of teachings, please visit <a href="https://bswa.org/teachings/" target="_blank" rel="noopener noreferrer">www.bswa.org/teachings &nearr;</a>.
@@ -1194,10 +1194,10 @@
                 Founded in 1973 in Perth, the <strong>Buddhist Society of Western Australia (BSWA)</strong> has grown into one of the world's most vibrant centers for early Buddhist monastic training, meditation retreats, and public Dhamma teachings. Over three decades, the monastics of Bodhinyana Monastery, Dhammasara Nuns Monastery, and the Armadale Meditation Centre have offered thousands of Friday evening public talks, weekend Sutta study workshops, and 9-day meditation retreats at Jhana Grove.
               </p>
               <p>
-                Historically recorded onto analog cassettes, digital mini-discs, and MP3 files—and later distributed via the <em>Deeper Dhamma</em> podcast feed on Podbean—these teachings represent an irreplaceable treasure of practical meditation instruction, sutta analysis, and compassionate monastic wisdom.
+                Historically recorded onto analog cassettes, digital mini-discs, and MP3 files—and later distributed via the <em>{{about_heritage_feed_name}}</em> podcast feed on Podbean—these teachings represent an irreplaceable treasure of practical meditation instruction, sutta analysis, and compassionate monastic wisdom.
               </p>
               <p>
-                <strong>Curated English Archive:</strong> The Deeper Dhamma library indexes and transcribes <strong>2,971 unique English-language monastic talks</strong> spanning over thirty years (1994–2026). Non-English translations, untranscribable non-speech recordings (such as unison chanting), duplicate Podbean feed re-uploads, and defunct CDN links have been excluded so search indexes, transcripts, and word alignments stay focused on unique transcribable English oral Dhamma teachings.
+                {{about_curated_prose_html}}
               </p>
               <p>
                 <strong>The Deeper Dhamma Solution:</strong> This platform transforms the entire audio archive into an instant, searchable, studyable knowledge base. Audio streams 1:1 bit-for-bit from official Podbean servers, while every spoken word is mapped in real time to high-precision transcripts, canonical dictionaries, and authoritative source texts.
@@ -1254,13 +1254,7 @@
                       📜 Donate to SuttaCentral ↗
                     </a>
                   </div>
-                  <a href="https://podcast.bswa.org/" target="_blank" rel="noopener noreferrer" class="dana-link-card">
-                    <span class="dana-link-icon">🎙️</span>
-                    <div>
-                      <strong>BSWA Deeper Dhamma Podcast</strong>
-                      <span>Official Podbean audio host for BSWA historical retreats and talks &rarr;</span>
-                    </div>
-                  </a>
+                  {{about_feed_card_html}}
                   <a href="https://bswa.org/teachings/" target="_blank" rel="noopener noreferrer" class="dana-link-card">
                     <span class="dana-link-icon">📚</span>
                     <div>
@@ -1586,15 +1580,11 @@
                 <h2>Notes</h2>
               </div>
               <p class="section-desc">
-                A plain-language guide to how this unofficial study archive of the BSWA Deeper Dhamma podcast collection is organized, deduplicated, transcribed, and prepared for study.
+                {{notes_section_desc}}
               </p>
             </div>
             <div class="about-hero-chips">
-              <span class="about-chip"><span class="chip-icon">📡</span> 3,323 Podcast Feed Entries</span>
-              <span class="about-chip" id="notes-chip-transcribed"><span class="chip-icon">✓</span> 2,971 Unique Transcribed Talks</span>
-              <span class="about-chip" id="notes-chip-hours"><span class="chip-icon">⏱️</span> 3,352.6 Audio Hours</span>
-              <span class="about-chip" id="notes-chip-segments"><span class="chip-icon">💬</span> 177,279 Spoken Turns</span>
-              <span class="about-chip"><span class="chip-icon">💾</span> 100% of Transcribable Talks Indexed</span>
+              {{notes_hero_chips_html}}
             </div>
           </div>
 
@@ -1619,253 +1609,7 @@
 
           <!-- Section 1: Catalog Reconciliation -->
           <section class="about-section" id="notes-sec-catalog">
-            <div class="about-section-header">
-              <span class="about-section-icon">🗂️</span>
-              <div>
-                <h3 class="about-section-title">Why There Are 2,971 Talks Out of 3,323 Podcast Entries</h3>
-                <p class="about-section-subtitle">How the full podcast history reconciles down to every unique transcribable English talk</p>
-              </div>
-            </div>
-            <div class="about-card about-prose-card">
-              <p>
-                Every transcribable English talk preserved in the local audio archive (<strong>2,971 out of 2,971 talks</strong>, spanning 1994–2026) has been transcribed. The difference between the <strong>3,323</strong> total entries on the BSWA Podbean podcast feed and the <strong>2,971</strong> searchable talks comes from non-English retreats, one unavailable recording, duplicate podcast posts, and untranscribable chanting tracks:
-              </p>
-              <div class="notes-diagram-card">
-                <svg class="notes-diagram-svg notes-diagram-svg--desktop" viewBox="0 0 900 560" role="img" aria-label="Catalog reconciliation diagram from 3,323 Podbean feed entries to 2,971 transcribed talks" xmlns="http://www.w3.org/2000/svg">
-                  <defs>
-                    <linearGradient id="notesStageGrad" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#172238" />
-                      <stop offset="100%" stop-color="#11192b" />
-                    </linearGradient>
-                    <linearGradient id="notesFinalGrad" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#112826" />
-                      <stop offset="100%" stop-color="#0f1c29" />
-                    </linearGradient>
-                    <linearGradient id="notesBranchGrad" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#161f33" />
-                      <stop offset="100%" stop-color="#111827" />
-                    </linearGradient>
-                  </defs>
-
-                  <!-- Stage 1: Raw Catalog -->
-                  <rect x="20" y="18" width="452" height="72" rx="12" fill="url(#notesStageGrad)" stroke="rgba(148,163,184,0.28)" stroke-width="1.2" />
-                  <text x="40" y="44" fill="#f8fafc" font-size="14.5" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">BSWA Podbean Podcast Feed</text>
-                  <text x="40" y="66" fill="#94a3b8" font-size="12" font-family="Plus Jakarta Sans, system-ui, sans-serif">All published episodes on the feed</text>
-                  <rect x="374" y="37" width="82" height="34" rx="17" fill="rgba(245,158,11,0.14)" stroke="rgba(245,158,11,0.45)" stroke-width="1.2" />
-                  <text x="415" y="54" text-anchor="middle" dominant-baseline="central" fill="#fbbf24" font-size="14.5" font-weight="800" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">3,323</text>
-
-                  <!-- Connector 1 + Exclusion 1 (-72) -->
-                  <line x1="246" y1="90" x2="246" y2="141" stroke="#f59e0b" stroke-width="2" />
-                  <polygon points="240,139 252,139 246,149" fill="#f59e0b" />
-                  <line x1="246" y1="120" x2="516" y2="120" stroke="rgba(148,163,184,0.55)" stroke-width="1.5" stroke-dasharray="4 3" />
-                  <polygon points="514,115.5 523,120 514,124.5" fill="#94a3b8" />
-                  <circle cx="246" cy="120" r="3.5" fill="#f59e0b" />
-                  <rect x="524" y="92" width="356" height="56" rx="10" fill="url(#notesBranchGrad)" stroke="rgba(244,63,94,0.34)" stroke-width="1.1" />
-                  <rect x="538" y="107" width="46" height="26" rx="6" fill="rgba(244,63,94,0.15)" stroke="rgba(244,63,94,0.4)" stroke-width="1" />
-                  <text x="561" y="120" text-anchor="middle" dominant-baseline="central" fill="#fda4af" font-size="12" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">-72</text>
-                  <text x="596" y="114" fill="#f8fafc" font-size="12.5" font-weight="600" font-family="Plus Jakarta Sans, system-ui, sans-serif">Non-English Talks Excluded</text>
-                  <text x="596" y="133" fill="#94a3b8" font-size="11.2" font-family="Plus Jakarta Sans, system-ui, sans-serif">13 Thai retreats · 59 Sinhalese translations</text>
-
-                  <!-- Stage 2: English In-Scope -->
-                  <rect x="20" y="150" width="452" height="72" rx="12" fill="url(#notesStageGrad)" stroke="rgba(148,163,184,0.28)" stroke-width="1.2" />
-                  <text x="40" y="176" fill="#f8fafc" font-size="14.5" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">English Talks in Scope</text>
-                  <text x="40" y="198" fill="#94a3b8" font-size="12" font-family="Plus Jakarta Sans, system-ui, sans-serif">Focused on English-language teachings</text>
-                  <rect x="374" y="169" width="82" height="34" rx="17" fill="rgba(245,158,11,0.14)" stroke="rgba(245,158,11,0.45)" stroke-width="1.2" />
-                  <text x="415" y="186" text-anchor="middle" dominant-baseline="central" fill="#fbbf24" font-size="14.5" font-weight="800" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">3,251</text>
-
-                  <!-- Connector 2 + Exclusion 2 (-1) -->
-                  <line x1="246" y1="222" x2="246" y2="273" stroke="#f59e0b" stroke-width="2" />
-                  <polygon points="240,271 252,271 246,281" fill="#f59e0b" />
-                  <line x1="246" y1="252" x2="516" y2="252" stroke="rgba(148,163,184,0.55)" stroke-width="1.5" stroke-dasharray="4 3" />
-                  <polygon points="514,247.5 523,252 514,256.5" fill="#94a3b8" />
-                  <circle cx="246" cy="252" r="3.5" fill="#f59e0b" />
-                  <rect x="524" y="224" width="356" height="56" rx="10" fill="url(#notesBranchGrad)" stroke="rgba(244,63,94,0.34)" stroke-width="1.1" />
-                  <rect x="538" y="239" width="46" height="26" rx="6" fill="rgba(244,63,94,0.15)" stroke="rgba(244,63,94,0.4)" stroke-width="1" />
-                  <text x="561" y="252" text-anchor="middle" dominant-baseline="central" fill="#fda4af" font-size="12" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">-1</text>
-                  <text x="596" y="246" fill="#f8fafc" font-size="12.5" font-weight="600" font-family="Plus Jakarta Sans, system-ui, sans-serif">Removed from Podcast Host</text>
-                  <text x="596" y="265" fill="#94a3b8" font-size="11.2" font-family="Plus Jakarta Sans, system-ui, sans-serif">2016 March Weekend Retreat (audio unavailable)</text>
-
-                  <!-- Stage 3: Indexed Episodes -->
-                  <rect x="20" y="282" width="452" height="72" rx="12" fill="url(#notesStageGrad)" stroke="rgba(148,163,184,0.28)" stroke-width="1.2" />
-                  <text x="40" y="308" fill="#f8fafc" font-size="14.5" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">Active English Feed Entries</text>
-                  <text x="40" y="330" fill="#94a3b8" font-size="12" font-family="Plus Jakarta Sans, system-ui, sans-serif">Playable listings on the podcast catalog</text>
-                  <rect x="374" y="301" width="82" height="34" rx="17" fill="rgba(245,158,11,0.14)" stroke="rgba(245,158,11,0.45)" stroke-width="1.2" />
-                  <text x="415" y="318" text-anchor="middle" dominant-baseline="central" fill="#fbbf24" font-size="14.5" font-weight="800" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">3,250</text>
-
-                  <!-- Connector 3 + Exclusion 3 (-279) -->
-                  <line x1="246" y1="354" x2="246" y2="427" stroke="#f59e0b" stroke-width="2" />
-                  <polygon points="240,425 252,425 246,435" fill="#f59e0b" />
-                  <line x1="246" y1="395" x2="516" y2="395" stroke="rgba(148,163,184,0.55)" stroke-width="1.5" stroke-dasharray="4 3" />
-                  <polygon points="514,390.5 523,395 514,399.5" fill="#94a3b8" />
-                  <circle cx="246" cy="395" r="3.5" fill="#f59e0b" />
-                  <rect x="524" y="322" width="356" height="136" rx="10" fill="url(#notesBranchGrad)" stroke="rgba(245,158,11,0.34)" stroke-width="1.1" />
-                  <rect x="538" y="334" width="50" height="26" rx="6" fill="rgba(245,158,11,0.16)" stroke="rgba(245,158,11,0.42)" stroke-width="1" />
-                  <text x="563" y="347" text-anchor="middle" dominant-baseline="central" fill="#fbbf24" font-size="12" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">-279</text>
-                  <text x="598" y="347" dominant-baseline="central" fill="#f8fafc" font-size="12.5" font-weight="600" font-family="Plus Jakarta Sans, system-ui, sans-serif">Duplicates &amp; Excluded Chanting</text>
-                  <text x="540" y="378" fill="#cbd5e1" font-size="11.5" font-family="Plus Jakarta Sans, system-ui, sans-serif">• 272 duplicate links to the exact same audio</text>
-                  <text x="540" y="398" fill="#cbd5e1" font-size="11.5" font-family="Plus Jakarta Sans, system-ui, sans-serif">• 4 re-uploaded copies of transcribed talks</text>
-                  <text x="540" y="418" fill="#cbd5e1" font-size="11.5" font-family="Plus Jakarta Sans, system-ui, sans-serif">• 2 chanting tracks not in the archive</text>
-                  <text x="540" y="438" fill="#cbd5e1" font-size="11.5" font-family="Plus Jakarta Sans, system-ui, sans-serif">• 1 group chanting track (no spoken segments)</text>
-
-                  <!-- Stage 4: Canonical Transcribed Library -->
-                  <rect x="20" y="436" width="452" height="106" rx="14" fill="url(#notesFinalGrad)" stroke="#10b981" stroke-width="1.6" />
-                  <text x="40" y="463" fill="#f8fafc" font-size="15" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">Complete Transcribed Library</text>
-                  <text x="40" y="484" fill="#cbd5e1" font-size="12" font-family="Plus Jakarta Sans, system-ui, sans-serif">100% of transcribable talks indexed (1994–2026)</text>
-                  <rect x="374" y="451" width="82" height="34" rx="17" fill="rgba(16,185,129,0.2)" stroke="#10b981" stroke-width="1.3" />
-                  <text id="notes-svg-transcribed" class="notes-svg-transcribed-val" x="415" y="468" text-anchor="middle" dominant-baseline="central" fill="#34d399" font-size="15" font-weight="800" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">2,971</text>
-
-                  <!-- Summary Strip inside Stage 4 -->
-                  <rect x="40" y="499" width="416" height="29" rx="8" fill="rgba(16,185,129,0.1)" stroke="rgba(16,185,129,0.3)" stroke-width="1" />
-                  <text x="248" y="513.5" text-anchor="middle" dominant-baseline="central" fill="#34d399" font-size="12" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">177,279 Spoken Turns · Word-Synced Playback · 3,352.6 hrs</text>
-                </svg>
-
-                <svg class="notes-diagram-svg notes-diagram-svg--mobile" viewBox="0 0 360 796" role="img" aria-label="Catalog reconciliation diagram from 3,323 Podbean feed entries to 2,971 transcribed talks" xmlns="http://www.w3.org/2000/svg">
-                  <defs>
-                    <linearGradient id="notesStageGradMobile" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#172238" />
-                      <stop offset="100%" stop-color="#11192b" />
-                    </linearGradient>
-                    <linearGradient id="notesFinalGradMobile" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#112826" />
-                      <stop offset="100%" stop-color="#0f1c29" />
-                    </linearGradient>
-                    <linearGradient id="notesBranchGradMobile" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#161f33" />
-                      <stop offset="100%" stop-color="#111827" />
-                    </linearGradient>
-                  </defs>
-
-                  <!-- Stage 1: Raw Catalog -->
-                  <rect x="8" y="12" width="344" height="68" rx="12" fill="url(#notesStageGradMobile)" stroke="rgba(148,163,184,0.28)" stroke-width="1.2" />
-                  <text x="22" y="37" fill="#f8fafc" font-size="14" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">BSWA Podbean Podcast Feed</text>
-                  <text x="22" y="58" fill="#94a3b8" font-size="11.5" font-family="Plus Jakarta Sans, system-ui, sans-serif">All published episodes on the feed</text>
-                  <rect x="268" y="29" width="72" height="30" rx="15" fill="rgba(245,158,11,0.14)" stroke="rgba(245,158,11,0.45)" stroke-width="1.2" />
-                  <text x="304" y="44" text-anchor="middle" dominant-baseline="central" fill="#fbbf24" font-size="14" font-weight="800" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">3,323</text>
-
-                  <!-- Connector 1 -> Exclusion 1 (-72) -->
-                  <line x1="180" y1="80" x2="180" y2="99" stroke="#f59e0b" stroke-width="2" />
-                  <polygon points="175,97 185,97 180,105" fill="#f59e0b" />
-                  <rect x="20" y="106" width="320" height="58" rx="10" fill="url(#notesBranchGradMobile)" stroke="rgba(244,63,94,0.34)" stroke-width="1.1" />
-                  <rect x="32" y="122" width="42" height="24" rx="6" fill="rgba(244,63,94,0.15)" stroke="rgba(244,63,94,0.4)" stroke-width="1" />
-                  <text x="53" y="134" text-anchor="middle" dominant-baseline="central" fill="#fda4af" font-size="12" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">-72</text>
-                  <text x="84" y="129" fill="#f8fafc" font-size="12.5" font-weight="600" font-family="Plus Jakarta Sans, system-ui, sans-serif">Non-English Talks Excluded</text>
-                  <text x="84" y="148" fill="#94a3b8" font-size="11" font-family="Plus Jakarta Sans, system-ui, sans-serif">13 Thai retreats · 59 Sinhalese</text>
-
-                  <!-- Connector 1b -> Stage 2 -->
-                  <line x1="180" y1="164" x2="180" y2="183" stroke="#f59e0b" stroke-width="2" />
-                  <polygon points="175,181 185,181 180,189" fill="#f59e0b" />
-
-                  <!-- Stage 2: English In-Scope -->
-                  <rect x="8" y="190" width="344" height="68" rx="12" fill="url(#notesStageGradMobile)" stroke="rgba(148,163,184,0.28)" stroke-width="1.2" />
-                  <text x="22" y="215" fill="#f8fafc" font-size="14" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">English Talks in Scope</text>
-                  <text x="22" y="236" fill="#94a3b8" font-size="11.5" font-family="Plus Jakarta Sans, system-ui, sans-serif">Focused on English-language teachings</text>
-                  <rect x="268" y="207" width="72" height="30" rx="15" fill="rgba(245,158,11,0.14)" stroke="rgba(245,158,11,0.45)" stroke-width="1.2" />
-                  <text x="304" y="222" text-anchor="middle" dominant-baseline="central" fill="#fbbf24" font-size="14" font-weight="800" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">3,251</text>
-
-                  <!-- Connector 2 -> Exclusion 2 (-1) -->
-                  <line x1="180" y1="258" x2="180" y2="277" stroke="#f59e0b" stroke-width="2" />
-                  <polygon points="175,275 185,275 180,283" fill="#f59e0b" />
-                  <rect x="20" y="284" width="320" height="58" rx="10" fill="url(#notesBranchGradMobile)" stroke="rgba(244,63,94,0.34)" stroke-width="1.1" />
-                  <rect x="32" y="300" width="42" height="24" rx="6" fill="rgba(244,63,94,0.15)" stroke="rgba(244,63,94,0.4)" stroke-width="1" />
-                  <text x="53" y="312" text-anchor="middle" dominant-baseline="central" fill="#fda4af" font-size="12" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">-1</text>
-                  <text x="84" y="307" fill="#f8fafc" font-size="12.5" font-weight="600" font-family="Plus Jakarta Sans, system-ui, sans-serif">Removed from Podcast Host</text>
-                  <text x="84" y="326" fill="#94a3b8" font-size="11" font-family="Plus Jakarta Sans, system-ui, sans-serif">2016 Mar Weekend Retreat (unavailable)</text>
-
-                  <!-- Connector 2b -> Stage 3 -->
-                  <line x1="180" y1="342" x2="180" y2="361" stroke="#f59e0b" stroke-width="2" />
-                  <polygon points="175,359 185,359 180,367" fill="#f59e0b" />
-
-                  <!-- Stage 3: Indexed Episodes -->
-                  <rect x="8" y="368" width="344" height="68" rx="12" fill="url(#notesStageGradMobile)" stroke="rgba(148,163,184,0.28)" stroke-width="1.2" />
-                  <text x="22" y="393" fill="#f8fafc" font-size="14" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">Active English Feed Entries</text>
-                  <text x="22" y="414" fill="#94a3b8" font-size="11.5" font-family="Plus Jakarta Sans, system-ui, sans-serif">Playable listings on the podcast catalog</text>
-                  <rect x="268" y="385" width="72" height="30" rx="15" fill="rgba(245,158,11,0.14)" stroke="rgba(245,158,11,0.45)" stroke-width="1.2" />
-                  <text x="304" y="400" text-anchor="middle" dominant-baseline="central" fill="#fbbf24" font-size="14" font-weight="800" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">3,250</text>
-
-                  <!-- Connector 3 -> Exclusion 3 (-279) -->
-                  <line x1="180" y1="436" x2="180" y2="455" stroke="#f59e0b" stroke-width="2" />
-                  <polygon points="175,453 185,453 180,461" fill="#f59e0b" />
-                  <rect x="20" y="462" width="320" height="144" rx="10" fill="url(#notesBranchGradMobile)" stroke="rgba(245,158,11,0.34)" stroke-width="1.1" />
-                  <rect x="32" y="474" width="46" height="24" rx="6" fill="rgba(245,158,11,0.16)" stroke="rgba(245,158,11,0.42)" stroke-width="1" />
-                  <text x="55" y="486" text-anchor="middle" dominant-baseline="central" fill="#fbbf24" font-size="12" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">-279</text>
-                  <text x="88" y="486" dominant-baseline="central" fill="#f8fafc" font-size="12.5" font-weight="600" font-family="Plus Jakarta Sans, system-ui, sans-serif">Duplicates &amp; Excluded Chanting</text>
-                  <text x="32" y="518" fill="#cbd5e1" font-size="11.2" font-family="Plus Jakarta Sans, system-ui, sans-serif">• 272 duplicate links to the same audio</text>
-                  <text x="32" y="538" fill="#cbd5e1" font-size="11.2" font-family="Plus Jakarta Sans, system-ui, sans-serif">• 4 re-uploaded copies of talks</text>
-                  <text x="32" y="558" fill="#cbd5e1" font-size="11.2" font-family="Plus Jakarta Sans, system-ui, sans-serif">• 2 chanting tracks not in archive</text>
-                  <text x="32" y="578" fill="#cbd5e1" font-size="11.2" font-family="Plus Jakarta Sans, system-ui, sans-serif">• 1 group chanting (no spoken speech)</text>
-
-                  <!-- Connector 3b -> Stage 4 -->
-                  <line x1="180" y1="606" x2="180" y2="626" stroke="#f59e0b" stroke-width="2" />
-                  <polygon points="175,624 185,624 180,632" fill="#f59e0b" />
-
-                  <!-- Stage 4: Canonical Transcribed Library -->
-                  <rect x="8" y="634" width="344" height="148" rx="14" fill="url(#notesFinalGradMobile)" stroke="#10b981" stroke-width="1.6" />
-                  <text x="22" y="661" fill="#f8fafc" font-size="14.5" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">Complete Transcribed Library</text>
-                  <text x="22" y="682" fill="#cbd5e1" font-size="11.5" font-family="Plus Jakarta Sans, system-ui, sans-serif">100% of transcribable talks (1994–2026)</text>
-                  <rect x="268" y="648" width="72" height="30" rx="15" fill="rgba(16,185,129,0.2)" stroke="#10b981" stroke-width="1.3" />
-                  <text class="notes-svg-transcribed-val" x="304" y="663" text-anchor="middle" dominant-baseline="central" fill="#34d399" font-size="14.5" font-weight="800" font-family="Plus Jakarta Sans, system-ui, sans-serif" style="font-variant-numeric: tabular-nums;">2,971</text>
-
-                  <!-- Summary Strip inside Stage 4 -->
-                  <rect x="20" y="700" width="320" height="66" rx="8" fill="rgba(16,185,129,0.1)" stroke="rgba(16,185,129,0.3)" stroke-width="1" />
-                  <text x="180" y="722" text-anchor="middle" dominant-baseline="central" fill="#34d399" font-size="12" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">177,279 Spoken Turns</text>
-                  <text x="180" y="746" text-anchor="middle" dominant-baseline="central" fill="#34d399" font-size="12" font-weight="700" font-family="Plus Jakarta Sans, system-ui, sans-serif">Word-Synced Playback · 3,352.6 hrs</text>
-                </svg>
-              </div>
-
-              <div class="notes-table-wrap">
-                <table class="notes-table">
-                  <thead>
-                    <tr>
-                      <th>Category</th>
-                      <th>Count</th>
-                      <th>Details</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td><strong>Transcribed Talks</strong></td>
-                      <td class="notes-count-cell" id="notes-tbl-transcribed">2,971</td>
-                      <td>Every unique transcribable English audio recording preserved in the library—each with indexed spoken turns and word-by-word playback highlighting.</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Duplicate Podcast Links</strong></td>
-                      <td class="notes-count-cell">272</td>
-                      <td>Talks re-posted on Podbean pointing to the exact same audio file as an already-transcribed talk (often with slightly different title punctuation or a newer upload date). Each unique recording is transcribed once.</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Re-Uploaded Copies</strong></td>
-                      <td class="notes-count-cell">3</td>
-                      <td>Identical talks uploaded twice as separate audio files whose recordings are already transcribed in the library: <em>MN121 Cūḷasuññata Sutta</em> (14 Mar 2010), <em>AN8.29 Akkhaṇa Sutta</em> (9 Jun 2013), and <em>MN44 Cūḷavedalla Sutta</em> (11 Apr 2010).</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Duplicate Feed Listing</strong></td>
-                      <td class="notes-count-cell">1</td>
-                      <td>A duplicate listing for <em>12 - Insights | by Ajahn Brahmavamso</em> (5 Oct 2015), whose audio recording is already transcribed.</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Excluded Group Chanting</strong></td>
-                      <td class="notes-count-cell">1</td>
-                      <td><em>2012 April | 9 Day Retreat - 20</em> (11m 54s) is a group chanting recording where automated speech detection finds no spoken segments. Recordings without transcribable speech are automatically excluded from the transcripts library during processing.</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Missing Chanting Tracks</strong></td>
-                      <td class="notes-count-cell">2</td>
-                      <td>Two chanting recordings (<em>2012 January Retreat - 18 Metta Chanting</em> and <em>2009 November Retreat - Chanting</em>) appear in historical feed records but are not present in the local audio archive.</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Removed by Podcast Host</strong></td>
-                      <td class="notes-count-cell">1</td>
-                      <td><em>2016 March | 02. Weekend Meditation Retreat | Ajahn Brahmali</em> is no longer hosted on the podcast server and cannot be downloaded or streamed.</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Non-English Recordings</strong></td>
-                      <td class="notes-count-cell">72</td>
-                      <td>13 Thai-language retreat recordings (2021 &amp; 2026) and 59 Sinhalese-translated Sangha Retreat recordings (2017) excluded so English full-text search and Pali definitions stay focused and accurate.</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            {{notes_catalog_section_html}}
           </section>
 
           <!-- Section 2: How Audio Recordings Are Preserved -->

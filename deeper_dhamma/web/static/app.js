@@ -949,7 +949,7 @@
           ? `Search ${transcribedFormatted} English Theravada Teachings`
           : `${siteTitle} — Transcription In Progress`;
       }
-      if (els.aboutTalksChip && transcribedCount > 0) {
+      if (els.aboutTalksChip && transcribedCount > 0 && els.aboutTalksChip.dataset.pending !== '1') {
         els.aboutTalksChip.innerHTML = `<span class="chip-icon material-symbols-outlined ms-sm" aria-hidden="true">spa</span> ${transcribedFormatted} English Monastic Talks`;
       }
       if (els.notesChipTranscribed && transcribedCount > 0) {

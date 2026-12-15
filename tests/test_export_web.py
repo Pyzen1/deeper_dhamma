@@ -1245,3 +1245,373 @@ def test_export_static_site_bp_banner_and_preview_hint(tmp_path: Path, monkeypat
     assert "BSWA Podcast: Static Web & SQLite WASM Compiler" in captured
     assert "BSWA BSWA Podcast" not in captured
     assert "python main.py web --site bp --run" in captured
+
+
+def test_compute_archive_reconciliation_complete_in_progress_and_fallback(tmp_path: Path):
+    """Verifies per-archive reconciliation math for complete (dd), in-progress (bp), and DB-only fallback."""
+    import xml.etree.ElementTree as ET
+    from deeper_dhamma.config import get_site_config
+    from deeper_dhamma.reconciliation import (
+        compute_archive_reconciliation,
+        render_notes_catalog_section_html,
+        render_reconciliation_svg_desktop,
+        render_reconciliation_svg_mobile,
+    )
+    from deeper_dhamma.storage import PipelineStateDatabase
+
+    db_path = tmp_path / "transcripts.db"
+    pipe_path = tmp_path / "pipeline.db"
+    tdb = TranscriptDatabase(db_path=db_path, pipeline_db_path=pipe_path)
+    pdb = PipelineStateDatabase(db_path=pipe_path)
+
+    # Seed 2 transcribed DD episodes and 1 transcribed BP episode
+    for ep_id, title, up_date, arch in (
+        ("dd_1", "Mindfulness & Calm | Ajahn Brahm", "20200101", "dd"),
+        ("dd_2", "Jhana Practice | Ajahn Brahmali", "20210101", "dd"),
+        ("bp_1", "Friday Talk | Ajahn Jagaro", "19900601", "bp"),
+    ):
+        tdb.save_episode(
+            episode_metadata={
+                "id": ep_id,
+                "title": title,
+                "upload_date": up_date,
+                "primary_teacher": "ajahn_brahm",
+                "primary_display": "Ajahn Brahm",
+                "media_url": f"https://example.com/{ep_id}.mp3",
+            },
+            attributed_segments=[
+                {"start": 0.0, "end": 2.0, "speaker_slug": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Dhamma talk."}
+            ],
+            duration_sec=3600.0,
+            year=up_date[:4],
+            filename_stem=ep_id,
+            archive=arch,
+        )
+
+    # Record pipeline download errors & no_transcribable_speech exclusion
+    pdb.record_error("dd_404", "HTTP Error 404: Removed from CDN by host", operation="download", title="Lost DD Talk")
+    pdb.record_error("bp_404", "HTTP Error 404: Removed from CDN by host", operation="download", title="Lost BP Talk & Notes")
+    dd_exc_path = tmp_path / "dd_arch" / "2020" / "standalone" / "2020-02-02_chant.mp3"
+    dd_exc_path.parent.mkdir(parents=True, exist_ok=True)
+    dd_exc_path.write_bytes(b"mp3")
+    pdb.mark_excluded("dd_chant", reason="no_transcribable_speech", title="Chanting Track", filepath=str(dd_exc_path), year=2020)
+
+    # DD audio files on disk: 2 transcribed + 1 excluded = 3 files
+    dd_arch = tmp_path / "dd_arch"
+    (dd_arch / "2020" / "standalone" / "2020-01-01_dd_1.mp3").write_bytes(b"mp3")
+    (dd_arch / "2021" / "standalone").mkdir(parents=True, exist_ok=True)
+    (dd_arch / "2021" / "standalone" / "2021-01-01_dd_2.mp3").write_bytes(b"mp3")
+
+    dd_catalog = tmp_path / "dd_catalog.json"
+    dd_catalog.write_text(
+        json.dumps([
+            {"id": "dd_1", "title": "Mindfulness & Calm | Ajahn Brahm", "upload_date": "20200101", "media_url": "https://example.com/dd_1.mp3"},
+            {"id": "dd_2", "title": "Jhana Practice | Ajahn Brahmali", "upload_date": "20210101", "media_url": "https://example.com/dd_2.mp3"},
+            {"id": "dd_dup_url", "title": "Mindfulness & Calm Duplicate | Ajahn Brahm", "upload_date": "20200102", "media_url": "https://example.com/dd_1.mp3"},
+            {"id": "dd_dup_rec", "title": "Jhana Practice | Ajahn Brahmali", "upload_date": "20210101", "media_url": "https://example.com/dd_2_copy.mp3"},
+            {"id": "dd_chant", "title": "Chanting Track | Ajahn Brahm", "upload_date": "20200202", "media_url": "https://example.com/dd_chant.mp3"},
+            {"id": "dd_404", "title": "Lost DD Talk", "upload_date": "20200303", "media_url": "https://example.com/dd_404.mp3"},
+            {"id": "dd_th", "title": "Retreat in Thai Language | Ajahn", "upload_date": "20210404", "media_url": "https://example.com/dd_th.mp3"},
+            {"id": "dd_si", "title": "Talk with Sinhalese translation | Ajahn", "upload_date": "20210505", "media_url": "https://example.com/dd_si.mp3"},
+        ]),
+        encoding="utf-8",
+    )
+
+    rec_dd = compute_archive_reconciliation(
+        "dd",
+        transcripts_db_path=db_path,
+        pipeline_db_path=pipe_path,
+        catalog_path=dd_catalog,
+        archive_dir=dd_arch,
+    )
+    assert rec_dd["total_feed"] == 8
+    assert rec_dd["non_english_total"] == 2
+    assert rec_dd["non_english_by_lang"] == {"Sinhalese": 1, "Thai": 1}
+    assert rec_dd["english_in_scope"] == 6
+    assert rec_dd["unavailable_count"] == 1
+    assert rec_dd["active_english"] == 5
+    assert rec_dd["duplicate_url_count"] == 1
+    assert rec_dd["duplicate_recording_count"] == 1
+    assert rec_dd["excluded_speech_count"] == 1
+    assert rec_dd["pending_transcription"] == 0
+    assert rec_dd["transcribed"] == 2
+    assert rec_dd["is_complete"] is True
+    assert (
+        rec_dd["non_english_total"]
+        + rec_dd["unavailable_count"]
+        + rec_dd["dedup_and_excluded_total"]
+        + rec_dd["pending_transcription"]
+        + rec_dd["transcribed"]
+    ) == rec_dd["total_feed"]
+
+    # Validate DD SVG XML & content
+    dd_cfg = get_site_config("dd")
+    ET.fromstring(render_reconciliation_svg_desktop(rec_dd, dd_cfg))
+    ET.fromstring(render_reconciliation_svg_mobile(rec_dd, dd_cfg))
+
+    # BP in-progress archive (Indonesian + Chinese, empty URL + 404, 2 pending files on disk)
+    bp_arch = tmp_path / "bp_arch"
+    (bp_arch / "1990" / "standalone").mkdir(parents=True)
+    for fname in ("1990-06-01_bp_1.mp3", "2024-01-01_bp_2.mp3", "2024-01-02_bp_3.mp3"):
+        (bp_arch / "1990" / "standalone" / fname).write_bytes(b"mp3")
+
+    bp_catalog = tmp_path / "bp_catalog.json"
+    bp_catalog.write_text(
+        json.dumps([
+            {"id": "bp_1", "title": "Friday Talk | Ajahn Jagaro", "upload_date": "19900601", "media_url": "https://example.com/bp_1.mp3"},
+            {"id": "bp_2", "title": "Guided Meditation | Ajahn Brahm", "upload_date": "20240101", "media_url": "https://example.com/bp_2.mp3"},
+            {"id": "bp_3", "title": "Q&A Session | Ajahn Brahmali", "upload_date": "20240102", "media_url": "https://example.com/bp_3.mp3"},
+            {"id": "bp_dup", "title": "Q&A Session Re-post | Ajahn Brahmali", "upload_date": "20240103", "media_url": "https://example.com/bp_3.mp3"},
+            {"id": "bp_empty", "title": "Dead Link | Ajahn", "upload_date": "20170101", "media_url": ""},
+            {"id": "bp_404", "title": "Lost BP Talk & Notes", "upload_date": "20040305", "media_url": "https://example.com/bp_404.mp3"},
+            {"id": "bp_id", "title": "Talk (in Indonesian Language) | Guest", "upload_date": "20241124", "media_url": "https://example.com/bp_id.mp3"},
+            {"id": "bp_zh", "title": "Talk (talk with a Chinese translator) | Ajahn", "upload_date": "20190314", "media_url": "https://example.com/bp_zh.mp3"},
+        ]),
+        encoding="utf-8",
+    )
+
+    rec_bp = compute_archive_reconciliation(
+        "bp",
+        transcripts_db_path=db_path,
+        pipeline_db_path=pipe_path,
+        catalog_path=bp_catalog,
+        archive_dir=bp_arch,
+    )
+    assert rec_bp["total_feed"] == 8
+    assert rec_bp["non_english_total"] == 2
+    assert rec_bp["non_english_by_lang"] == {"Chinese": 1, "Indonesian": 1}
+    assert rec_bp["unavailable_count"] == 2
+    assert rec_bp["active_english"] == 4
+    assert rec_bp["duplicate_url_count"] == 1
+    assert rec_bp["pending_transcription"] == 2
+    assert rec_bp["transcribed"] == 1
+    assert rec_bp["is_complete"] is False
+    assert (
+        rec_bp["non_english_total"]
+        + rec_bp["unavailable_count"]
+        + rec_bp["dedup_and_excluded_total"]
+        + rec_bp["pending_transcription"]
+        + rec_bp["transcribed"]
+    ) == rec_bp["total_feed"]
+
+    bp_cfg = get_site_config("bp")
+    bp_desk_svg = render_reconciliation_svg_desktop(rec_bp, bp_cfg)
+    bp_mob_svg = render_reconciliation_svg_mobile(rec_bp, bp_cfg)
+    ET.fromstring(bp_desk_svg)
+    ET.fromstring(bp_mob_svg)
+    assert "1 removed (404) · 1 missing audio link" in bp_desk_svg
+    assert "Duplicates &amp; Excluded Non-Speech" in bp_desk_svg
+    assert "Pending Transcription" in bp_desk_svg
+    assert "1 Chinese" in bp_desk_svg and "1 Indonesian" in bp_desk_svg
+    sec_html = render_notes_catalog_section_html(rec_bp, bp_cfg)
+    assert "Lost BP Talk &amp; Notes" in sec_html
+    assert 'id="notes-tbl-transcribed"' in sec_html
+    assert 'id="notes-svg-transcribed"' in sec_html
+
+    # Missing catalog fallback
+    rec_fallback = compute_archive_reconciliation(
+        "bp",
+        transcripts_db_path=db_path,
+        pipeline_db_path=pipe_path,
+        catalog_path=tmp_path / "missing_catalog.json",
+        archive_dir=tmp_path / "missing_arch",
+    )
+    assert rec_fallback["has_catalog"] is False
+    assert rec_fallback["transcribed"] == 1
+    assert rec_fallback["total_feed"] == 1
+
+
+def test_export_static_site_renders_per_archive_reconciliation_svg_and_table(tmp_path: Path, monkeypatch):
+    """Verifies export_static_site injects per-archive reconciliation SVGs/tables with zero cross-archive leakage."""
+    import xml.etree.ElementTree as ET
+    from deeper_dhamma.config import get_feed_config
+
+    db_path = tmp_path / "multi.db"
+    pipe_path = tmp_path / "pipe.db"
+    tdb = TranscriptDatabase(db_path=db_path, pipeline_db_path=pipe_path)
+    tdb.save_episode(
+        episode_metadata={"id": "dd1", "title": "DD Talk | Ajahn Brahm", "upload_date": "20200101", "primary_teacher": "ajahn_brahm", "primary_display": "Ajahn Brahm", "media_url": "https://example.com/dd1.mp3"},
+        attributed_segments=[{"start": 0.0, "end": 1.0, "speaker_slug": "ajahn_brahm", "speaker_display": "Ajahn Brahm", "text": "Saffron talk."}],
+        duration_sec=1800.0, year="2020", filename_stem="dd1", archive="dd",
+    )
+    tdb.save_episode(
+        episode_metadata={"id": "bp1", "title": "BP Talk | Ajahn Jagaro", "upload_date": "19910101", "primary_teacher": "ajahn_jagaro", "primary_display": "Ajahn Jagaro", "media_url": "https://example.com/bp1.mp3"},
+        attributed_segments=[{"start": 0.0, "end": 1.0, "speaker_slug": "ajahn_jagaro", "speaker_display": "Ajahn Jagaro", "text": "Sage talk."}],
+        duration_sec=900.0, year="1991", filename_stem="bp1", archive="bp",
+    )
+
+    dd_arch = tmp_path / "dd_arch"
+    bp_arch = tmp_path / "bp_arch"
+    (dd_arch / "2020" / "standalone").mkdir(parents=True)
+    (dd_arch / "2020" / "standalone" / "2020-01-01_dd1.mp3").write_bytes(b"mp3")
+    (bp_arch / "1991" / "standalone").mkdir(parents=True)
+    (bp_arch / "1991" / "standalone" / "1991-01-01_bp1.mp3").write_bytes(b"mp3")
+    (bp_arch / "1991" / "standalone" / "1991-01-02_bp2.mp3").write_bytes(b"mp3")
+
+    dd_cat = dd_arch / "catalog.json"
+    dd_cat.write_text(json.dumps([
+        {"id": "dd1", "title": "DD Talk | Ajahn Brahm", "upload_date": "20200101", "media_url": "https://example.com/dd1.mp3"},
+        {"id": "dd_th", "title": "Thai Retreat | Ajahn", "upload_date": "20210101", "media_url": "https://example.com/dd_th.mp3"},
+    ]), encoding="utf-8")
+    bp_cat = bp_arch / "catalog.json"
+    bp_cat.write_text(json.dumps([
+        {"id": "bp1", "title": "BP Talk | Ajahn Jagaro", "upload_date": "19910101", "media_url": "https://example.com/bp1.mp3"},
+        {"id": "bp2", "title": "Pending Talk | Ajahn", "upload_date": "19910102", "media_url": "https://example.com/bp2.mp3"},
+        {"id": "bp_id", "title": "Talk (in Indonesian Language)", "upload_date": "20240101", "media_url": "https://example.com/bp_id.mp3"},
+    ]), encoding="utf-8")
+
+    def fake_get_feed_by_code(code: str):
+        base = get_feed_config("deeperdhamma" if code == "dd" else "bswa_podcast")
+        if code == "dd":
+            base["archive_dir"] = dd_arch
+            base["catalog_path"] = dd_cat
+        else:
+            base["archive_dir"] = bp_arch
+            base["catalog_path"] = bp_cat
+        return base
+
+    monkeypatch.setattr("deeper_dhamma.export_web.TRANSCRIPTS_DB_PATH", db_path)
+    monkeypatch.setattr("deeper_dhamma.export_web.PIPELINE_DB_PATH", pipe_path)
+    monkeypatch.setattr("deeper_dhamma.reconciliation.get_feed_by_code", fake_get_feed_by_code)
+    monkeypatch.setattr("deeper_dhamma.export_web.get_feed_by_code", fake_get_feed_by_code)
+    monkeypatch.setattr("deeper_dhamma.export_web.ensure_wasm_assets", lambda _p: None)
+
+    dd_out = tmp_path / "dist_dd"
+    bp_out = tmp_path / "dist_bp"
+    export_static_site(dd_out, show_progress=False, site="dd")
+    export_static_site(bp_out, show_progress=False, site="bp")
+
+    dd_html = (dd_out / "index.html").read_text(encoding="utf-8")
+    bp_html = (bp_out / "index.html").read_text(encoding="utf-8")
+
+    assert "{{" not in dd_html and "{{" not in bp_html
+    assert "3,323" not in dd_html and "3,323" not in bp_html
+    assert "Sinhalese" not in bp_html and "Sinhalese" not in dd_html
+    assert "1 Thai" in dd_html
+    assert "1 Indonesian" in bp_html
+    assert "Pending Transcription" in bp_html
+    assert "Complete Transcribed Library" in dd_html
+
+    for html_doc in (dd_html, bp_html):
+        for cls in ("notes-diagram-svg--desktop", "notes-diagram-svg--mobile"):
+            m = re.search(rf'<svg class="notes-diagram-svg {cls}".*?</svg>', html_doc, flags=re.DOTALL)
+            assert m is not None, f"Missing {cls}"
+            ET.fromstring(m.group(0))
+
+    # Preserve LF line endings on edited web sources
+    assert b"\r\n" not in (PROJECT_ROOT / "deeper_dhamma" / "web" / "views" / "index.html").read_bytes()
+    assert b"\r\n" not in (PROJECT_ROOT / "deeper_dhamma" / "web" / "static" / "app.js").read_bytes()
+
+
+def test_refresh_site_reconciliation_after_sync_updates_built_bundles_and_skips_temp_dirs(tmp_path: Path, monkeypatch):
+    """Verifies post-sync refresh updates existing bundles for the feed and ignores temp dirs or unbuilt bundles."""
+    from deeper_dhamma.export_web import refresh_site_reconciliation_after_sync
+
+    bp_arch = tmp_path / "bp_archive"
+    bp_arch.mkdir()
+    bp_dist = tmp_path / "dist_bp"
+    bp_dist.mkdir()
+    (bp_dist / "db_manifest.json").write_text(
+        json.dumps({
+            "format": "sharded_v1",
+            "version": 123,
+            "core": {"file": "core.db.gz"},
+            "talks": [{"file": "talks_1.db.gz"}],
+            "words": [{"file": "words_1.db.gz"}],
+            "episodes": 1,
+            "transcribed_episodes": 1,
+        }),
+        encoding="utf-8",
+    )
+    (bp_dist / "core.db.gz").write_bytes(b"stub")
+    (bp_dist / "talks_1.db.gz").write_bytes(b"stub")
+    (bp_dist / "words_1.db.gz").write_bytes(b"stub")
+
+    monkeypatch.setattr(
+        "deeper_dhamma.export_web.get_feed_config",
+        lambda _slug: {
+            "slug": "bswa_podcast",
+            "url_code": "bp",
+            "archive_dir": bp_arch,
+            "catalog_path": bp_arch / "catalog.json",
+        },
+    )
+    monkeypatch.setattr(
+        "deeper_dhamma.export_web.get_site_config",
+        lambda _code: {
+            "code": "bp",
+            "title": "BSWA Podcast",
+            "subtitle": "Unofficial BSWA Audio Archive",
+            "domain": "bp.deeperdhamma.com",
+            "canonical_url": "https://bp.deeperdhamma.com/",
+            "portal_url": "https://deeperdhamma.com/",
+            "podbean_base_url": "https://podcast.bswa.org",
+            "accent": "sage",
+            "theme_color": "#0b1120",
+            "export_prefix": "bswa_podcast",
+            "home_desc": "Explore BSWA Podcast talks.",
+            "search_desc": "Search BSWA Podcast talks.",
+            "dist_dir": bp_dist,
+        },
+    )
+    calls = []
+    monkeypatch.setattr(
+        "deeper_dhamma.export_web.export_static_site",
+        lambda target_dir, **kwargs: calls.append((Path(target_dir), kwargs)) or Path(target_dir),
+    )
+
+    # 1. Temp / non-matching archive_dir must be skipped
+    assert refresh_site_reconciliation_after_sync("bswa_podcast", tmp_path / "other_dir") == []
+    assert calls == []
+
+    # 2. Matching archive_dir with built bundle triggers static-only refresh
+    refreshed = refresh_site_reconciliation_after_sync("bswa_podcast", bp_arch)
+    assert refreshed == [bp_dist.resolve()]
+    assert len(calls) == 1
+    assert calls[0][1]["static_only"] is True
+    assert calls[0][1]["site"] == "bp"
+
+    # 3. Missing db_manifest.json skips silently
+    (bp_dist / "db_manifest.json").unlink()
+    assert refresh_site_reconciliation_after_sync("bswa_podcast", bp_arch) == []
+
+
+def test_run_sync_triggers_post_sync_web_refresh(tmp_path: Path, monkeypatch):
+    """Verifies run_sync invokes refresh_site_reconciliation_after_sync on live exits but never on dry_run."""
+    from deeper_dhamma.downloader import run_sync
+
+    arch_dir = tmp_path / "bp"
+    arch_dir.mkdir()
+    cat_file = arch_dir / "catalog.json"
+    cat_file.write_text(
+        json.dumps([
+            {"id": "pb1", "title": "Talk One | Ajahn Brahm", "upload_date": "20260101", "media_url": "https://example.com/1.mp3"}
+        ]),
+        encoding="utf-8",
+    )
+    alog_file = arch_dir / "archive.log"
+    alog_file.write_text("generic 1\n", encoding="utf-8")
+
+    monkeypatch.setattr("deeper_dhamma.downloader.ensure_binary", lambda _b: True)
+    monkeypatch.setattr("deeper_dhamma.downloader.get_or_update_catalog", lambda *a, **k: json.loads(cat_file.read_text(encoding="utf-8")))
+    monkeypatch.setattr("deeper_dhamma.downloader.reorganize_existing_files", lambda *a, **k: None)
+    monkeypatch.setattr("deeper_dhamma.downloader.cleanup_corrupted_archive_files", lambda *a, **k: None)
+    monkeypatch.setattr("deeper_dhamma.downloader.setup_sync_logging", lambda _p: __import__("logging").getLogger("test_sync"))
+
+    refresh_calls = []
+    monkeypatch.setattr(
+        "deeper_dhamma.export_web.refresh_site_reconciliation_after_sync",
+        lambda slug, adir, log=None: refresh_calls.append((slug, Path(adir))) or [],
+    )
+
+    # Dry run must not trigger refresh
+    run_sync(target_dir=arch_dir, catalog_file=cat_file, archive_log_file=alog_file, log_file=tmp_path / "sync.log", dry_run=True, feed="bswa_podcast")
+    assert refresh_calls == []
+
+    # catalog_only triggers refresh
+    run_sync(target_dir=arch_dir, catalog_file=cat_file, archive_log_file=alog_file, log_file=tmp_path / "sync.log", catalog_only=True, feed="bswa_podcast")
+    assert len(refresh_calls) == 1
+
+    # All episodes already synced triggers refresh
+    run_sync(target_dir=arch_dir, catalog_file=cat_file, archive_log_file=alog_file, log_file=tmp_path / "sync.log", feed="bswa_podcast")
+    assert len(refresh_calls) == 2

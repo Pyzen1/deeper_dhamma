@@ -36,11 +36,20 @@ from deeper_dhamma.config import (
     DEFAULT_WEB_PORT,
     DIST_DIR,
     DIST_SITES_DIR,
+    PIPELINE_DB_PATH,
     PROJECT_ROOT,
     SITE_DATA_ARCHIVE_DIR,
     SITE_DATA_SNAPSHOT_RETENTION,
     TRANSCRIPTS_DB_PATH,
+    get_feed_by_code,
+    get_feed_config,
     get_site_config,
+)
+from deeper_dhamma.reconciliation import (
+    compute_archive_reconciliation,
+    render_about_archive_context,
+    render_notes_catalog_section_html,
+    render_notes_hero_chips_html,
 )
 from deeper_dhamma.status import make_progress_bar
 
@@ -1896,6 +1905,14 @@ def export_static_site(
         site_config_payload["localPortalPort"] = int(local_portal_port)
     site_config_json = json.dumps(site_config_payload, ensure_ascii=False).replace("</", "<\\/")
 
+    reconciliation = compute_archive_reconciliation(
+        site_code,
+        transcripts_db_path=TRANSCRIPTS_DB_PATH,
+        pipeline_db_path=PIPELINE_DB_PATH,
+        metrics=metrics,
+    )
+    about_ctx = render_about_archive_context(reconciliation, site_cfg)
+
     # Standard template variable interpolation
     rendered_html = (
         html_src
@@ -1904,6 +1921,8 @@ def export_static_site(
         .replace("{{total_episodes}}", str(metrics["episodes"]))
         .replace("{{site_config_json}}", site_config_json)
     )
+    for ctx_key, ctx_val in about_ctx.items():
+        rendered_html = rendered_html.replace(f"{{{{{ctx_key}}}}}", ctx_val)
 
     if site is not None:
         canonical_url = f"https://{cname_domain}/"
@@ -2079,6 +2098,61 @@ def export_portal_site(
     return out_path
 
 
+def refresh_site_reconciliation_after_sync(
+    feed_slug: str,
+    archive_dir: Path | str,
+    log: Optional[logging.Logger] = None,
+) -> List[Path]:
+    """
+    Re-renders built static site HTML/assets (`static_only=True`) for `feed_slug`
+    after `sync` so the About/Notes reconciliation graph and counts stay current.
+
+    Skips automatically when `archive_dir` does not match the configured feed
+    archive directory (e.g. isolated test temp dirs) or when no built bundle exists.
+    """
+    try:
+        feed_cfg = get_feed_config(feed_slug)
+        configured_archive = Path(feed_cfg["archive_dir"]).resolve()
+        if Path(archive_dir).resolve() != configured_archive:
+            return []
+
+        site_code = str(feed_cfg["url_code"])
+        targets: List[Tuple[Path, Optional[str]]] = [
+            (Path(get_site_config(site_code)["dist_dir"]).resolve(), site_code),
+        ]
+        if site_code == "dd":
+            targets.append((Path(DIST_DIR).resolve(), None))
+
+        refreshed: List[Path] = []
+        import contextlib
+        import io
+
+        for target_dir, target_site in targets:
+            if not (target_dir / "db_manifest.json").exists():
+                continue
+            with contextlib.redirect_stdout(io.StringIO()):
+                export_static_site(
+                    target_dir,
+                    show_progress=False,
+                    static_only=True,
+                    site=target_site,
+                )
+            refreshed.append(target_dir)
+            msg = f"[+] Refreshed static site reconciliation graph: {target_dir}"
+            if log is not None:
+                log.info(msg)
+            else:
+                print(msg)
+        return refreshed
+    except Exception as exc:
+        warn_msg = f"[!] Post-sync static site refresh notice: {exc}"
+        if log is not None:
+            log.warning(warn_msg)
+        else:
+            logger.warning(warn_msg)
+        return []
+
+
 def _is_dist_stale(dist_path: Path, site: Optional[str] = None) -> bool:
     """Checks whether any source asset or database is newer than its corresponding dist/ output."""
     index_out = dist_path / "index.html"
@@ -2105,7 +2179,14 @@ def _is_dist_stale(dist_path: Path, site: Optional[str] = None) -> bool:
 
     static_candidates = [
         VIEWS_SRC_DIR / "index.html",
+        PROJECT_ROOT / "deeper_dhamma" / "reconciliation.py",
+        PIPELINE_DB_PATH,
     ]
+    try:
+        feed_cfg = get_feed_by_code(site or "dd")
+        static_candidates.append(Path(feed_cfg["catalog_path"]))
+    except ValueError:
+        pass
     if STATIC_SRC_DIR.exists():
         for src_p in STATIC_SRC_DIR.iterdir():
             if src_p.is_file():

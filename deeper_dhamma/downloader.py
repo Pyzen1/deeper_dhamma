@@ -702,6 +702,7 @@ def run_sync(
     repair: bool = False,
     feed: str = DEFAULT_FEED,
     base_url: Optional[str] = None,
+    refresh_web: bool = True,
 ) -> Dict[str, Any]:
     """
     Main orchestration entry point for feed syncing, catalog updating, and episode downloading.
@@ -737,6 +738,19 @@ def run_sync(
             l.error(f"[-] Error: Required dependency '{binary}' was not found.")
             sys.exit(1)
 
+    def _maybe_refresh_web() -> None:
+        if not refresh_web or dry_run:
+            return
+        try:
+            from deeper_dhamma.export_web import refresh_site_reconciliation_after_sync
+            refresh_site_reconciliation_after_sync(
+                str(feed_cfg["slug"]),
+                target_dir,
+                log=l,
+            )
+        except Exception as exc:
+            l.debug(f"Post-sync web reconciliation refresh notice: {exc}")
+
     # Save original working directory and switch to target_dir for yt-dlp relative paths
     orig_cwd = os.getcwd()
     os.chdir(target_dir)
@@ -767,6 +781,7 @@ def run_sync(
 
         if catalog_only or (limit is not None and limit <= 0):
             l.info(f"[+] Catalog '{catalog_path.name}' is ready ({len(catalog)} episodes indexed). Exiting as requested.")
+            _maybe_refresh_web()
             return {"status": "catalog_only", "episodes": len(catalog)}
 
         # Load archive.log
@@ -904,6 +919,7 @@ def run_sync(
 
         if not pending_episodes:
             l.info("[✓] All episodes in scope are already downloaded and bitstream-verified!")
+            _maybe_refresh_web()
             return {
                 "in_scope": total_in_scope,
                 "already_synced": completed,
@@ -1120,6 +1136,8 @@ def run_sync(
                         l.info(f"[+] Audio database catalog refreshed: {idx_res.get('new_episodes_indexed', 0)} new file(s) indexed.")
                     except Exception as e:
                         l.debug(f"Audio database auto-index notice: {e}")
+                if success_count > 0:
+                    _maybe_refresh_web()
 
                 resume_cmd = (
                     "python main.py sync --all"
@@ -1225,6 +1243,8 @@ def run_sync(
                 )
             except Exception as e:
                 l.debug(f"Audio database auto-index notice: {e}")
+
+        _maybe_refresh_web()
 
         return {
             "in_scope": total_in_scope,
