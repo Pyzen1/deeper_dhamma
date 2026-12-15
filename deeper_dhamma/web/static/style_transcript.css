@@ -146,7 +146,7 @@
   backdrop-filter: blur(24px);
   border: 1px solid var(--border-medium);
   border-radius: var(--radius-md);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85), 0 0 20px rgba(245, 158, 11, 0.15);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85), 0 0 20px rgba(var(--accent-rgb), 0.15);
   z-index: 210 !important;
   display: none;
   flex-direction: column;
@@ -201,7 +201,7 @@
 }
 
 .download-option:hover {
-  background: rgba(245, 158, 11, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
   color: var(--accent-saffron-light);
 }
 
@@ -268,7 +268,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-medium);
   border-radius: var(--radius-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8), 0 0 40px rgba(245, 158, 11, 0.15);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8), 0 0 40px rgba(var(--accent-rgb), 0.15);
   width: 100%;
   max-width: 480px;
   padding: 1.75rem;
@@ -296,9 +296,9 @@
   justify-content: center;
   width: 52px;
   height: 52px;
-  background: rgba(245, 158, 11, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
   border-radius: var(--radius-md);
-  border: 1px solid rgba(245, 158, 11, 0.25);
+  border: 1px solid rgba(var(--accent-rgb), 0.25);
   flex-shrink: 0;
 }
 
@@ -380,14 +380,14 @@
 
 .transcript-word:hover {
   text-decoration: underline;
-  text-decoration-color: rgba(245, 158, 11, 0.45);
+  text-decoration-color: rgba(var(--accent-rgb), 0.45);
 }
 
 .transcript-word.active-word {
-  background-color: rgba(245, 158, 11, 0.35);
+  background-color: rgba(var(--accent-rgb), 0.35);
   color: #ffffff;
   border-radius: 2px;
-  box-shadow: 0 0 6px rgba(245, 158, 11, 0.25);
+  box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.25);
 }
 
 .transcript-turn.active-turn {
@@ -423,9 +423,9 @@
 }
 
 .btn-mode-opt.active {
-  background: rgba(245, 158, 11, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
   color: var(--accent-saffron-light);
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  border: 1px solid rgba(var(--accent-rgb), 0.4);
 }
 
 /* ==========================================================================
@@ -454,16 +454,16 @@
 
 /* Pali Term In-Text Highlighting (Subtle) */
 .pali-term {
-  border-bottom: 1.5px dotted rgba(245, 158, 11, 0.55);
+  border-bottom: 1.5px dotted rgba(var(--accent-rgb), 0.55);
   border-radius: 2px;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .pali-term:hover {
-  background: rgba(245, 158, 11, 0.14);
-  border-bottom-color: rgba(245, 158, 11, 0.95);
-  color: var(--accent-saffron-light, #fbbf24);
+  background: rgba(var(--accent-rgb), 0.14);
+  border-bottom-color: rgba(var(--accent-rgb), 0.95);
+  color: var(--accent-saffron-light);
 }
 
 .transcript-word.active-word.pali-term {
@@ -527,9 +527,9 @@
   font-weight: 700;
   padding: 0.12rem 0.42rem;
   border-radius: var(--radius-full);
-  background: rgba(245, 158, 11, 0.15);
+  background: rgba(var(--accent-rgb), 0.15);
   color: var(--accent-saffron);
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
   white-space: nowrap;
 }
 
@@ -624,7 +624,7 @@
 .lex-stack-card {
   background: rgba(16, 24, 40, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-left: 3.5px solid rgba(245, 158, 11, 0.55);
+  border-left: 3.5px solid rgba(var(--accent-rgb), 0.55);
   border-radius: var(--radius-sm);
   padding: 0.65rem 0.85rem;
   display: flex;
@@ -640,24 +640,24 @@
 
 .lex-stack-card:hover {
   background: rgba(24, 34, 56, 0.98);
-  border-color: rgba(245, 158, 11, 0.5);
+  border-color: rgba(var(--accent-rgb), 0.5);
 }
 
 /* Current Spoken Term Highlight (High Contrast) */
 .lex-stack-card.current-companion-term {
-  background: rgba(245, 158, 11, 0.22) !important;
-  border-color: rgba(245, 158, 11, 0.75) !important;
+  background: rgba(var(--accent-rgb), 0.22) !important;
+  border-color: rgba(var(--accent-rgb), 0.75) !important;
   border-left: 4.5px solid var(--accent-saffron) !important;
-  box-shadow: 0 0 16px rgba(245, 158, 11, 0.25);
+  box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.25);
 }
 
 .lex-stack-card.current-companion-term:hover {
-  background: rgba(245, 158, 11, 0.28) !important;
+  background: rgba(var(--accent-rgb), 0.28) !important;
 }
 
 .lex-stack-card.current-companion-term .lex-card-pali {
-  color: #fef08a !important;
-  text-shadow: 0 0 10px rgba(245, 158, 11, 0.5);
+  color: var(--text-highlight) !important;
+  text-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5);
 }
 
 .lexicon-stack-container::-webkit-scrollbar {
@@ -671,7 +671,7 @@
   border-radius: 3px;
 }
 .lexicon-stack-container::-webkit-scrollbar-thumb:hover {
-  background: rgba(245, 158, 11, 0.5);
+  background: rgba(var(--accent-rgb), 0.5);
 }
 
 .lex-card-header {
@@ -740,9 +740,9 @@
 }
 
 .current-companion-term .lex-card-link-btn:hover {
-  background: #f59e0b;
+  background: var(--accent-saffron);
   color: #0f172a;
-  border-color: #f59e0b;
+  border-color: var(--accent-saffron);
 }
 
 .lex-card-def-row {
@@ -883,7 +883,7 @@
   .lex-ticker-term {
     font-family: 'Cinzel', serif;
     font-size: 0.98rem;
-    color: #fbbf24;
+    color: var(--accent-saffron-light);
     font-weight: 700;
   }
 
@@ -900,8 +900,8 @@
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    background: rgba(245, 158, 11, 0.15);
-    border: 1px solid rgba(245, 158, 11, 0.3);
+    background: rgba(var(--accent-rgb), 0.15);
+    border: 1px solid rgba(var(--accent-rgb), 0.3);
     color: var(--accent-saffron);
     padding: 0.3rem 0.6rem;
     border-radius: var(--radius-full);
@@ -913,7 +913,7 @@
   }
 
   .btn-toggle-lex-sheet:hover {
-    background: rgba(245, 158, 11, 0.25);
+    background: rgba(var(--accent-rgb), 0.25);
   }
 
   .sheet-count-pill {
@@ -1001,7 +1001,7 @@
   right: 1.5rem;
   background: var(--surface-card, #131b2e);
   color: #fff;
-  border: 1px solid var(--primary, #f59e0b);
+  border: 1px solid var(--primary, var(--accent-saffron));
   border-radius: var(--radius-md, 8px);
   padding: 0.65rem 1.25rem;
   font-size: 0.88rem;
@@ -1023,6 +1023,6 @@
 }
 
 .app-toast .toast-icon {
-  color: var(--primary, #f59e0b);
+  color: var(--primary, var(--accent-saffron));
   font-weight: 800;
 }

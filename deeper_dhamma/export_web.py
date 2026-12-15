@@ -1690,6 +1690,27 @@ def _load_existing_bundle_manifest(out_path: Path) -> dict:
     return manifest
 
 
+def _apply_sage_icon_theme(icons_dir: Path) -> None:
+    """Recolors saffron SVG view icons and app_icon to the Sage palette for bp exports."""
+    if not icons_dir.exists():
+        return
+    for svg_path in icons_dir.iterdir():
+        if not svg_path.is_file() or svg_path.suffix.lower() != ".svg":
+            continue
+        if svg_path.name != "app_icon.svg" and not svg_path.name.startswith("view_"):
+            continue
+        svg_text = svg_path.read_text(encoding="utf-8")
+        recolored = (
+            svg_text
+            .replace("#f59e0b", "#10b981")
+            .replace("#F59E0B", "#10b981")
+            .replace("#fbbf24", "#34d399")
+            .replace("#FBBF24", "#34d399")
+        )
+        if recolored != svg_text:
+            svg_path.write_text(recolored, encoding="utf-8", newline="\n")
+
+
 def export_static_site(
     output_dir: Path | str = DIST_DIR,
     show_progress: bool = True,
@@ -1838,6 +1859,9 @@ def export_static_site(
             shutil.copytree(sub_src, sub_dst)
             expected_entries.add(subdir_name)
             copied_files += len([f for f in sub_src.iterdir() if f.is_file()])
+
+    if str(site_cfg.get("accent") or "").strip().lower() == "sage":
+        _apply_sage_icon_theme(out_path / "icons")
 
 
     # Mirror pristine local document sources into dist/sources/ for user verification

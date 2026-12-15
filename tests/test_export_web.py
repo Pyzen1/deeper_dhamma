@@ -1112,6 +1112,16 @@ def test_export_static_site_subdomain_parameterization_dd_and_bp(tmp_path: Path,
     assert '"exportPrefix": "bswa_podcast"' in bp_html
     assert '"localPortalPort": 34266' in bp_html
 
+    bp_icon_files = [bp_dir / "icons" / "app_icon.svg", *(bp_dir / "icons").glob("view_*.svg")]
+    assert len(bp_icon_files) == 9
+    for icon_path in bp_icon_files:
+        svg_text = icon_path.read_text(encoding="utf-8")
+        assert "#10b981" in svg_text
+        assert "#34d399" in svg_text
+        assert "#f59e0b" not in svg_text.lower()
+        assert "#fbbf24" not in svg_text.lower()
+        assert "#ec4899" in svg_text
+
     # 2. dd preserves Saffron theme and deeperdhamma.podbean.com config
     dd_dir = tmp_path / "dd_site"
     dd_dir.mkdir()
@@ -1137,6 +1147,15 @@ def test_export_static_site_subdomain_parameterization_dd_and_bp(tmp_path: Path,
     assert '"podbeanBaseUrl": "https://deeperdhamma.podbean.com"' in dd_html
     assert '"exportPrefix": "deeper_dhamma"' in dd_html
     assert (dd_dir / "style.css").read_text(encoding="utf-8").find('body[data-archive="bp"]') != -1
+    assert "--accent-rgb: 16, 185, 129;" in (bp_dir / "style.css").read_text(encoding="utf-8")
+    for css_name in ("style_lexicon.css", "style_transcript.css"):
+        css_text = (bp_dir / css_name).read_text(encoding="utf-8")
+        assert "245, 158, 11" not in css_text
+        assert "var(--accent-rgb)" in css_text
+    for dd_icon_name in ("app_icon.svg", "view_home.svg"):
+        dd_svg = (dd_dir / "icons" / dd_icon_name).read_text(encoding="utf-8")
+        assert "#f59e0b" in dd_svg
+        assert "#fbbf24" in dd_svg
 
 
 def test_compile_empty_sharded_database_valid_sqlite_headers(tmp_path: Path):

@@ -153,8 +153,8 @@
 .btn-toggle-toolbar-actions:hover,
 .btn-toggle-toolbar-actions[aria-expanded="true"] {
   color: var(--accent-saffron-light);
-  background: rgba(245, 158, 11, 0.14);
-  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(var(--accent-rgb), 0.14);
+  border-color: rgba(var(--accent-rgb), 0.4);
 }
 
 .toolbar-actions-arrow {
@@ -232,10 +232,10 @@
 }
 
 .segmented-control .seg-btn[data-mode="on"].active {
-  background: rgba(245, 158, 11, 0.2);
+  background: rgba(var(--accent-rgb), 0.2);
   color: var(--accent-saffron-light);
-  border-color: rgba(245, 158, 11, 0.45);
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.22);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.22);
 }
 
 .segmented-control .seg-btn[data-mode="track"].active {
@@ -436,7 +436,7 @@
   background: var(--accent-saffron);
   color: #0b1120;
   border-color: var(--accent-saffron);
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.3);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.3);
 }
 
 .btn-player-transcript-icon {
@@ -645,8 +645,8 @@
 .btn-player-settings:hover,
 .btn-player-settings[aria-expanded="true"] {
   color: var(--accent-saffron-light);
-  background: rgba(245, 158, 11, 0.14);
-  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(var(--accent-rgb), 0.14);
+  border-color: rgba(var(--accent-rgb), 0.4);
 }
 
 .btn-player-settings.has-custom::after {
@@ -687,7 +687,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-medium);
   border-radius: var(--radius-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8), 0 0 32px rgba(245, 158, 11, 0.12);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8), 0 0 32px rgba(var(--accent-rgb), 0.12);
   padding: 1.25rem;
   display: flex;
   flex-direction: column;

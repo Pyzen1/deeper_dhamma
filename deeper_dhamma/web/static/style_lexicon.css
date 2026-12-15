@@ -33,7 +33,7 @@
 }
 
 .lexicon-card:hover {
-  border-color: rgba(245, 158, 11, 0.35);
+  border-color: rgba(var(--accent-rgb), 0.35);
 }
 
 .lexicon-term-title {
@@ -84,8 +84,8 @@
 .lexicon-teacher-glosses {
   margin: 0.85rem 0;
   padding: 0.85rem 1rem;
-  background: rgba(245, 158, 11, 0.05);
-  border: 1px solid rgba(245, 158, 11, 0.15);
+  background: rgba(var(--accent-rgb), 0.05);
+  border: 1px solid rgba(var(--accent-rgb), 0.15);
   border-radius: var(--radius-sm);
   display: flex;
   flex-direction: column;
@@ -127,7 +127,7 @@
 .lexicon-source-link {
   color: var(--accent-saffron-light);
   text-decoration: underline;
-  text-decoration-color: rgba(245, 158, 11, 0.4);
+  text-decoration-color: rgba(var(--accent-rgb), 0.4);
   text-underline-offset: 3px;
   font-weight: 500;
   transition: all var(--transition-fast);
@@ -150,8 +150,8 @@
   padding: 0.18rem 0.55rem;
   font-size: 0.72rem;
   font-weight: 600;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
   color: var(--accent-saffron-light);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -169,9 +169,9 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  background: rgba(245, 158, 11, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
   color: var(--accent-saffron-light);
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
   padding: 0.2rem 0.55rem;
   border-radius: var(--radius-sm);
 }
@@ -185,8 +185,8 @@
 }
 
 .btn-lexicon-talks {
-  background: rgba(245, 158, 11, 0.08);
-  border: 1px solid rgba(245, 158, 11, 0.25);
+  background: rgba(var(--accent-rgb), 0.08);
+  border: 1px solid rgba(var(--accent-rgb), 0.25);
   color: var(--accent-saffron-light);
   padding: 0.35rem 0.85rem;
   border-radius: var(--radius-sm);
@@ -200,7 +200,7 @@
 }
 
 .btn-lexicon-talks:hover {
-  background: rgba(245, 158, 11, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
   border-color: var(--accent-saffron);
   transform: translateY(-1px);
 }
@@ -224,8 +224,8 @@
 }
 
 .btn-lexicon-sources {
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
   color: var(--accent-saffron-light);
   padding: 0.45rem 0.95rem;
   font-size: 0.86rem;
@@ -239,7 +239,7 @@
 }
 
 .btn-lexicon-sources:hover {
-  background: rgba(245, 158, 11, 0.22);
+  background: rgba(var(--accent-rgb), 0.22);
   border-color: var(--accent-saffron);
   color: #fff;
 }
@@ -335,7 +335,7 @@
 }
 
 .cat-pill.active {
-  background: rgba(245, 158, 11, 0.15);
+  background: rgba(var(--accent-rgb), 0.15);
   border-color: var(--accent-saffron);
   color: var(--accent-saffron-light);
   font-weight: 600;
@@ -505,15 +505,15 @@
 }
 
 .doc-tab-btn:hover {
-  border-color: rgba(245, 158, 11, 0.45);
+  border-color: rgba(var(--accent-rgb), 0.45);
   background: rgba(255, 255, 255, 0.03);
   transform: translateY(-1px);
 }
 
 .doc-tab-btn.active {
-  background: rgba(245, 158, 11, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
   border-color: var(--accent-saffron);
-  box-shadow: 0 0 16px rgba(245, 158, 11, 0.15);
+  box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.15);
 }
 
 .doc-tab-icon {
@@ -678,7 +678,7 @@
 .doc-rendered-body .doc-intro-lead {
   font-size: 0.96rem;
   color: #cbd5e1;
-  background: rgba(245, 158, 11, 0.06);
+  background: rgba(var(--accent-rgb), 0.06);
   border-left: 3px solid var(--accent-saffron);
   padding: 0.85rem 1.15rem;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
@@ -691,9 +691,9 @@
 .doc-preamble-section a,
 .doc-rendered-table a,
 .lexicon-source-link {
-  color: var(--accent-saffron-light, #fbbf24);
+  color: var(--accent-saffron-light);
   text-decoration: underline;
-  text-decoration-color: rgba(245, 158, 11, 0.45);
+  text-decoration-color: rgba(var(--accent-rgb), 0.45);
   text-underline-offset: 3px;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -706,8 +706,8 @@
 .doc-preamble-section a:hover,
 .doc-rendered-table a:hover {
   color: #ffffff;
-  text-decoration-color: var(--accent-saffron, #f59e0b);
-  text-shadow: 0 0 10px rgba(245, 158, 11, 0.5);
+  text-decoration-color: var(--accent-saffron);
+  text-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5);
 }
 
 .doc-rendered-body p {
@@ -779,7 +779,7 @@
 }
 
 .doc-rendered-table tr:hover {
-  background: rgba(245, 158, 11, 0.08);
+  background: rgba(var(--accent-rgb), 0.08);
 }
 
 .doc-rendered-table .td-pali {
@@ -822,7 +822,7 @@
 }
 
 .highlight-match {
-  background: rgba(245, 158, 11, 0.35);
+  background: rgba(var(--accent-rgb), 0.35);
   color: #fff;
   border-radius: 2px;
   padding: 0 2px;

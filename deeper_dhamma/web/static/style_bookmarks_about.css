@@ -20,17 +20,17 @@
 }
 
 .btn-bookmark-icon:hover {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.15);
-  border-color: rgba(245, 158, 11, 0.4);
+  color: var(--accent-saffron);
+  background: rgba(var(--accent-rgb), 0.15);
+  border-color: rgba(var(--accent-rgb), 0.4);
   transform: translateY(-1px);
 }
 
 .btn-bookmark-icon.is-bookmarked {
-  color: #f59e0b;
-  border-color: rgba(245, 158, 11, 0.5);
-  background: rgba(245, 158, 11, 0.18);
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.25);
+  color: var(--accent-saffron);
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: rgba(var(--accent-rgb), 0.18);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.25);
 }
 
 .btn-bookmark-icon svg {
@@ -65,9 +65,9 @@
 }
 
 .btn-bookmark-action.is-bookmarked {
-  color: #f59e0b;
-  border-color: rgba(245, 158, 11, 0.45);
-  background: rgba(245, 158, 11, 0.15);
+  color: var(--accent-saffron);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.15);
 }
 
 .bookmark-icon-wrap {
@@ -163,8 +163,8 @@
 .card-is-ghost,
 .bookmark-card.is-ghost {
   opacity: 0.28 !important;
-  border: 2px dashed rgba(245, 158, 11, 0.75) !important;
-  background: rgba(245, 158, 11, 0.04) !important;
+  border: 2px dashed rgba(var(--accent-rgb), 0.75) !important;
+  background: rgba(var(--accent-rgb), 0.04) !important;
   box-shadow: none !important;
   pointer-events: none !important;
 }
@@ -178,9 +178,9 @@
   pointer-events: none !important;
   opacity: 1 !important;
   background: var(--bg-card, #131926) !important;
-  border: 2px solid #f59e0b !important;
+  border: 2px solid var(--accent-saffron) !important;
   border-radius: var(--radius-md, 8px) !important;
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.95), 0 0 26px rgba(245, 158, 11, 0.5) !important;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.95), 0 0 26px rgba(var(--accent-rgb), 0.5) !important;
   transform: scale(1.02) rotate(0.4deg);
   cursor: grabbing !important;
   will-change: left, top, transform;
@@ -193,8 +193,8 @@
   left: 0;
   right: 0;
   height: 4px;
-  background: linear-gradient(90deg, rgba(245, 158, 11, 0) 0%, #f59e0b 15%, #fbbf24 50%, #f59e0b 85%, rgba(245, 158, 11, 0) 100%);
-  box-shadow: 0 0 12px #f59e0b, 0 0 24px rgba(245, 158, 11, 0.85);
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0) 0%, var(--accent-saffron) 15%, var(--accent-saffron-light) 50%, var(--accent-saffron) 85%, rgba(var(--accent-rgb), 0) 100%);
+  box-shadow: 0 0 12px var(--accent-saffron), 0 0 24px rgba(var(--accent-rgb), 0.85);
   border-radius: 2px;
   z-index: 40;
   pointer-events: none;
@@ -212,9 +212,9 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #f59e0b;
+  background: var(--accent-saffron);
   transform: translateY(-50%);
-  box-shadow: 0 0 8px #f59e0b;
+  box-shadow: 0 0 8px var(--accent-saffron);
 }
 
 .card-drop-indicator::before,
@@ -232,8 +232,8 @@
 .bookmark-card.is-exchanging-active {
   z-index: 25 !important;
   opacity: 1 !important;
-  border-color: #f59e0b !important;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.9), 0 0 22px rgba(245, 158, 11, 0.45) !important;
+  border-color: var(--accent-saffron) !important;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.9), 0 0 22px rgba(var(--accent-rgb), 0.45) !important;
   will-change: transform;
   transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 280ms ease !important;
 }
@@ -242,7 +242,7 @@
 .bookmark-card.is-exchanging-target {
   z-index: 10 !important;
   opacity: 0.95 !important;
-  border-color: rgba(245, 158, 11, 0.35) !important;
+  border-color: rgba(var(--accent-rgb), 0.35) !important;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6) !important;
   will-change: transform;
   transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 280ms ease !important;
@@ -250,8 +250,8 @@
 
 @keyframes cardExchangePulse {
   0% {
-    border-color: #f59e0b;
-    box-shadow: 0 0 18px rgba(245, 158, 11, 0.5);
+    border-color: var(--accent-saffron);
+    box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.5);
   }
   100% {
     border-color: var(--border-subtle);
@@ -286,12 +286,12 @@
   width: 100%;
   height: 1.75rem;
   padding: 0 0.25rem;
-  background: #f59e0b; /* Bright golden amber */
+  background: var(--accent-saffron); /* Bright golden amber */
   color: #0b0f19;      /* Ultra high-contrast dark text */
   font-weight: 800;
   font-size: 0.85rem;
   border-radius: var(--radius-sm, 6px);
-  box-shadow: 0 2px 6px rgba(245, 158, 11, 0.4), 0 0 8px rgba(245, 158, 11, 0.2);
+  box-shadow: 0 2px 6px rgba(var(--accent-rgb), 0.4), 0 0 8px rgba(var(--accent-rgb), 0.2);
   letter-spacing: 0.02em;
   user-select: none;
   line-height: 1;
@@ -320,7 +320,7 @@
 /* Generic Drag Handle (for generic CardPhysics instances) */
 .card-drag-handle {
   font-size: 1.1rem;
-  color: #f59e0b;
+  color: var(--accent-saffron);
   cursor: grab;
   padding: 0.1rem 0;
   line-height: 1;
@@ -359,13 +359,13 @@
 }
 
 .btn-reorder:hover:not(:disabled) {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.18);
+  color: var(--accent-saffron);
+  background: rgba(var(--accent-rgb), 0.18);
 }
 
 .btn-reorder:active:not(:disabled) {
-  color: #fbbf24;
-  background: rgba(245, 158, 11, 0.32);
+  color: var(--accent-saffron-light);
+  background: rgba(var(--accent-rgb), 0.32);
   transform: scale(0.94);
 }
 
@@ -475,7 +475,7 @@
 .btn-remove-bookmark .bookmark-ribbon-icon {
   font-size: 16px;
   font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20;
-  color: #f59e0b;
+  color: var(--accent-saffron);
   transition: color var(--transition-fast), transform var(--transition-fast);
 }
 
@@ -530,7 +530,7 @@
 .about-hero {
   text-align: center;
   padding: 2.75rem 2rem;
-  background: radial-gradient(circle at 50% 25%, rgba(245, 158, 11, 0.08) 0%, rgba(15, 22, 38, 0.95) 75%);
+  background: radial-gradient(circle at 50% 25%, rgba(var(--accent-rgb), 0.08) 0%, rgba(15, 22, 38, 0.95) 75%);
   border: 1px solid var(--border-medium);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
@@ -543,8 +543,8 @@
   letter-spacing: 0.08em;
   font-weight: 700;
   color: var(--accent-saffron-light);
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
   padding: 0.35rem 0.85rem;
   border-radius: var(--radius-full);
   margin-bottom: 1rem;
@@ -649,8 +649,8 @@
   display: flex;
   align-items: flex-start;
   gap: 1rem;
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, rgba(15, 22, 38, 0.95) 100%);
-  border-color: rgba(245, 158, 11, 0.3);
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.08) 0%, rgba(15, 22, 38, 0.95) 100%);
+  border-color: rgba(var(--accent-rgb), 0.3);
 }
 
 .about-disclaimer-icon {
@@ -713,7 +713,7 @@
 
 .about-feature-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(245, 158, 11, 0.4);
+  border-color: rgba(var(--accent-rgb), 0.4);
 }
 
 .feature-card-icon {
@@ -752,8 +752,8 @@
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--accent-saffron-light);
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(245, 158, 11, 0.2);
+  background: rgba(var(--accent-rgb), 0.1);
+  border: 1px solid rgba(var(--accent-rgb), 0.2);
   padding: 0.2rem 0.5rem;
   border-radius: 4px;
 }
@@ -839,8 +839,8 @@
   width: 3.25rem;
   height: 3.25rem;
   flex-shrink: 0;
-  background: rgba(245, 158, 11, 0.08);
-  border: 1px solid rgba(245, 158, 11, 0.25);
+  background: rgba(var(--accent-rgb), 0.08);
+  border: 1px solid rgba(var(--accent-rgb), 0.25);
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
@@ -919,8 +919,8 @@
   display: flex;
   gap: 1.5rem;
   align-items: flex-start;
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.05) 0%, rgba(15, 22, 38, 0.95) 100%);
-  border-color: rgba(245, 158, 11, 0.25);
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.05) 0%, rgba(15, 22, 38, 0.95) 100%);
+  border-color: rgba(var(--accent-rgb), 0.25);
 }
 
 .dana-symbol {
@@ -1020,7 +1020,7 @@
 .btn-donate-support:hover {
   background: var(--accent-saffron-light);
   transform: translateY(-2px);
-  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
+  box-shadow: 0 4px 14px rgba(var(--accent-rgb), 0.35);
 }
 
 .dana-buttons-group {
@@ -1243,13 +1243,13 @@
 }
 
 .notes-nav-pill:focus-visible {
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.45);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.45);
 }
 
 .notes-nav-pill.is-active {
-  background: rgba(245, 158, 11, 0.14);
-  border-color: rgba(245, 158, 11, 0.42);
-  color: #fbbf24;
+  background: rgba(var(--accent-rgb), 0.14);
+  border-color: rgba(var(--accent-rgb), 0.42);
+  color: var(--accent-saffron-light);
 }
 
 #notes-view .about-section {
@@ -1404,8 +1404,8 @@
     grid-row: 1;
     text-align: right;
     align-self: center;
-    background: rgba(245, 158, 11, 0.12);
-    border: 1px solid rgba(245, 158, 11, 0.28);
+    background: rgba(var(--accent-rgb), 0.12);
+    border: 1px solid rgba(var(--accent-rgb), 0.28);
     border-radius: var(--radius-full);
     padding: 0.12rem 0.55rem;
     font-size: 0.8rem;
