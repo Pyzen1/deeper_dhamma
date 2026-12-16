@@ -140,7 +140,7 @@ SITE_CONFIGS: dict[str, dict[str, object]] = {
         "search_desc": "Search teachings, suttas, and transcripts across this unofficial study archive of the BSWA Deeper Dhamma podcast.",
         "card_desc": "Retreats, sutta courses, and deep monastic teachings from the BSWA Deeper Dhamma podcast.",
         "dist_dir": DIST_SITES_DIR / "dd",
-        "default_remote": "origin",
+        "default_remote": "dd-pages",
         "default_branch": "gh-pages",
     },
     "bp": {
@@ -160,7 +160,7 @@ SITE_CONFIGS: dict[str, dict[str, object]] = {
         "search_desc": "Search teachings, guided meditations, and Q&As across this unofficial study archive of the BSWA Podcast.",
         "card_desc": "Friday night Dhamma talks, guided meditations, and Q&As from the main BSWA Podcast.",
         "dist_dir": DIST_SITES_DIR / "bp",
-        "default_remote": "bswa-pages",
+        "default_remote": "bp-pages",
         "default_branch": "gh-pages",
     },
     "portal": {

@@ -2092,10 +2092,26 @@ def export_portal_site(
         .replace("{{portal_config_json}}", portal_config_json)
     )
 
-    expected_entries = {"index.html", "404.html", "CNAME", ".nojekyll", "icons"}
+    expected_entries = {"index.html", "404.html", "CNAME", ".nojekyll", "icons", "svc_worker.js"}
     (out_path / "index.html").write_text(rendered, encoding="utf-8", newline="\n")
     (out_path / "404.html").write_text(rendered, encoding="utf-8", newline="\n")
     (out_path / "CNAME").write_text(f"{portal_cfg['domain']}\n", encoding="utf-8", newline="\n")
+    cleanup_sw = (
+        "// Self-unregistering cleanup worker for legacy deeperdhamma.com PWA visitors\n"
+        "self.addEventListener('install', function () { self.skipWaiting(); });\n"
+        "self.addEventListener('activate', function (event) {\n"
+        "  event.waitUntil(\n"
+        "    caches.keys()\n"
+        "      .then(function (keys) { return Promise.all(keys.map(function (k) { return caches.delete(k); })); })\n"
+        "      .then(function () { return self.registration.unregister(); })\n"
+        "      .then(function () { return self.clients.matchAll({ type: 'window' }); })\n"
+        "      .then(function (clients) {\n"
+        "        clients.forEach(function (client) { client.navigate(client.url); });\n"
+        "      })\n"
+        "  );\n"
+        "});\n"
+    )
+    (out_path / "svc_worker.js").write_text(cleanup_sw, encoding="utf-8", newline="\n")
     nojekyll_path = out_path / ".nojekyll"
     if not nojekyll_path.exists():
         nojekyll_path.touch()

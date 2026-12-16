@@ -772,13 +772,16 @@
   }
 
   async function init() {
-    const portalLink = document.getElementById('portal-home-link');
     const siteCfg = (typeof window !== 'undefined' && window.__SITE_CONFIG__) || {};
-    if (portalLink && siteCfg.portalUrl) {
+    if (siteCfg.portalUrl) {
       const isLocal = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
-      portalLink.href = (isLocal && siteCfg.localPortalPort)
+      const resolvedPortalUrl = (isLocal && siteCfg.localPortalPort)
         ? `${window.location.protocol}//${window.location.hostname}:${siteCfg.localPortalPort}/`
         : siteCfg.portalUrl;
+      for (const id of ['portal-home-link', 'portal-nav-link']) {
+        const el = document.getElementById(id);
+        if (el) el.href = resolvedPortalUrl;
+      }
     }
     registerServiceWorker();
     BookmarkStore.init();

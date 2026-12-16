@@ -245,6 +245,7 @@ body[data-archive="bp"]::before {
   cursor: pointer;
   transition: all var(--transition-fast);
   text-align: left;
+  text-decoration: none;
   width: 100%;
   box-sizing: border-box;
   position: relative;

@@ -1066,11 +1066,15 @@ def test_portal_export_and_legacy_redirect_contract(tmp_path: Path):
     assert (portal_out / "CNAME").read_text(encoding="utf-8").strip() == "deeperdhamma.com"
     assert (portal_out / ".nojekyll").exists()
     assert (portal_out / "icons" / "app_icon.svg").exists()
+    sw_text = (portal_out / "svc_worker.js").read_text(encoding="utf-8")
+    assert "self.registration.unregister()" in sw_text
 
     html = (portal_out / "index.html").read_text(encoding="utf-8")
     assert (portal_out / "404.html").read_text(encoding="utf-8") == html
-    assert 'href="https://dd.deeperdhamma.com/" target="_blank" rel="noopener noreferrer"' in html
-    assert 'href="https://bp.deeperdhamma.com/" target="_blank" rel="noopener noreferrer"' in html
+    assert 'id="portal-link-dd" href="https://dd.deeperdhamma.com/"' in html
+    assert 'id="portal-link-bp" href="https://bp.deeperdhamma.com/"' in html
+    assert 'id="portal-link-dd" href="https://dd.deeperdhamma.com/" target="_blank"' not in html
+    assert 'id="portal-link-bp" href="https://bp.deeperdhamma.com/" target="_blank"' not in html
     assert "2,971 talks" in html
     assert "Transcription in progress" in html
     assert '"localDdPort": 34267' in html

@@ -56,8 +56,8 @@ Measurements captured from the local archives and `databases/dhamma_transcripts.
         | Theme: Saffron (#f59e0b)|   | Theme: Sage (#10b981)   |
         | Podbean: deeperdhamma.  |   | Podbean: podcast.bswa.  |
         |          podbean.com    |   |          org            |
-        | Repo: Pyzen1/           |   | Repo: Pyzen1/           |
-        |       deeper_dhamma     |   |       bswa_podcast_pages|
+        | Repo: Pyzen1/dd_pages   |   | Repo: Pyzen1/bp_pages   |
+        | Own 1 GB Pages quota    |   | Own 1 GB Pages quota    |
         | Own 1 GB Pages quota    |   | Own 1 GB Pages quota    |
         | Own OPFS / IDB / SW     |   | Own OPFS / IDB / SW     |
         +------------+------------+   +------------+------------+
@@ -144,19 +144,21 @@ http://127.0.0.1:34268/  -->  dist_sites/bp/      (BSWA Podcast SPA)
 
 Deployments and DNS changes are strictly manual user operations after local verification:
 
-1. **Create deploy-only GitHub repositories** (e.g. `Pyzen1/deeper_dhamma_portal` for `portal`, `Pyzen1/bswa_podcast_pages` for `bp`; `Pyzen1/deeper_dhamma` remains the `dd` host) and enable GitHub Pages on each repo's `gh-pages` branch with HTTPS enforced.
-2. **Add Git remotes locally** (if deploying from this repo):
-   - `git remote add portal-pages git@github.com:Pyzen1/deeper_dhamma_portal.git`
-   - `git remote add bswa-pages git@github.com:Pyzen1/bswa_podcast_pages.git`
-3. **Configure DNS records at your registrar:**
+1. **Release `deeperdhamma.com` from `Pyzen1/deeper_dhamma` (if migrating):** In `Pyzen1/deeper_dhamma` **Settings -> Pages**, clear the custom domain / disable Pages so `Pyzen1/deeper_dhamma` remains code-only and `deeperdhamma.com` can be claimed by `Pyzen1/portal_pages`.
+2. **Create deploy-only GitHub repositories:** Create `Pyzen1/portal_pages` (`portal`), `Pyzen1/dd_pages` (`dd`), and `Pyzen1/bp_pages` (`bp`), and enable GitHub Pages on each repo's `gh-pages` branch with HTTPS enforced. *(Future: `Pyzen1/all_pages` for `all`.)*
+3. **Add Git remotes locally:**
+   - `git remote add portal-pages git@github.com:Pyzen1/portal_pages.git`
+   - `git remote add dd-pages git@github.com:Pyzen1/dd_pages.git`
+   - `git remote add bp-pages git@github.com:Pyzen1/bp_pages.git`
+4. **Configure DNS records at your registrar:**
    - Apex (`deeperdhamma.com`): standard GitHub Pages `A` / `AAAA` records (`185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`).
    - `dd` (`dd.deeperdhamma.com`): `CNAME` -> `pyzen1.github.io.`
    - `bp` (`bp.deeperdhamma.com`): `CNAME` -> `pyzen1.github.io.`
    - *(Future)* `all` (`all.deeperdhamma.com`): `CNAME` -> `pyzen1.github.io.`
-4. **Build locally and inspect before deploying:**
+5. **Build locally and inspect before deploying:**
    - `python main.py web --site all --build`
    - `python main.py web --site all --run`
-5. **Deploy each site explicitly when satisfied:**
-   - `python main.py web --site dd --deploy --remote origin`
-   - `python main.py web --site bp --deploy --remote bswa-pages`
+6. **Deploy each site explicitly when satisfied:**
+   - `python main.py web --site dd --deploy --remote dd-pages`
+   - `python main.py web --site bp --deploy --remote bp-pages`
    - `python main.py web --site portal --deploy --remote portal-pages`

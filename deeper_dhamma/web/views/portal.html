@@ -335,7 +335,7 @@
     <header class="portal-header">
       <img src="./icons/app_icon.svg?v={{db_version}}" alt="" class="portal-logo" aria-hidden="true">
       <h1 class="portal-title">Deeper Dhamma</h1>
-      <p class="portal-subtitle">Choose an unofficial BSWA audio transcript archive to open in a dedicated tab. Each archive includes full-text search, word-level audio sync, and the comparative Pali lexicon.</p>
+      <p class="portal-subtitle">Choose an unofficial BSWA audio transcript archive to explore. Each archive includes full-text search, word-level audio sync, and the comparative Pali lexicon.</p>
     </header>
 
     <div class="unofficial-strip" role="note" aria-label="Unofficial site notice">
@@ -344,7 +344,7 @@
     </div>
 
     <section class="portal-grid" aria-label="Available audio archives">
-      <a class="archive-launch-card archive-launch-card--dd" id="portal-link-dd" href="https://dd.deeperdhamma.com/" target="_blank" rel="noopener noreferrer">
+      <a class="archive-launch-card archive-launch-card--dd" id="portal-link-dd" href="https://dd.deeperdhamma.com/">
         <div class="card-top">
           <div class="card-badge-row">
             <span class="code-pill">dd &bull; Deeper Dhamma</span>
@@ -355,11 +355,11 @@
         </div>
         <div class="card-cta-row">
           <span class="card-domain" id="portal-domain-dd">dd.deeperdhamma.com</span>
-          <span class="card-cta-btn">Open Archive &#8599;</span>
+          <span class="card-cta-btn">Open Archive &rarr;</span>
         </div>
       </a>
 
-      <a class="archive-launch-card archive-launch-card--bp" id="portal-link-bp" href="https://bp.deeperdhamma.com/" target="_blank" rel="noopener noreferrer">
+      <a class="archive-launch-card archive-launch-card--bp" id="portal-link-bp" href="https://bp.deeperdhamma.com/">
         <div class="card-top">
           <div class="card-badge-row">
             <span class="code-pill">bp &bull; BSWA Podcast</span>
@@ -370,7 +370,7 @@
         </div>
         <div class="card-cta-row">
           <span class="card-domain" id="portal-domain-bp">bp.deeperdhamma.com</span>
-          <span class="card-cta-btn">Open Archive &#8599;</span>
+          <span class="card-cta-btn">Open Archive &rarr;</span>
         </div>
       </a>
     </section>
@@ -383,6 +383,11 @@
 
   <script>
     (function () {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          regs.forEach(function (reg) { reg.unregister(); });
+        }).catch(function () {});
+      }
       var cfg = window.__PORTAL_CONFIG__ || {};
       var loc = window.location;
       var isLocal = loc.hostname === '127.0.0.1' || loc.hostname === 'localhost';
