@@ -271,6 +271,29 @@ class Transcriber:
             logger.info("BatchedInferencePipeline active (note: batched mode may drop quiet segments near boundaries).")
         else:
             self.batched_pipeline = None
+
+        # Guard against upstream faster-whisper find_alignment IndexError when an audio
+        # window yields empty alignment pairs (time_indices len=0 vs jumps len=1).
+        orig_find_alignment = getattr(self.model, "find_alignment", None)
+        if callable(orig_find_alignment):
+            def _safe_find_alignment(tokenizer, text_tokens, encoder_output, num_frames, median_filter_width=7):
+                try:
+                    return orig_find_alignment(
+                        tokenizer,
+                        text_tokens,
+                        encoder_output,
+                        num_frames,
+                        median_filter_width=median_filter_width,
+                    )
+                except IndexError as err:
+                    logger.warning(
+                        f"faster-whisper find_alignment IndexError (num_frames={num_frames}); "
+                        f"falling back to segment-level timestamps for affected window: {err}"
+                    )
+                    return [[] for _ in text_tokens]
+
+            self.model.find_alignment = _safe_find_alignment
+
         logger.info("Whisper model ready.")
 
     def prepare_audio(

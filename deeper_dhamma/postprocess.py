@@ -61,6 +61,7 @@ COMMON_ENGLISH_PROTECTED_WORDS = frozenset({
 PROTECTED_MONASTIC_NAMES = frozenset({
     "brahm", "sujato", "brahmali", "bodhi", "chah", "sumedho",
     "amaro", "pasanno", "sucitto", "thanissaro", "analayo", "kimbila",
+    "chunda", "cunda", "arana", "aranavihari",
     "bhante", "ayya", "ajahn", "sayadaw", "luang",
 })
 
@@ -129,6 +130,59 @@ COLLOCATION_RULES: List[Dict] = [
         "canonical_label": "Rains Retreat",
         "category": "vinaya",
         "explanation": "Monastic Rains Retreat (Vassa) acoustic misrecognition",
+        "context_requirement": None,
+    },
+    {
+        "pattern": re.compile(
+            r"\b[Aa]rana\s+[Ww]ehari\b",
+        ),
+        "replacement": "Aranavihari",
+        "category": "monastic_name",
+        "explanation": "Monastic name correction ('Arana Wehari' -> 'Aranavihari')",
+        "context_requirement": None,
+    },
+    {
+        "pattern": re.compile(
+            r"\b[Jj]nana\s+[Pp]onica\b",
+        ),
+        "replacement": "Nyanaponika",
+        "category": "monastic_name",
+        "explanation": "Monastic scholar name correction ('Jnana Ponica' -> 'Nyanaponika')",
+        "context_requirement": None,
+    },
+    {
+        "pattern": re.compile(
+            r"\bpotipada\b",
+            re.IGNORECASE,
+        ),
+        "replacement": "Potthapada",
+        "category": "sutta_canon",
+        "explanation": "DN 9 sutta/ascetic name correction ('Potipada' -> 'Potthapada')",
+        "context_requirement": re.compile(
+            r"\b(?:sutta|digha|dn\s*9|dn9|potthapada|buddha|ascetic|wanderer|perception|sanna)\b",
+            re.IGNORECASE,
+        ),
+    },
+    {
+        "pattern": re.compile(
+            r"\bsammita\b",
+            re.IGNORECASE,
+        ),
+        "replacement_fn": lambda m: "Samatha" if m.group(0)[0].isupper() else "samatha",
+        "canonical_label": "samatha",
+        "category": "meditation",
+        "explanation": "Calm meditation pair correction ('Sammita ... Vipassana' -> 'Samatha ... Vipassana')",
+        "context_requirement": re.compile(r"\bvipassana\b", re.IGNORECASE),
+    },
+    {
+        "pattern": re.compile(
+            r"\bweightfulness\b",
+            re.IGNORECASE,
+        ),
+        "replacement_fn": lambda m: "Wakefulness" if m.group(0)[0].isupper() else "wakefulness",
+        "canonical_label": "wakefulness",
+        "category": "doctrine",
+        "explanation": "BSWA Whisper homophone correction ('weightfulness' -> 'wakefulness')",
         "context_requirement": None,
     },
 ]
@@ -541,6 +595,10 @@ class TranscriptPostProcessor:
                     if is_dpd
                     else sorted(kw_set)
                 )
+                is_proper_name = (
+                    "name of " in (r["english_description"] or "").lower()
+                    or (r["category"] or "") in ("monastery", "retreat_centre")
+                )
                 entry = {
                     "pali_plain": plain,
                     "skeleton": skel,
@@ -548,6 +606,7 @@ class TranscriptPostProcessor:
                     "context_keywords": keywords,
                     "explanation": r["english_description"] or f"Canonical Pali term '{plain}'",
                     "is_dpd": is_dpd,
+                    "is_proper_name": is_proper_name,
                 }
                 index.setdefault(skel, []).append(entry)
         except Exception as e:
@@ -678,25 +737,35 @@ class TranscriptPostProcessor:
             if not candidates:
                 continue
 
+            # Preserve leading/trailing punctuation and extract core alphabetic token
+            lead_m = re.match(r"^[^\w']+", tok)
+            trail_m = re.search(r"[^\w']+$", tok)
+            lead = lead_m.group(0) if lead_m else ""
+            trail = trail_m.group(0) if trail_m else ""
+            core_tok = tok[len(lead):len(tok) - len(trail)] if trail else tok[len(lead):]
+            is_capitalized = bool(core_tok and core_tok[0].isupper())
+            is_sentence_start = idx == 0 or bool(re.search(r"[.?!][\"')\]]*$", tokens[idx - 1]))
+
             best = select_best_phonetic_candidate(
                 clean_tok,
                 candidates,
                 ctx_lower,
                 self.dpd_policy,
                 dpd_guard=self.dpd_guard,
+                is_capitalized=is_capitalized,
             )
             if best is None:
                 continue
 
             cand, matched_kw, _ratio = best
             target = cand["pali_plain"]
-
-            # Preserve leading/trailing punctuation
-            lead_m = re.match(r"^[^\w']+", tok)
-            trail_m = re.search(r"[^\w']+$", tok)
-            lead = lead_m.group(0) if lead_m else ""
-            trail = trail_m.group(0) if trail_m else ""
-            rep_tok = f"{lead}{target}{trail}"
+            if core_tok.isupper() and len(core_tok) > 1:
+                rep_core = target.upper()
+            elif (is_capitalized and cand.get("is_proper_name")) or (is_capitalized and is_sentence_start):
+                rep_core = target[0].upper() + target[1:] if target else target
+            else:
+                rep_core = target
+            rep_tok = f"{lead}{rep_core}{trail}"
 
             new_tokens[idx] = rep_tok
             has_space = str(w_obj.get("word", "")).startswith(" ")

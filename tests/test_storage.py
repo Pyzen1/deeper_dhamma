@@ -585,6 +585,85 @@ def test_sync_talk_series_multi_factor_and_incremental(tmp_path: Path):
     assert rains["expected_parts"] == 12
 
 
+def test_sync_talk_series_consolidates_subtitles_workshops_typos_and_per_part_topics(tmp_path: Path):
+    """
+    Verifies sync_talk_series consolidates fragmented multi-part series without cross-merging
+    distinct series on the same day:
+      1. Distinct per-part topic series (Right Intention 1/7 .. Right Stillness 7/7).
+      2. Two distinct '<Series> - <Subtitle> (X/3)' series by the same teacher on the same date stay separate.
+      3. Sequential Workshops ('Satipatthana Workshop 1 - Part 1', 'Workshop 2 - Part 3').
+      4. Minor spelling typos ('Pottapada' vs 'Potthapada') within the same series.
+      5. Token-reordered retreat names ('April 2019 | ...' joining '2019 April | ...').
+    """
+    tdb = TranscriptDatabase(db_path=tmp_path / "series_consol.db", pipeline_db_path=tmp_path / "series_consol_pipe.db")
+
+    def _add_ep(ep_id: str, title: str, upload_date: str, teacher_slug: str, teacher_name: str, archive: str = "bp"):
+        tdb.save_episode(
+            episode_metadata={
+                "id": ep_id,
+                "title": title,
+                "upload_date": upload_date,
+                "primary_teacher": teacher_slug,
+                "primary_display": teacher_name,
+            },
+            attributed_segments=[
+                {"start": 0.0, "end": 4.0, "speaker": teacher_slug, "speaker_display": teacher_name, "text": "Dhamma talk."}
+            ],
+            duration_sec=1800.0,
+            year=upload_date[:4],
+            filename_stem=ep_id,
+            archive=archive,
+        )
+
+    # 1. Noble Eightfold Path 7-part series (distinct per-part topics, consecutive dates)
+    for idx, (ep_id, title, day) in enumerate([
+        ("ep_n1", "Right Intention Samma Sankappa (1/7) | Ajahn Brahmavamso | 23 December 2012", "20210121"),
+        ("ep_n2", "Right Speech Samma Vaca (2/7) | Ajahn Brahmavamso | 24 December 2012", "20210128"),
+        ("ep_n7", "Right Stillness Samma Samadhi (7/7) | Ajahn Brahmavamso | 29 December 2012", "20210228"),
+    ]):
+        _add_ep(ep_id, title, day, "ajahn_brahm", "Ajahn Brahm")
+
+    # 2. Two distinct 3-part series by the same teacher on the exact same date (23-10-2019)
+    _add_ep("ep_f1", "It's Not Your Fault - Guided Meditation (1/3) | Ajahn Brahmavamso | 23-10-2019", "20200607", "ajahn_brahm", "Ajahn Brahm")
+    _add_ep("ep_f2", "It's Not Your Fault - Dhamma Talk (2/3) | Ajahn Brahmavamso | 23-10-2019", "20200607", "ajahn_brahm", "Ajahn Brahm")
+    _add_ep("ep_f3", "It's Not Your Fault - Q&A (3/3) | Ajahn Brahmavamso | 23-10-2019", "20200607", "ajahn_brahm", "Ajahn Brahm")
+    _add_ep("ep_k1", "Kamma Without Belief - Meditation (1/3) | Ajahn Brahmavamso | 23-10-2019", "20200712", "ajahn_brahm", "Ajahn Brahm")
+    _add_ep("ep_k2", "Kamma Without Belief - Talk (2/3) | Ajahn Brahmavamso | 23-10-2019", "20200712", "ajahn_brahm", "Ajahn Brahm")
+    _add_ep("ep_k3", "Kamma Without Belief - Q&A (3/3) | Ajahn Brahmavamso | 23-10-2019", "20200712", "ajahn_brahm", "Ajahn Brahm")
+
+    # 3. Multi-week Workshop numbering
+    _add_ep("ep_w1", "Satipatthana Workshop 1 \u2013 Part 1 | 27 November 2021 | Ajahn Brahmali", "20211205", "ajahn_brahmali", "Ajahn Brahmali")
+    _add_ep("ep_w2", "Satipatthana Workshop 2 \u2013 Part 3 | 4 December 2021 | Ajahn Brahmali", "20211205", "ajahn_brahmali", "Ajahn Brahmali")
+
+    # 4. Typo in sutta spelling across Part 1 of 2 / Part 2 of 2
+    _add_ep("ep_p1", "DN9 Pottapada Sutta - States of Consciousness (Part 1 of 2) | Ajahn Brahmavamso | 10-11-2013", "20190914", "ajahn_brahm", "Ajahn Brahm", archive="dd")
+    _add_ep("ep_p2", "DN9 Potthapada Sutta - States of Consciousness (part 2 of 2) | Ajahn Brahmavamso | 24-11-2013", "20190914", "ajahn_brahm", "Ajahn Brahm", archive="dd")
+
+    # 5. Retreat title word-order inversion
+    _add_ep("ep_r1", "2019 April | Nine Day Meditation Retreat 1/22 | Ajahn Brahmavamso", "20190501", "ajahn_brahm", "Ajahn Brahm", archive="dd")
+    _add_ep("ep_r11", "April 2019 | Nine Day Meditation Retreat (11/22) | Ajahn Brahmavamso", "20190501", "ajahn_brahm", "Ajahn Brahm", archive="dd")
+
+    res = tdb.sync_talk_series()
+    assert res["series_count"] == 6
+
+    with tdb._get_connection() as conn:
+        rows = conn.execute(
+            "SELECT slug, title, available_parts, expected_parts FROM v_talk_series_summary ORDER BY slug;"
+        ).fetchall()
+        by_slug = {r["slug"]: dict(r) for r in rows}
+
+    assert by_slug["2012_ajahn_brahm_right_intention_samma_sankappa_right_stillness_samma_samadhi"]["available_parts"] == 3
+    assert by_slug["2012_ajahn_brahm_right_intention_samma_sankappa_right_stillness_samma_samadhi"]["expected_parts"] == 7
+    assert by_slug["2019_ajahn_brahm_it_s_not_your_fault"]["available_parts"] == 3
+    assert by_slug["2019_ajahn_brahm_it_s_not_your_fault"]["expected_parts"] == 3
+    assert by_slug["2019_ajahn_brahm_kamma_without_belief"]["available_parts"] == 3
+    assert by_slug["2019_ajahn_brahm_kamma_without_belief"]["expected_parts"] == 3
+    assert by_slug["2021_ajahn_brahmali_satipatthana_workshop"]["available_parts"] == 2
+    assert by_slug["2013_ajahn_brahm_dn9_potthapada_sutta_states_of_consciousness"]["available_parts"] == 2
+    assert by_slug["2019_april_nine_day_meditation_retreat"]["available_parts"] == 2
+    assert by_slug["2019_april_nine_day_meditation_retreat"]["expected_parts"] == 22
+
+
 def test_transcript_versioning_lifecycle_and_exports(tmp_path: Path):
     """
     Verifies content-driven transcript_version, content_sha256, transcript_updated_at,

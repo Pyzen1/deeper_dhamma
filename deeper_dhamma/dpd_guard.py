@@ -36,6 +36,12 @@ DEFAULT_GENERIC_DPD_CONTEXT_STOPWORDS: FrozenSet[str] = frozenset({
     "with", "that", "this", "have", "been", "will",
 })
 
+# Rare DPD homographs that Whisper reliably emits for curated core Pāḷi terms
+# (e.g. 'jañña' -> 'jhāna', 'kaṇḍa' -> 'khandha', 'saṅkāra' -> 'saṅkhāra').
+CURATED_HOMOGRAPH_OVERRIDES: FrozenSet[str] = frozenset({
+    "janna", "kanda", "sankara",
+})
+
 
 @dataclass(frozen=True)
 class DpdPhoneticPolicy:
@@ -124,13 +130,16 @@ def select_best_phonetic_candidate(
     ctx_lower: str,
     policy: DpdPhoneticPolicy,
     dpd_guard: Optional[DpdValidVocabularyGuard] = None,
+    is_capitalized: bool = False,
 ) -> Optional[Tuple[Dict, str, float]]:
     """
     Selects the highest-similarity context-confirmed phonetic candidate for `clean_tok`.
 
     Returns `None` if `clean_tok` already matches a candidate exactly or if no candidate
-    satisfies policy length, similarity, valid-Pāḷi guard (for DPD candidates), and
-    word-boundary context keyword guardrails.
+    satisfies policy length, similarity, valid-Pāḷi guard (for both DPD and curated
+    candidates outside `CURATED_HOMOGRAPH_OVERRIDES`), and word-boundary context
+    keyword guardrails. When `is_capitalized` is True, proper-name candidates are
+    preferred over common-noun candidates sharing the same phonetic skeleton.
     """
     is_valid_dpd_token: Optional[bool] = None
     passing: List[Tuple[Dict, str, float]] = []
@@ -141,6 +150,7 @@ def select_best_phonetic_candidate(
             return None
 
         is_dpd = bool(cand.get("is_dpd"))
+        is_proper = bool(cand.get("is_proper_name"))
         if is_dpd:
             if not policy.enable_dpd_phonetic:
                 continue
@@ -151,10 +161,19 @@ def select_best_phonetic_candidate(
                     is_valid_dpd_token = dpd_guard.is_valid_pali(clean_tok)
                 if is_valid_dpd_token:
                     continue
-            min_sim = policy.dpd_min_similarity
+            min_sim = (
+                min(policy.dpd_min_similarity, policy.curated_min_similarity)
+                if (is_capitalized and is_proper)
+                else policy.dpd_min_similarity
+            )
         else:
             if len(target) < policy.curated_min_length:
                 continue
+            if dpd_guard is not None and clean_tok not in CURATED_HOMOGRAPH_OVERRIDES:
+                if is_valid_dpd_token is None:
+                    is_valid_dpd_token = dpd_guard.is_valid_pali(clean_tok)
+                if is_valid_dpd_token:
+                    continue
             min_sim = policy.curated_min_similarity
 
         ratio = difflib.SequenceMatcher(None, clean_tok, target).ratio()
@@ -174,7 +193,14 @@ def select_best_phonetic_candidate(
     if not passing:
         return None
 
-    passing.sort(key=lambda item: (-item[2], 1 if item[0].get("is_dpd") else 0, item[0]["pali_plain"]))
+    passing.sort(
+        key=lambda item: (
+            0 if (is_capitalized and item[0].get("is_proper_name")) else 1,
+            -item[2],
+            1 if item[0].get("is_dpd") else 0,
+            item[0]["pali_plain"],
+        )
+    )
     return passing[0]
 
 

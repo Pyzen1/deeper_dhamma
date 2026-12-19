@@ -175,6 +175,39 @@ def test_parse_series_info_patterns():
     assert s3["part_number"] == 4
     assert s3["expected_parts"] is None
 
+    # Unparenthesized fraction, bare Part X of Y, en-dash + Roman/word parts, and anthology parenthetical
+    s4 = parse_series_info("2021 April | 9 Day Meditation Retreat 19/19 | Ajahn Brahmavamso", "20210420")
+    assert s4 is not None
+    assert s4["series_title"] == "2021 April | 9 Day Meditation Retreat"
+    assert s4["part_number"] == 19
+    assert s4["expected_parts"] == 19
+    assert s4["is_retreat"] is True
+
+    s5 = parse_series_info("2016 June | 18/26. AN5.162 Removing Resentment | Ajahn Brahmali", "20160620")
+    assert s5 is not None
+    assert s5["series_title"] == "2016 June"
+    assert s5["part_number"] == 18
+    assert s5["expected_parts"] == 26
+    assert s5["is_retreat"] is True
+
+    s6 = parse_series_info("Right Stillness Workshop I \u2013 Part 1 | 26 November 2022 | Ajahn Brahmali", "20221130")
+    assert s6 is not None
+    assert s6["series_title"] == "Right Stillness Workshop I"
+    assert s6["part_number"] == 1
+    assert s6["expected_parts"] is None
+
+    s7 = parse_series_info("The Ten Paramis - Part Two | Ajahn Nyanadhammo", "20190313")
+    assert s7 is not None
+    assert s7["series_title"] == "The Ten Paramis"
+    assert s7["part_number"] == 2
+
+    s8 = parse_series_info("Word of the Buddha (anthology - part 1) | Ajahn Brahmavamso | 27-11-2016", "20161128")
+    assert s8 is not None
+    assert s8["series_title"] == "Word of the Buddha"
+    assert s8["part_number"] == 1
+
+    # Degenerate 1/1 is not a multi-part series
+    assert parse_series_info("Vesak 2020: Let's Make A Vesak Aspiration (1/1) | Ajahn Brahmali | 8 May 2020", "20210114") is None
     assert parse_series_info("Happiness and Peace | Ajahn Brahm", "20240101") is None
 
 
@@ -238,6 +271,9 @@ def test_dynamic_monastic_discovery_suggestions_and_indonesian_filter():
     assert identify_primary_teacher("Five Spiritual Faculties | Ajahn Jagaro | 22 March 1992") == ("ajahn_jagaro", "Ajahn Jagaro")
     assert identify_primary_teacher("Bhante Pasado | Escape The Pressure") == ("venerable_pasado", "Venerable Pasado")
     assert identify_primary_teacher("Bhante Arranavihari | Peaceful Meditation") == ("bhante_aranavihari", "Bhante Aranavihari")
+    assert identify_primary_teacher("Ajahn Brahm's One Day Meditation Retreat") == ("ajahn_brahm", "Ajahn Brahm")
+    assert identify_primary_teacher("Ajahn Sannagui [Santaguy] | The Armadale Meditation Group") == ("ajahn_brahm", "Ajahn Brahm")
+    assert identify_primary_teacher("Venerable JR | Preparing For Meditation") == ("venerable_jhanarato", "Venerable Jhanarato")
 
     # Tier 1 dynamic single-word and two-word monastics
     assert identify_primary_teacher("Cultivating the One that Knows | Ajahn Cattamalo | 17 January 2026") == ("ajahn_cattamalo", "Ajahn Cattamalo")
@@ -250,7 +286,6 @@ def test_dynamic_monastic_discovery_suggestions_and_indonesian_filter():
     assert identify_primary_teacher("Finding Peace Amidst War | Bhante Thithidhammo") == ("bhante_thithidhammo", "Bhante Thithidhammo")
     assert identify_primary_teacher("The Life and Legacy of Master Hsing Yun | Venerable Juefang") == ("venerable_juefang", "Venerable Juefang")
     assert identify_primary_teacher("The Heart That Knows Generosity | Ajahn Katapunno") == ("ajahn_katapunno", "Ajahn Katapunno")
-    assert identify_primary_teacher("Venerable JR | Preparing For Meditation") == ("venerable_jr", "Venerable JR")
     assert identify_primary_teacher("Friday Night Guided Meditation | Rev Sr Visuddha | 9 August 2013") == ("rev_sr_visuddha", "Rev. Sr. Visuddha")
     assert identify_primary_teacher("Noble Eightfold Path | Venerable Fa Xun") == ("venerable_fa_xun", "Venerable Fa Xun")
     assert identify_primary_teacher("Greed | Venerable Thubten Drolma") == ("venerable_thubten_drolma", "Venerable Thubten Drolma")

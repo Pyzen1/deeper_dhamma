@@ -714,9 +714,41 @@ def test_cli_web_site_routing_and_deploy_guard(tmp_path):
             site="portal",
         )
 
+    with patch("deeper_dhamma.export_web.export_static_site") as mock_export, \
+         patch("deeper_dhamma.export_web.export_portal_site") as mock_portal, \
+         patch("deeper_dhamma.export_web.deploy_to_github_pages") as mock_deploy:
+        main(["web", "--site", "all", "--deploy", "--output-dir", str(tmp_path)])
+        assert mock_export.call_count == 2
+        mock_export.assert_any_call(output_dir=tmp_path / "dd", site="dd")
+        mock_export.assert_any_call(output_dir=tmp_path / "bp", site="bp")
+        mock_portal.assert_called_once_with(
+            output_dir=tmp_path / "portal",
+            dd_dir=tmp_path / "dd",
+            bp_dir=tmp_path / "bp",
+        )
+        assert mock_deploy.call_count == 3
+        mock_deploy.assert_any_call(
+            dist_dir=tmp_path / "dd",
+            remote="dd-pages",
+            branch="gh-pages",
+            site="dd",
+        )
+        mock_deploy.assert_any_call(
+            dist_dir=tmp_path / "bp",
+            remote="bp-pages",
+            branch="gh-pages",
+            site="bp",
+        )
+        mock_deploy.assert_any_call(
+            dist_dir=tmp_path / "portal",
+            remote="portal-pages",
+            branch="gh-pages",
+            site="portal",
+        )
+
     with patch("deeper_dhamma.export_web.deploy_to_github_pages") as mock_deploy:
         with pytest.raises(SystemExit) as exc_info:
-            main(["web", "--site", "all", "--deploy"])
+            main(["web", "--site", "all", "--deploy", "--remote", "origin"])
         assert exc_info.value.code == 2
         mock_deploy.assert_not_called()
 

@@ -700,6 +700,8 @@ def bootstrap_voiceprints(
     min_samples_rare_teacher: int = 3,
     exclude_files: Optional[Set[str]] = None,
     min_clip_purity: float = 0.40,
+    cross_teacher_threshold: float = 0.60,
+    intro_guard_sec: float = 480.0,
 ) -> int:
     """Populates the reference gallery from standalone audio talks."""
     archive_p = Path(archive_dir)
@@ -717,19 +719,25 @@ def bootstrap_voiceprints(
 
     active_encoder = encoder if encoder is not None else SpeakerEncoder(device=device)
 
-    # Load existing counts, filenames, and offsets if incremental
+    # Load existing counts, filenames, offsets, and gallery vectors for collision checks
     counts: Dict[Tuple[str, str], int] = {}
     existing_sources: Set[Tuple[str, str]] = set()
     enrolled_offsets: Dict[Tuple[str, str], List[float]] = {}
+    gallery_vecs_by_teacher: Dict[str, List[np.ndarray]] = {}
     if not clear_existing:
         with db.connection() as conn:
             cur = conn.execute("SELECT teacher_slug, era, COUNT(*) FROM voiceprints GROUP BY teacher_slug, era;")
             counts = {(row[0], row[1]): row[2] for row in cur.fetchall()}
-            src_cur = conn.execute("SELECT teacher_slug, source_file, start_sec FROM voiceprints;")
+            src_cur = conn.execute("SELECT teacher_slug, source_file, start_sec, embedding FROM voiceprints;")
             for row in src_cur.fetchall():
                 key = (row[0], row[1])
                 existing_sources.add(key)
                 enrolled_offsets.setdefault(key, []).append(float(row[2]))
+                if row[3]:
+                    vec = np.frombuffer(row[3], dtype=np.float32).copy()
+                    vnorm = float(np.linalg.norm(vec))
+                    if vnorm > 0.0:
+                        gallery_vecs_by_teacher.setdefault(str(row[0]), []).append(vec / vnorm)
 
     role_map = {t["slug"]: t.get("default_role", "monastic_primary") for t in KNOWN_TEACHERS}
 
@@ -749,12 +757,60 @@ def bootstrap_voiceprints(
 
     logger.info(f"Scanning {len(all_files)} audio files across archive ({len(teacher_files)} known teachers represented)...")
 
+    mid_anchor_cache: Dict[Path, Optional[np.ndarray]] = {}
+
+    def _get_mid_anchor_vec(audio_f: Path, dur: float) -> Optional[np.ndarray]:
+        if audio_f in mid_anchor_cache:
+            return mid_anchor_cache[audio_f]
+        mid_t = max(480.0, min(dur - sample_duration_sec - 5.0, round(dur * 0.50, 1)))
+        if mid_t <= intro_guard_sec:
+            mid_anchor_cache[audio_f] = None
+            return None
+        try:
+            m_wave, _m_sp, m_energy, _ = _extract_active_speech_clip(
+                audio_f,
+                dur=dur,
+                cand_t=mid_t,
+                target_duration_sec=sample_duration_sec,
+                vad_trim=vad_trim,
+            )
+            if m_wave is None or m_energy < 0.003:
+                mid_anchor_cache[audio_f] = None
+                return None
+            m_emb = np.asarray(active_encoder.encode_waveform(m_wave), dtype=np.float32).reshape(-1)
+            m_norm = float(np.linalg.norm(m_emb))
+            anchor_vec = (m_emb / m_norm) if m_norm > 0.0 else None
+            mid_anchor_cache[audio_f] = anchor_vec
+            return anchor_vec
+        except Exception:
+            mid_anchor_cache[audio_f] = None
+            return None
+
+    def _collides_with_other_teacher(tslug: str, emb_normed: np.ndarray) -> Optional[Tuple[str, float]]:
+        if cross_teacher_threshold <= 0.0:
+            return None
+        best_other = None
+        best_sim = -1.0
+        for other_slug, vecs in gallery_vecs_by_teacher.items():
+            if other_slug == tslug or other_slug.startswith("unknown_") or other_slug.startswith("lay_speaker_"):
+                continue
+            for ov in vecs:
+                sim = float(np.dot(emb_normed, ov))
+                if sim > best_sim:
+                    best_sim = sim
+                    best_other = other_slug
+        if best_other is not None and best_sim >= cross_teacher_threshold:
+            return best_other, best_sim
+        return None
+
     def _select_best_clip(
         audio_f: Path,
         dur: float,
         candidate_times: List[float],
-    ) -> Tuple[Optional[torch.Tensor], float, float]:
+        teacher_slug: str,
+    ) -> Tuple[Optional[torch.Tensor], float, float, Optional[np.ndarray]]:
         best_waveform: Optional[torch.Tensor] = None
+        best_emb: Optional[np.ndarray] = None
         best_energy = -1.0
         best_start_t = candidate_times[0] if candidate_times else 180.0
         best_speech_sec = 0.0
@@ -768,7 +824,7 @@ def bootstrap_voiceprints(
                 target_duration_sec=sample_duration_sec,
                 vad_trim=vad_trim,
             )
-            if clip_wave is None or mean_energy < 0.003:
+            if clip_wave is None or mean_energy < 0.008 or max_energy < 0.04:
                 continue
 
             if min_clip_purity > 0.0:
@@ -780,33 +836,65 @@ def bootstrap_voiceprints(
                     )
                     continue
 
+            emb = np.asarray(active_encoder.encode_waveform(clip_wave), dtype=np.float32).reshape(-1)
+            emb_norm = float(np.linalg.norm(emb))
+            if emb_norm <= 0.0:
+                continue
+            emb_u = emb / emb_norm
+
+            # Guard against MC/host intro speech on early offsets
+            if intro_guard_sec > 0.0 and cand_t < intro_guard_sec and dur >= 720.0:
+                anchor = _get_mid_anchor_vec(audio_f, dur)
+                if anchor is not None and float(np.dot(emb_u, anchor)) < 0.45:
+                    logger.debug(
+                        f"Rejected intro-speech clip {audio_f.name}@{cand_t:.0f}s "
+                        f"(diverges from mid-talk anchor)."
+                    )
+                    continue
+
+            # Guard against host/co-speaker voice collision with another enrolled teacher
+            collision = _collides_with_other_teacher(teacher_slug, emb_u)
+            if collision is not None:
+                logger.warning(
+                    f"Rejected colliding clip {audio_f.name}@{cand_t:.0f}s for '{teacher_slug}' "
+                    f"(sim={collision[1]:.3f} >= {cross_teacher_threshold:.2f} with '{collision[0]}')."
+                )
+                continue
+
             enough_speech = (speech_sec >= min_fast_accept_sec) if vad_trim else True
             if enough_speech and mean_energy >= 0.012 and max_energy >= 0.06:
-                return clip_wave, cand_t, speech_sec
+                return clip_wave, cand_t, speech_sec, emb
 
             if mean_energy > best_energy:
                 best_energy = mean_energy
                 best_waveform = clip_wave
+                best_emb = emb
                 best_start_t = cand_t
                 best_speech_sec = speech_sec
 
-        if best_waveform is None or best_energy < 0.003:
-            return None, 0.0, 0.0
-        return best_waveform, best_start_t, best_speech_sec
+        if best_waveform is None or best_energy < 0.008:
+            return None, 0.0, 0.0, None
+        return best_waveform, best_start_t, best_speech_sec, best_emb
 
     era_files: Dict[Tuple[str, str], List[Tuple[Path, str]]] = {}
     dur_cache: Dict[Path, float] = {}
 
     def _talk_priority(fname: str) -> int:
         lname = fname.lower()
-        if re.search(r"(?:^|_)(?:q_a|qa|interview|panel|discussion|conversation)(?:_|\.|$)", lname):
+        if re.search(r"(?:^|_)(?:q_a|qa|interview|panel|discussion|conversation|and|with)(?:_|\.|$)", lname):
             return 2
         if "guided_meditation" in lname:
             return 1
         return 0
 
+    # Enroll teachers with the most solo talks first so MCs/hosts populate the collision gallery early
+    sorted_teacher_items = sorted(
+        teacher_files.items(),
+        key=lambda kv: (-len(kv[1]), kv[0]),
+    )
+
     # Pass 1: Cross-file diversity (at most 1 clip per audio file)
-    for tslug, files in teacher_files.items():
+    for tslug, files in sorted_teacher_items:
         files_sorted = sorted(
             files,
             key=lambda item: (_talk_priority(item[0].name), item[0].name),
@@ -838,13 +926,17 @@ def bootstrap_voiceprints(
                 if dur < 30.0:
                     continue
 
-                candidate_times = [180.0, 240.0, 300.0, 420.0, 600.0, 120.0, 60.0]
-                best_waveform, best_start_t, best_speech_sec = _select_best_clip(audio_f, dur, candidate_times)
-                if best_waveform is None:
+                if _talk_priority(audio_f.name) >= 2 and dur >= 900.0:
+                    candidate_times = [600.0, 900.0, 1200.0, 480.0, 300.0, 240.0, 180.0]
+                else:
+                    candidate_times = [180.0, 240.0, 300.0, 420.0, 600.0, 120.0, 60.0]
+                best_waveform, best_start_t, best_speech_sec, emb = _select_best_clip(
+                    audio_f, dur, candidate_times, teacher_slug=tslug
+                )
+                if best_waveform is None or emb is None:
                     continue
 
                 end_t = best_start_t + (best_speech_sec if best_speech_sec > 0 else sample_duration_sec)
-                emb = active_encoder.encode_waveform(best_waveform)
 
                 db.insert_voiceprint(
                     teacher_slug=tslug,
@@ -857,6 +949,9 @@ def bootstrap_voiceprints(
                     embedding=emb,
                 )
 
+                emb_n = float(np.linalg.norm(emb))
+                if emb_n > 0.0:
+                    gallery_vecs_by_teacher.setdefault(tslug, []).append(emb / emb_n)
                 counts[cluster_key] = current_count + 1
                 existing_sources.add((tslug, audio_f.name))
                 enrolled_offsets.setdefault((tslug, audio_f.name), []).append(best_start_t)
@@ -892,12 +987,13 @@ def bootstrap_voiceprints(
                         if not valid_offs:
                             continue
 
-                        best_waveform, best_start_t, best_speech_sec = _select_best_clip(audio_f, dur, valid_offs)
-                        if best_waveform is None:
+                        best_waveform, best_start_t, best_speech_sec, emb = _select_best_clip(
+                            audio_f, dur, valid_offs, teacher_slug=tslug
+                        )
+                        if best_waveform is None or emb is None:
                             continue
 
                         end_t = best_start_t + (best_speech_sec if best_speech_sec > 0 else sample_duration_sec)
-                        emb = active_encoder.encode_waveform(best_waveform)
 
                         db.insert_voiceprint(
                             teacher_slug=tslug,
@@ -909,6 +1005,9 @@ def bootstrap_voiceprints(
                             end_sec=end_t,
                             embedding=emb,
                         )
+                        emb_n = float(np.linalg.norm(emb))
+                        if emb_n > 0.0:
+                            gallery_vecs_by_teacher.setdefault(tslug, []).append(emb / emb_n)
                         counts[cluster_key] = counts.get(cluster_key, 0) + 1
                         enrolled_offsets.setdefault((tslug, audio_f.name), []).append(best_start_t)
                         total_added += 1

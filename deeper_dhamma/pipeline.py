@@ -28,7 +28,7 @@ from deeper_dhamma.voiceprints import VoiceprintDatabase, ensure_voiceprints_rea
 from deeper_dhamma.encoder import SpeakerEncoder
 from deeper_dhamma.asr import Transcriber
 from deeper_dhamma.profiler import SpeakerProfiler
-from deeper_dhamma.aligner import SpeakerAligner
+from deeper_dhamma.aligner import SpeakerAligner, compute_aligned_speaker_shares
 from deeper_dhamma.terminology import TerminologyEditor
 from deeper_dhamma.postprocess import TranscriptPostProcessor, pack_words_blob
 from deeper_dhamma.lexicon import BuddhismLexiconDatabase
@@ -580,6 +580,16 @@ class TranscriptionPipeline:
                         primary_display = display_by_slug[top_slug]
                         meta["primary_display"] = primary_display
                         meta["is_multi_speaker"] = bool(total_all > 0 and (unreg_dur / total_all) >= 0.06)
+
+            if attributed:
+                aligned_shares = compute_aligned_speaker_shares(attributed)
+                if aligned_shares:
+                    meta["speaker_shares"] = aligned_shares
+                    non_prim_share = sum(
+                        sh for sl, sh in aligned_shares.items() if sl != meta["primary_teacher"]
+                    )
+                    if len(aligned_shares) > 1 and non_prim_share >= 0.06:
+                        meta["is_multi_speaker"] = True
 
             # 6. Preserve exact physical PCM timestamps in SQLite and export VBR seek trailer in .bin
             # (Prevents intra-turn VBR bitrate drift and ensures cross-browser Firefox/Chrome parity)

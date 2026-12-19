@@ -921,11 +921,13 @@
     }
 
     if (els.browseSeriesList) {
-      els.browseSeriesList.addEventListener('change', () => {
-        const selected = [];
-        els.browseSeriesList.querySelectorAll('input[data-series]:checked').forEach((cb) => {
-          selected.push(cb.dataset.series);
-        });
+      els.browseSeriesList.addEventListener('change', (e) => {
+        const cb = e.target.closest('input[data-series]');
+        if (!cb) return;
+        const set = new Set(state.browse.series);
+        if (cb.checked) set.add(cb.dataset.series);
+        else set.delete(cb.dataset.series);
+        const selected = Array.from(set);
         state.browse.series = selected;
         if (selected.length > 0 && state.browse.sort === 'year_desc') {
           state.browse.sort = 'series_asc';

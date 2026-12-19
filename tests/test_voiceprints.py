@@ -266,7 +266,8 @@ def test_ensure_voiceprints_ready_idempotent_fast_path(tmp_path):
         fake_encoder.encode_waveform.assert_not_called()
         fake_profiler.profile_audio.assert_not_called()
 
-        # New audio file triggers automatic re-prep
+        # New audio file triggers automatic re-prep (distinct voice vector for new teacher)
+        fake_encoder.encode_waveform.return_value = np.array([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
         (bp_dir / "2025-01-03_new_talk_ajahn_nyanadhammo.mp3").write_bytes(b"n")
         r3 = ensure_voiceprints_ready(
             archive_dir=bp_dir.parent.parent,
@@ -555,3 +556,298 @@ def test_identify_speaker_prefers_strong_unknown_over_weak_known(tmp_path):
     assert res_known["identified"] is True
     assert res_known["teacher_slug"] == "ajahn_brahmali"
     assert res_known["role"] == "monastic_primary"
+
+
+def test_extract_self_identification_monastic_lay_and_quote_filters():
+    from deeper_dhamma.catalog import extract_self_identification
+
+    r1 = extract_self_identification("Hello, my name is Venerabem Natika. I'm originally from Indonesia.")
+    assert r1 is not None
+    assert r1["display_name"] == "Venerable Natika"
+    assert r1["slug"] == "venerable_natika"
+    assert r1["role"] == "monastic_primary"
+    assert r1["confidence"] >= 0.85
+
+    r2 = extract_self_identification("i'm venerable santichari i was born in adelaide")
+    assert r2 is not None
+    assert r2["display_name"] == "Venerable Santichari"
+    assert r2["role"] == "monastic_primary"
+
+    r_venable = extract_self_identification("My name is Venable Ajita.")
+    assert r_venable is not None
+    assert r_venable["display_name"] == "Venerable Ajita"
+    assert r_venable["role"] == "monastic_primary"
+
+    r3 = extract_self_identification("My name is Sven Oestring and I'm the multi-faith officer here.")
+    assert r3 is not None
+    assert r3["display_name"] == "Sven Oestring"
+    assert r3["role"] == "lay_teacher"
+    assert r3["confidence"] >= 0.80
+
+    r_hellow = extract_self_identification("hellow, my name is john smith and i have a question")
+    assert r_hellow is not None
+    assert r_hellow["display_name"] == "John Smith"
+    assert r_hellow["role"] == "lay_teacher"
+    assert r_hellow["confidence"] >= 0.80
+
+    r_greet = extract_self_identification("Hi, I'm Sarah Connor from Perth.")
+    assert r_greet is not None
+    assert r_greet["display_name"] == "Sarah Connor"
+    assert r_greet["confidence"] >= 0.80
+
+    r_this_is = extract_self_identification("Good evening, this is Peter Jackson speaking.")
+    assert r_this_is is not None
+    assert r_this_is["display_name"] == "Peter Jackson"
+    assert r_this_is["confidence"] >= 0.80
+
+    r_dr = extract_self_identification("My full name is Dr. Brian Walker.")
+    assert r_dr is not None
+    assert r_dr["display_name"] == "Dr. Brian Walker"
+    assert r_dr["confidence"] >= 0.80
+
+    r_part = extract_self_identification("My name is Ruwan de Silva.")
+    assert r_part is not None
+    assert r_part["display_name"] == "Ruwan de Silva"
+    assert r_part["confidence"] >= 0.80
+
+    # Single-word lay name is flagged as low-confidence hint only
+    r_single = extract_self_identification("My name is Sue.")
+    assert r_single is not None
+    assert r_single["confidence"] < 0.70
+
+    # False positives & narrative quotes must be rejected
+    assert extract_self_identification("I'm a very introvert person.") is None
+    assert extract_self_identification("Hello, I'm very glad to be here.") is None
+    assert extract_self_identification("Hello, I'm Just Asking a question.") is None
+    assert extract_self_identification("Hello BSWA and Ajahn Brahm.") is None
+    assert extract_self_identification("And the monk said, 'My name is Venerable Bob.'") is None
+    assert extract_self_identification("If your name is Ajahn Sujato, please stand.") is None
+
+
+def test_auto_identify_unknowns_from_transcript_self_ids(tmp_path):
+    from deeper_dhamma.storage import TranscriptDatabase
+    from deeper_dhamma.voiceprints import VoiceprintDatabase
+
+    tdb = TranscriptDatabase(tmp_path / "tr.db", tmp_path / "pipe.db")
+    vdb = VoiceprintDatabase(tmp_path / "vp.db")
+
+    v1 = np.zeros(192, dtype=np.float32)
+    v1[1] = 1.0
+    v2 = np.zeros(192, dtype=np.float32)
+    v2[2] = 1.0
+    v3 = np.zeros(192, dtype=np.float32)
+    v3[3] = 1.0
+
+    vdb.insert_voiceprint("unknown_1", "Unknown 1", "2015_2026", "unknown_speaker", "a.mp3", 10.0, 20.0, v1)
+    vdb.insert_voiceprint("unknown_2", "Unknown 2", "2015_2026", "unknown_speaker", "b.mp3", 10.0, 20.0, v2)
+    vdb.insert_voiceprint("unknown_3", "Unknown 3", "2015_2026", "unknown_speaker", "c.mp3", 10.0, 20.0, v3)
+
+    tdb.save_episode(
+        {"id": "pb1", "title": "Retreat Q&A", "primary_teacher": "ajahn_brahm", "primary_display": "Ajahn Brahm", "upload_date": "20250401"},
+        [
+            {"start": 0.0, "end": 10.0, "speaker": "unknown_1", "speaker_display": "Unknown 1", "role": "unknown_speaker", "text": "Hello, my name is Venerable Anupama."},
+            {"start": 10.0, "end": 20.0, "speaker": "unknown_2", "speaker_display": "Unknown 2", "role": "unknown_speaker", "text": "My name is Venerable Jotika."},
+            {"start": 20.0, "end": 30.0, "speaker": "unknown_2", "speaker_display": "Unknown 2", "role": "unknown_speaker", "text": "My name is Venerable Drolka."},
+            {"start": 30.0, "end": 40.0, "speaker": "unknown_3", "speaker_display": "Unknown 3", "role": "unknown_speaker", "text": "My name is Sue."},
+        ],
+        duration_sec=40.0,
+        year="2025",
+        filename_stem="pb1",
+    )
+
+    scan = tdb.get_unknown_speaker_self_identifications(read_only=True)
+    assert "unknown_1" in scan["by_slug"]
+    assert scan["by_slug"]["unknown_1"][0]["display_name"] == "Venerable Anupama"
+    # unknown_2 has 2 conflicting names -> ambiguous
+    assert len({h["target_slug"] for h in scan["by_slug"]["unknown_2"]}) == 2
+    # unknown_3 is single-word low-confidence hint
+    assert scan["by_slug"]["unknown_3"][0]["confidence"] < 0.70
+
+
+def test_cli_auto_identify_masks_lay_speakers_and_stores_real_name_privately(tmp_path, capsys):
+    from deeper_dhamma.cli import main
+    from deeper_dhamma.storage import TranscriptDatabase
+    from deeper_dhamma.voiceprints import VoiceprintDatabase
+
+    tdb = TranscriptDatabase(tmp_path / "tr.db", tmp_path / "pipe.db")
+    vdb = VoiceprintDatabase(tmp_path / "vp.db")
+
+    for idx in (1, 2, 3):
+        vec = np.zeros(192, dtype=np.float32)
+        vec[idx] = 1.0
+        vdb.insert_voiceprint(
+            f"unknown_{idx}", f"Unknown {idx}", "2015_2026", "unknown_speaker", f"t{idx}.mp3", 1.0, 10.0, vec
+        )
+
+    tdb.save_episode(
+        {"id": "pb_priv", "title": "Retreat Q&A", "primary_teacher": "ajahn_brahm", "primary_display": "Ajahn Brahm", "upload_date": "20250401"},
+        [
+            {"start": 0.0, "end": 10.0, "speaker": "unknown_1", "speaker_display": "Unknown 1", "role": "unknown_speaker", "text": "Hello, my name is Venerable Anupama."},
+            {"start": 10.0, "end": 20.0, "speaker": "unknown_2", "speaker_display": "Unknown 2", "role": "unknown_speaker", "text": "Hellow, my name is Sven Oestring."},
+            {"start": 20.0, "end": 30.0, "speaker": "unknown_3", "speaker_display": "Unknown 3", "role": "unknown_speaker", "text": "My name is Sven Oestring again."},
+        ],
+        duration_sec=30.0,
+        year="2025",
+        filename_stem="pb_priv",
+    )
+
+    with patch("deeper_dhamma.cli.TranscriptDatabase", return_value=tdb), \
+         patch("deeper_dhamma.voiceprints.VoiceprintDatabase", return_value=vdb):
+        main(["voiceprints", "--auto-identify", "--dry-run"])
+        dry_out = capsys.readouterr().out
+        assert "venerable_anupama" in dry_out
+        assert "lay_speaker_1" in dry_out
+        assert "private: 'Sven Oestring'" in dry_out
+        # Dry run must not mutate DBs
+        assert tdb.pipeline_db.list_identified_lay_speakers() == []
+
+        main(["voiceprints", "--auto-identify", "--run"])
+        run_out = capsys.readouterr().out
+        assert "Applied 3 speaker identification(s)" in run_out
+
+    ep = tdb.get_episode("pb_priv")
+    assert ep is not None
+    # Monastic speaker uses real public name; lay speaker uses privacy-masked Lay Speaker 1 (merged unknown_2 + unknown_3)
+    assert ep["segments"][0]["speaker_slug"] == "venerable_anupama"
+    assert ep["segments"][0]["speaker_display"] == "Venerable Anupama"
+    assert ep["segments"][1]["speaker_slug"] == "lay_speaker_1"
+    assert ep["segments"][1]["speaker_display"] == "Lay Speaker 1"
+    assert ep["segments"][2]["speaker_slug"] == "lay_speaker_1"
+    assert ep["segments"][2]["speaker_display"] == "Lay Speaker 1"
+
+    # Public dhamma_transcripts.db teachers table must NOT contain the lay person's real name
+    with tdb._get_connection() as conn:
+        t_names = [r[0] for r in conn.execute("SELECT display_name FROM teachers;").fetchall()]
+        assert "Sven Oestring" not in t_names
+        lay_row = conn.execute("SELECT default_role, color FROM teachers WHERE slug = 'lay_speaker_1';").fetchone()
+        assert lay_row["default_role"] == "lay_questioner"
+        assert lay_row["color"] == "#94a3b8"
+
+    # Private real name is preserved in pipeline_state.db
+    priv_rows = tdb.pipeline_db.list_identified_lay_speakers()
+    assert len(priv_rows) == 1
+    assert priv_rows[0]["lay_slug"] == "lay_speaker_1"
+    assert priv_rows[0]["real_name"] == "Sven Oestring"
+    assert priv_rows[0]["source_unknown_slug"] == "unknown_2"
+
+    # Voiceprints gallery updated cleanly without leaving unknown_1..3
+    assert vdb.list_unknown_speakers() == []
+    vp_slugs = {g["teacher_slug"]: g for g in vdb.load_gallery()}
+    assert "venerable_anupama" in vp_slugs
+    assert "lay_speaker_1" in vp_slugs
+    assert vp_slugs["lay_speaker_1"]["display_name"] == "Lay Speaker 1"
+
+
+def test_cli_auto_identify_skips_broad_hub_clusters(tmp_path, capsys):
+    from deeper_dhamma.cli import main
+    from deeper_dhamma.storage import TranscriptDatabase
+    from deeper_dhamma.voiceprints import VoiceprintDatabase
+
+    tdb = TranscriptDatabase(tmp_path / "tr.db", tmp_path / "pipe.db")
+    vdb = VoiceprintDatabase(tmp_path / "vp.db")
+    vec = np.ones(192, dtype=np.float32)
+    vec /= np.linalg.norm(vec)
+    vdb.insert_voiceprint("unknown_20", "Unknown 20", "2015_2026", "unknown_speaker", "hub.mp3", 1.0, 10.0, vec)
+
+    for i in range(16):
+        txt = "My name is Daijaku Kinst." if i == 0 else "Unrelated talk segment."
+        tdb.save_episode(
+            {"id": f"pb_hub_{i}", "title": f"Talk {i}", "primary_teacher": "ajahn_brahm", "primary_display": "Ajahn Brahm", "upload_date": "20200101"},
+            [{"start": 0.0, "end": 5.0, "speaker": "unknown_20", "speaker_display": "Unknown 20", "role": "unknown_speaker", "text": txt}],
+            duration_sec=5.0,
+            year="2020",
+            filename_stem=f"pb_hub_{i}",
+        )
+
+    with patch("deeper_dhamma.cli.TranscriptDatabase", return_value=tdb), \
+         patch("deeper_dhamma.voiceprints.VoiceprintDatabase", return_value=vdb):
+        main(["voiceprints", "--auto-identify", "--run"])
+        out = capsys.readouterr().out
+        assert "Broad hubs (skipped): 1" in out
+        assert "Applied 0 speaker identification(s)" in out
+        assert len(vdb.list_unknown_speakers()) == 1
+
+
+def test_bootstrap_voiceprints_rejects_intro_speech_and_cross_teacher_collision(tmp_path):
+    from deeper_dhamma.voiceprints import VoiceprintDatabase, bootstrap_voiceprints
+
+    arch_dir = tmp_path / "dd" / "2024" / "standalone"
+    arch_dir.mkdir(parents=True)
+    host_f1 = arch_dir / "2024-01-01_talk_1_dennis_sheppard.mp3"
+    host_f2 = arch_dir / "2024-01-02_talk_2_dennis_sheppard.mp3"
+    guest_f = arch_dir / "2024-02-01_guest_talk_kathryn_yew.mp3"
+    for fp in (host_f1, host_f2, guest_f):
+        fp.write_bytes(b"audio")
+
+    # 180s on guest_f has MC Dennis Sheppard (amp 0.2), while >=240s & mid-talk 600s has Kathryn Yew (amp 0.4)
+    host_wave = torch.ones((1, 12 * 16000), dtype=torch.float32) * 0.2
+    guest_wave = torch.ones((1, 12 * 16000), dtype=torch.float32) * 0.4
+
+    def _fake_load(audio_f, start_sec=0.0, end_sec=12.0):
+        name = Path(audio_f).name
+        if name == guest_f.name and abs(float(start_sec) - 180.0) < 1.0:
+            return host_wave, 16000
+        if name == guest_f.name:
+            return guest_wave, 16000
+        return host_wave, 16000
+
+    v_host = np.zeros(192, dtype=np.float32)
+    v_host[0] = 1.0
+    v_guest = np.zeros(192, dtype=np.float32)
+    v_guest[1] = 1.0
+
+    fake_enc = MagicMock()
+    fake_enc.encode_waveform.side_effect = (
+        lambda w: v_guest if float(torch.mean(torch.abs(w)).item()) > 0.3 else v_host
+    )
+
+    vp_path = tmp_path / "vp_guard.db"
+    with patch("deeper_dhamma.voiceprints.get_audio_info", return_value={"duration": 1200.0}), \
+         patch("deeper_dhamma.voiceprints.load_audio_segment", side_effect=_fake_load), \
+         patch("faster_whisper.vad.get_speech_timestamps", return_value=[]):
+        added = bootstrap_voiceprints(
+            archive_dir=arch_dir.parent.parent,
+            db_path=vp_path,
+            samples_per_teacher_era=2,
+            sample_duration_sec=12.0,
+            clear_existing=True,
+            encoder=fake_enc,
+            vad_trim=True,
+            min_samples_rare_teacher=1,
+            min_clip_purity=0.40,
+            cross_teacher_threshold=0.60,
+        )
+
+    assert added == 3
+    vdb = VoiceprintDatabase(vp_path)
+    with vdb.connection() as conn:
+        ky_rows = conn.execute(
+            "SELECT start_sec FROM voiceprints WHERE teacher_slug = 'kathryn_yew';"
+        ).fetchall()
+    # Intro clip @180s (host Dennis Sheppard) was rejected; @240s (Kathryn Yew) was selected instead
+    assert [float(r["start_sec"]) for r in ky_rows] == [240.0]
+
+
+def test_select_best_clip_rejects_low_energy_room_hum(tmp_path):
+    from deeper_dhamma.voiceprints import VoiceprintDatabase, bootstrap_voiceprints
+
+    arch_dir = tmp_path / "dd" / "2024" / "standalone"
+    arch_dir.mkdir(parents=True)
+    quiet_f = arch_dir / "2024-01-01_quiet_ajahn_brahm.mp3"
+    quiet_f.write_bytes(b"quiet")
+
+    hum = torch.randn((1, 16000 * 15), dtype=torch.float32) * 0.004
+    fake_enc = MagicMock()
+    fake_enc.encode_waveform.return_value = np.ones(192, dtype=np.float32)
+
+    with patch("deeper_dhamma.voiceprints.get_audio_info", return_value={"duration": 1000.0}), \
+         patch("deeper_dhamma.voiceprints.load_audio_segment", return_value=(hum, 16000)), \
+         patch("faster_whisper.vad.get_speech_timestamps", return_value=[]):
+        added = bootstrap_voiceprints(
+            archive_dir=arch_dir.parent.parent,
+            db_path=tmp_path / "vp_hum.db",
+            clear_existing=True,
+            encoder=fake_enc,
+            vad_trim=True,
+        )
+    assert added == 0

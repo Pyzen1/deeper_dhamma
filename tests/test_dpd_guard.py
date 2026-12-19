@@ -240,3 +240,100 @@ def test_homage_nikaya_and_sutta_citation_corrections(postprocessor):
     off_txt, off_ch = off_corrector.correct_text("Majjhima 41 called Slekha Sutta.")
     assert off_txt == "Majjhima 41 called Slekha Sutta."
     assert off_ch == []
+
+
+def test_bswa_doubtful_fixes_name_protection_and_casing(postprocessor):
+    """
+    Regression tests for BSWA December 2026 doubtful-fixes feedback:
+    1. Proper/monastic names (Chunda, Arana Wehari, Potipada) are not corrupted into common Pali nouns.
+    2. DPD proper names (Potapada -> Potthapada, Gatikara -> Ghatikara, Posehnadi -> Pasenadi) keep Title Case.
+    3. Valid Pali headwords (sabba, bhikkhuni) stay intact and 'Sammita ... Vipassana' resolves to 'Samatha'.
+    """
+    pp = postprocessor
+
+    # 1. Protected names & collocation anchors
+    segs = [
+        {
+            "start": 0.0,
+            "end": 10.0,
+            "text": (
+                "Chunda met Arana Wehari and discussed Potipada in DN 9, "
+                "noting sabba sankara samatha and a great bhikkhuni arahat."
+            ),
+            "words": [
+                {"word": f" {w}", "start": i * 0.4, "end": (i + 1) * 0.4, "prob": 0.45}
+                for i, w in enumerate(
+                    "Chunda met Arana Wehari and discussed Potipada in DN 9, "
+                    "noting sabba sankara samatha and a great bhikkhuni arahat.".split()
+                )
+            ],
+        },
+        {
+            "start": 10.0,
+            "end": 18.0,
+            "text": "In Sammita meditation and Vipassana meditation, Cunda and Bhante Aranavihari practiced.",
+            "words": [
+                {"word": f" {w}", "start": 10.0 + i * 0.4, "end": 10.0 + (i + 1) * 0.4, "prob": 0.45}
+                for i, w in enumerate(
+                    "In Sammita meditation and Vipassana meditation, Cunda and Bhante Aranavihari practiced.".split()
+                )
+            ],
+        },
+    ]
+    out, _ = pp.process_segments(segs)
+    assert "Chunda met Aranavihari" in out[0]["text"]
+    assert "Potthapada in DN 9" in out[0]["text"]
+    assert "sabba sankara samatha" in out[0]["text"]
+    assert "bhikkhuni arahat" in out[0]["text"]
+    assert "In Samatha meditation and Vipassana meditation" in out[1]["text"]
+
+    # 2. Capitalized DPD proper-name recoveries keep Title Case
+    if not DPD_DB_PATH.exists():
+        pytest.skip("Local dpd.db not downloaded")
+
+    prop_segs = [
+        {
+            "start": 0.0,
+            "end": 5.0,
+            "text": "The Buddha spoke with Potapada, Gatikara, and King Posehnadi.",
+            "words": [
+                {"word": f" {w}", "start": i * 0.4, "end": (i + 1) * 0.4, "prob": 0.45}
+                for i, w in enumerate("The Buddha spoke with Potapada, Gatikara, and King Posehnadi.".split())
+            ],
+        },
+        {
+            "start": 5.0,
+            "end": 10.0,
+            "text": "The wandering ascetic and the potter and the king of Kosala listened.",
+            "words": [
+                {"word": f" {w}", "start": 5.0 + i * 0.4, "end": 5.0 + (i + 1) * 0.4, "prob": 0.95}
+                for i, w in enumerate("The wandering ascetic and the potter and the king of Kosala listened.".split())
+            ],
+        },
+    ]
+    prop_out, _ = pp.process_segments(prop_segs)
+    assert prop_out[0]["text"] == "The Buddha spoke with Potthapada, Ghatikara, and King Pasenadi."
+
+
+def test_bswa_pali_fixes_and_brahm_glosses(postprocessor):
+    """Verifies BSWA Whisper fix rules, English context guards, and Ajahn Brahm lexicon glosses."""
+    pp = postprocessor
+    raw = (
+        "In meditation, when sannyā and sannyas fade, jitta settles, vinyana clears, "
+        "akusala damas drop away, vinnia guides maga and pala, "
+        "and Jnana Ponica taught weightfulness."
+    )
+    out, _ = pp.process_segments([{"start": 0.0, "end": 8.0, "text": raw}])
+    txt = out[0]["text"]
+    for expected in ("sanna and sanna", "citta settles", "vinnana clears", "akusala dhamma", "vinaya guides magga and phala", "Nyanaponika taught wakefulness"):
+        assert expected in txt
+
+    # Context guard prevents false positives on political acronyms
+    safe, _ = pp.process_segments([{"start": 0.0, "end": 2.0, "text": "He attended a MAGA rally."}])
+    assert safe[0]["text"] == "He attended a MAGA rally."
+
+    # Ajahn Brahm glosses from pali-terms.tsv
+    assert pp.lexicon_db.lookup_term("avijja")["translation_brahm"] == "delusion"
+    assert pp.lexicon_db.lookup_term("anatta")["translation_brahm"] == "non-self"
+    assert pp.lexicon_db.lookup_term("upekkha")["translation_brahm"] == "equanimity"
+    assert pp.lexicon_db.lookup_term("parimukham")["translation_brahm"] == "give priority (to establishing mindfulness)"

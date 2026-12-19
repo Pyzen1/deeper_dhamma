@@ -780,10 +780,168 @@ class PipelineStateDatabase:
                         detected_at TEXT NOT NULL,
                         resolved_at TEXT
                     );
+
+                    CREATE TABLE IF NOT EXISTS identified_lay_speakers (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        lay_slug TEXT UNIQUE NOT NULL,
+                        display_name TEXT NOT NULL,
+                        real_name TEXT NOT NULL,
+                        real_name_normalized TEXT NOT NULL,
+                        source_unknown_slug TEXT,
+                        episode_id TEXT,
+                        evidence TEXT,
+                        confidence REAL DEFAULT 0.0,
+                        kind TEXT,
+                        identified_at TEXT DEFAULT CURRENT_TIMESTAMP
+                    );
+
+                    CREATE INDEX IF NOT EXISTS idx_identified_lay_real_norm
+                    ON identified_lay_speakers(real_name_normalized);
                     """
                 )
                 self._seed_default_archive_roots(conn)
                 self._create_indexes_and_views(conn)
+
+    @staticmethod
+    def _normalize_lay_name(name: str) -> str:
+        return " ".join(str(name or "").strip().lower().split())
+
+    def _ro_connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(
+            f"file:{self.db_path.resolve().as_posix()}?mode=ro",
+            uri=True,
+            timeout=5.0,
+        )
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON;")
+        return conn
+
+    def get_lay_speaker_by_real_name(
+        self,
+        real_name: str,
+        read_only: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        norm = self._normalize_lay_name(real_name)
+        if not norm:
+            return None
+        sql = """
+            SELECT id, lay_slug, display_name, real_name, source_unknown_slug, episode_id, evidence, confidence, kind, identified_at
+            FROM identified_lay_speakers
+            WHERE real_name_normalized = ?
+            LIMIT 1;
+        """
+        if read_only and self.db_path.exists():
+            conn = self._ro_connect()
+            try:
+                has_tbl = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='identified_lay_speakers';"
+                ).fetchone()
+                if not has_tbl:
+                    return None
+                row = conn.execute(sql, (norm,)).fetchone()
+                return dict(row) if row else None
+            finally:
+                conn.close()
+        with self._get_connection() as conn:
+            row = conn.execute(sql, (norm,)).fetchone()
+            return dict(row) if row else None
+
+    def allocate_next_lay_speaker_slug(
+        self,
+        extra_existing_slugs: Optional[Set[str]] = None,
+        read_only: bool = False,
+    ) -> Tuple[str, str]:
+        """Allocates the next sequential `lay_speaker_N` slug and `Lay Speaker N` display name."""
+        slugs: Set[str] = set(extra_existing_slugs or ())
+        if read_only and self.db_path.exists():
+            conn = self._ro_connect()
+            try:
+                has_tbl = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='identified_lay_speakers';"
+                ).fetchone()
+                if has_tbl:
+                    for r in conn.execute("SELECT lay_slug FROM identified_lay_speakers;").fetchall():
+                        if r and r[0]:
+                            slugs.add(str(r[0]))
+            finally:
+                conn.close()
+        else:
+            with self._get_connection() as conn:
+                for r in conn.execute("SELECT lay_slug FROM identified_lay_speakers;").fetchall():
+                    if r and r[0]:
+                        slugs.add(str(r[0]))
+
+        max_n = 0
+        for s in slugs:
+            m = re.match(r"^lay_speaker_(\d+)$", str(s))
+            if m:
+                max_n = max(max_n, int(m.group(1)))
+        next_n = max_n + 1
+        return f"lay_speaker_{next_n}", f"Lay Speaker {next_n}"
+
+    def record_lay_speaker_identity(
+        self,
+        lay_slug: str,
+        display_name: str,
+        real_name: str,
+        source_unknown_slug: Optional[str] = None,
+        episode_id: Optional[str] = None,
+        evidence: Optional[str] = None,
+        confidence: float = 0.0,
+        kind: Optional[str] = None,
+    ) -> None:
+        """Persists private real-name mapping for a masked `lay_speaker_N` in `pipeline_state.db`."""
+        norm = self._normalize_lay_name(real_name)
+        with self._get_connection() as conn:
+            with conn:
+                conn.execute(
+                    """
+                    INSERT INTO identified_lay_speakers (
+                        lay_slug, display_name, real_name, real_name_normalized,
+                        source_unknown_slug, episode_id, evidence, confidence, kind, identified_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(lay_slug) DO UPDATE SET
+                        display_name = excluded.display_name,
+                        real_name = COALESCE(NULLIF(excluded.real_name, ''), identified_lay_speakers.real_name),
+                        real_name_normalized = COALESCE(NULLIF(excluded.real_name_normalized, ''), identified_lay_speakers.real_name_normalized),
+                        source_unknown_slug = COALESCE(identified_lay_speakers.source_unknown_slug, excluded.source_unknown_slug),
+                        episode_id = COALESCE(identified_lay_speakers.episode_id, excluded.episode_id),
+                        evidence = COALESCE(identified_lay_speakers.evidence, excluded.evidence),
+                        confidence = MAX(identified_lay_speakers.confidence, excluded.confidence),
+                        kind = COALESCE(identified_lay_speakers.kind, excluded.kind);
+                    """,
+                    (
+                        lay_slug,
+                        display_name,
+                        real_name,
+                        norm,
+                        source_unknown_slug,
+                        episode_id,
+                        evidence,
+                        float(confidence),
+                        kind,
+                    ),
+                )
+
+    def list_identified_lay_speakers(self, read_only: bool = False) -> List[Dict[str, Any]]:
+        sql = """
+            SELECT lay_slug, display_name, real_name, source_unknown_slug, episode_id, evidence, confidence, kind, identified_at
+            FROM identified_lay_speakers
+            ORDER BY id ASC;
+        """
+        if read_only and self.db_path.exists():
+            conn = self._ro_connect()
+            try:
+                has_tbl = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='identified_lay_speakers';"
+                ).fetchone()
+                if not has_tbl:
+                    return []
+                return [dict(r) for r in conn.execute(sql).fetchall()]
+            finally:
+                conn.close()
+        with self._get_connection() as conn:
+            return [dict(r) for r in conn.execute(sql).fetchall()]
 
     def save_raw_asr(self, episode_uid: str, segments: List[Dict]) -> None:
         """
@@ -1930,6 +2088,8 @@ class TranscriptDatabase:
             return explicit_role
         if re.match(r"^unknown_\d+$", slug):
             return "unknown_speaker"
+        if re.match(r"^lay_speaker_\d+$", slug):
+            return "lay_questioner"
         if slug.startswith("unregistered") or slug in {"unknown", "unknown_teacher"}:
             return "unregistered"
         if slug == "questioner":
@@ -2703,6 +2863,25 @@ class TranscriptDatabase:
             ).fetchall()
             return {str(r["slug"]) for r in rows if re.match(r"^unknown_\d+$", str(r["slug"]))}
 
+    def get_lay_speaker_slugs(self, read_only: bool = False) -> Set[str]:
+        """Returns all masked `lay_speaker_N` slugs registered in `teachers`."""
+        sql = "SELECT slug FROM teachers WHERE slug GLOB 'lay_speaker_[0-9]*';"
+        if read_only and self.db_path.exists():
+            conn = sqlite3.connect(
+                f"file:{self.db_path.resolve().as_posix()}?mode=ro",
+                uri=True,
+                timeout=5.0,
+            )
+            conn.execute("PRAGMA query_only = ON;")
+            try:
+                rows = conn.execute(sql).fetchall()
+                return {str(r[0]) for r in rows if re.match(r"^lay_speaker_\d+$", str(r[0]))}
+            finally:
+                conn.close()
+        with self._get_connection() as conn:
+            rows = conn.execute(sql).fetchall()
+            return {str(r["slug"]) for r in rows if re.match(r"^lay_speaker_\d+$", str(r["slug"]))}
+
     def list_unknown_speakers(self) -> List[Dict[str, Any]]:
         """Lists persistent `unknown_N` speakers with segment/episode counts and sample talks."""
         with self._get_connection() as conn:
@@ -2746,6 +2925,103 @@ class TranscriptDatabase:
                     "episodes": [{"id": er["id"], "title": er["title"]} for er in ep_rows[:5]],
                 })
             return out
+
+    def get_unknown_speaker_self_identifications(
+        self,
+        read_only: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        Scans `unknown_<N>` turns for explicit speaker self-identifications
+        (e.g. 'My name is Venerable Anupama') and returns grouped suggestions
+        along with existing known teacher slugs for merge vs rename decisions.
+        """
+        from deeper_dhamma.catalog import extract_self_identification
+
+        if read_only and self.db_path.exists():
+            conn = sqlite3.connect(
+                f"file:{self.db_path.resolve().as_posix()}?mode=ro",
+                uri=True,
+                timeout=5.0,
+            )
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only = ON;")
+            close_conn = True
+        else:
+            conn = None
+            close_conn = False
+
+        def _query(c: sqlite3.Connection) -> Dict[str, Any]:
+            known_rows = c.execute(
+                """
+                SELECT slug, display_name
+                FROM teachers
+                WHERE default_role NOT IN ('unknown_speaker', 'unregistered')
+                  AND slug NOT LIKE 'unknown_%'
+                  AND slug != 'unregistered_speaker';
+                """
+            ).fetchall()
+            known_teachers = {str(r["slug"]): str(r["display_name"]) for r in known_rows}
+
+            seg_rows = c.execute(
+                """
+                SELECT speaker_slug, episode_id, turn_index, start_sec, text
+                FROM speech_segments
+                WHERE speaker_slug GLOB 'unknown_[0-9]*'
+                  AND (
+                    LOWER(text) LIKE '%my name is%'
+                    OR LOWER(text) LIKE '%my name''s%'
+                    OR LOWER(text) LIKE '%my full name%'
+                    OR LOWER(text) LIKE '%i am %'
+                    OR LOWER(text) LIKE '%i''m %'
+                    OR LOWER(text) LIKE '%this is %'
+                  )
+                ORDER BY episode_id ASC, turn_index ASC;
+                """
+            ).fetchall()
+
+            by_slug: Dict[str, List[Dict[str, Any]]] = {}
+            for r in seg_rows:
+                parsed = extract_self_identification(r["text"])
+                if not parsed:
+                    continue
+                u_slug = str(r["speaker_slug"])
+                by_slug.setdefault(u_slug, []).append({
+                    "episode_id": str(r["episode_id"]),
+                    "turn_index": int(r["turn_index"]),
+                    "start_sec": float(r["start_sec"]),
+                    "display_name": parsed["display_name"],
+                    "target_slug": parsed["slug"],
+                    "role": parsed["role"],
+                    "confidence": float(parsed["confidence"]),
+                    "kind": parsed["kind"],
+                    "evidence": parsed["evidence"],
+                })
+            episode_counts: Dict[str, int] = {}
+            if by_slug:
+                placeholders = ", ".join(["?"] * len(by_slug))
+                for er in c.execute(
+                    f"""
+                    SELECT speaker_slug, COUNT(DISTINCT episode_id) AS ep_cnt
+                    FROM speech_segments
+                    WHERE speaker_slug IN ({placeholders})
+                    GROUP BY speaker_slug;
+                    """,
+                    tuple(by_slug.keys()),
+                ).fetchall():
+                    episode_counts[str(er["speaker_slug"])] = int(er["ep_cnt"] or 0)
+            return {
+                "by_slug": by_slug,
+                "known_teachers": known_teachers,
+                "episode_counts": episode_counts,
+            }
+
+        if close_conn and conn is not None:
+            try:
+                return _query(conn)
+            finally:
+                conn.close()
+        with self._get_connection() as rw_conn:
+            return _query(rw_conn)
 
     def rename_speaker(
         self,
@@ -2871,7 +3147,41 @@ class TranscriptDatabase:
                             conn.execute("DELETE FROM episode_teachers WHERE id = ?;", (sa["id"],))
                     conn.execute("DELETE FROM teachers WHERE id = ?;", (src_id,))
                     _rewrite_shares(old_slug, dst_slug)
+                    src_name_str = str(src["display_name"] or "").strip()
                     for ep_id_val in affected_ep_ids:
+                        ep_meta = conn.execute(
+                            "SELECT primary_display, speaker_shares, primary_teacher FROM episodes WHERE id = ?;",
+                            (ep_id_val,),
+                        ).fetchone()
+                        if ep_meta:
+                            p_disp = str(ep_meta["primary_display"] or "")
+                            parts = [p.strip() for p in p_disp.split(" & ") if p.strip()]
+                            updated_parts = []
+                            for part in parts:
+                                mapped = dst_name if part.lower() == src_name_str.lower() else part
+                                if mapped not in updated_parts:
+                                    updated_parts.append(mapped)
+                            new_p_disp = " & ".join(updated_parts) if updated_parts else dst_name
+                            new_multi = None
+                            try:
+                                sh = json.loads(ep_meta["speaker_shares"] or "{}")
+                                if isinstance(sh, dict):
+                                    prim_sl = str(ep_meta["primary_teacher"] or dst_slug)
+                                    non_prim = sum(float(v) for k, v in sh.items() if k != prim_sl)
+                                    new_multi = 1 if (len(sh) > 1 and non_prim >= 0.06) else 0
+                            except Exception:
+                                pass
+                            if new_p_disp != p_disp or new_multi is not None:
+                                if new_multi is not None:
+                                    conn.execute(
+                                        "UPDATE episodes SET primary_display = ?, is_multi_speaker = ? WHERE id = ?;",
+                                        (new_p_disp, new_multi, ep_id_val),
+                                    )
+                                else:
+                                    conn.execute(
+                                        "UPDATE episodes SET primary_display = ? WHERE id = ?;",
+                                        (new_p_disp, ep_id_val),
+                                    )
                         self._refresh_episode_identified_teachers(conn, ep_id_val)
                     return {
                         "old_slug": old_slug,
@@ -2895,10 +3205,14 @@ class TranscriptDatabase:
                     """
                     UPDATE teachers
                     SET slug = ?, display_name = ?, default_role = ?,
-                        color = CASE WHEN color = '#94a3b8' THEN '#f59e0b' ELSE color END
+                        color = CASE
+                            WHEN ? IN ('unknown_speaker', 'unregistered', 'lay_questioner') THEN '#94a3b8'
+                            WHEN color = '#94a3b8' THEN '#f59e0b'
+                            ELSE color
+                        END
                     WHERE id = ?;
                     """,
-                    (target_slug, final_name, final_role, src_id),
+                    (target_slug, final_name, final_role, final_role, src_id),
                 )
                 _rewrite_shares(old_slug, target_slug)
                 for ep_id_val in affected_ep_ids:
@@ -3332,6 +3646,300 @@ class TranscriptDatabase:
             "series_episodes_linked": series_stats.get("linked_episodes", 0),
         }
 
+    @staticmethod
+    def _cluster_bounds(cl: Dict[str, Any]) -> Tuple[set, Optional[int], Optional[int], Optional[Any], Optional[Any]]:
+        """Returns (part_numbers_set, min_part, max_part, min_date, max_date) for a cluster."""
+        parts = {ep["part_number"] for ep in cl["episodes"] if ep.get("part_number") is not None}
+        dates = [ep["date_obj"] for ep in cl["episodes"] if ep.get("date_obj") is not None]
+        return (
+            parts,
+            min(parts) if parts else None,
+            max(parts) if parts else None,
+            min(dates) if dates else None,
+            max(dates) if dates else None,
+        )
+
+    @classmethod
+    def _consolidate_retreat_clusters(cls, clusters: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Merges incomplete retreat fragments sharing (archive_id, year, expected_parts >= 4) and prefix."""
+        by_bucket: Dict[Tuple[int, Any, int], List[int]] = {}
+        for idx, cl in enumerate(clusters):
+            exp = cl.get("expected_parts")
+            parts, _, _, _, _ = cls._cluster_bounds(cl)
+            if exp and exp >= 4 and 0 < len(parts) < exp:
+                by_bucket.setdefault((cl["archive_id"], cl.get("year"), exp), []).append(idx)
+
+        consumed: set = set()
+        merged_out: List[Dict[str, Any]] = []
+        for (_arch, _yr, exp), idxs in by_bucket.items():
+            if len(idxs) < 2:
+                continue
+            # Longest base_slug first so e.g. '2016_june_sutta_retreat' absorbs '2016_june'
+            ordered = sorted(idxs, key=lambda i: (-len(clusters[i]["base_slug"]), clusters[i]["base_slug"]))
+            groups: List[Dict[str, Any]] = []
+            for idx in ordered:
+                cl = clusters[idx]
+                c_parts, _, _, _, _ = cls._cluster_bounds(cl)
+                placed = False
+                for g in groups:
+                    g_parts, _, _, _, _ = cls._cluster_bounds(g)
+                    same_root = (
+                        g["base_slug"].startswith(cl["base_slug"])
+                        or cl["base_slug"].startswith(g["base_slug"])
+                        or sorted(g["base_slug"].split("_")) == sorted(cl["base_slug"].split("_"))
+                    )
+                    if same_root and g_parts.isdisjoint(c_parts) and len(g_parts | c_parts) <= exp:
+                        g["episodes"].extend(cl["episodes"])
+                        if cl.get("title") and ("retreat" in cl["title"].lower() and "retreat" not in g["title"].lower()):
+                            g["title"] = cl["title"]
+                            g["base_slug"] = cl["base_slug"]
+                        placed = True
+                        break
+                if not placed:
+                    groups.append({**cl, "episodes": list(cl["episodes"])})
+                consumed.add(idx)
+            merged_out.extend(groups)
+
+        for idx, cl in enumerate(clusters):
+            if idx not in consumed:
+                merged_out.append(cl)
+        return merged_out
+
+    @classmethod
+    def _consolidate_topic_clusters(cls, clusters: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """
+        Consolidates topic series split by per-part subtitles ('Series - Subtitle (X/Y)'),
+        sequential workshops ('Title Workshop I..N - Part M'), spelling typos ('Pottapada'/'Potthapada'),
+        or distinct per-part titles sharing (archive_id, teacher_slug, expected_parts >= 2).
+        """
+        from datetime import date as dt_date
+        from difflib import SequenceMatcher
+        import re
+        from deeper_dhamma.catalog import clean_slug
+
+        def _structural_prefix(title: str) -> Optional[Tuple[str, str]]:
+            m_ws = re.match(r"^(.+?\bWorkshop)\s+(?:[IVXLCDM]+|\d+)\b\s*$", title, re.IGNORECASE)
+            if m_ws:
+                p_title = m_ws.group(1).strip()
+                p_slug = clean_slug(p_title)
+                if p_slug:
+                    return p_title, p_slug
+            parts_dash = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
+            if len(parts_dash) == 2:
+                head = parts_dash[0].strip()
+                p_slug = clean_slug(head)
+                if p_slug and (len(p_slug.split("_")) >= 2 or re.match(r"^(?:mn|dn|sn|an|kn)\d+\b", head, re.IGNORECASE)):
+                    return head, p_slug
+            return None
+
+        # Pass A: Structural prefix grouping ('Celebrating the Ordinary - ...', 'Satipatthana Workshop 1..8', 'DN1: Brahmajala Sutta ...')
+        prefix_groups: Dict[Tuple[int, str, str], List[int]] = {}
+        prefix_titles: Dict[Tuple[int, str, str], str] = {}
+        for idx, cl in enumerate(clusters):
+            pref = _structural_prefix(cl["title"])
+            if pref:
+                p_title, p_slug = pref
+                key = (cl["archive_id"], cl["teacher_slug"], p_slug)
+                prefix_groups.setdefault(key, []).append(idx)
+                prefix_titles.setdefault(key, p_title)
+        for idx, cl in enumerate(clusters):
+            if _structural_prefix(cl["title"]) is None:
+                key = (cl["archive_id"], cl["teacher_slug"], cl["base_slug"])
+                if key in prefix_groups and idx not in prefix_groups[key]:
+                    prefix_groups[key].append(idx)
+
+        consumed_a: set = set()
+        after_a: List[Dict[str, Any]] = []
+        for key, idxs in prefix_groups.items():
+            distinct_slugs = {clusters[i]["base_slug"] for i in idxs}
+            if len(idxs) < 2 or len(distinct_slugs) < 2:
+                continue
+            (_arch, _teacher, p_slug) = key
+            p_title = prefix_titles[key]
+            idxs.sort(key=lambda i: (
+                cls._cluster_bounds(clusters[i])[3] or dt_date(1900, 1, 1),
+                cls._cluster_bounds(clusters[i])[1] or 0,
+            ))
+            chains: List[List[int]] = []
+            cur_chain: List[int] = []
+            for idx in idxs:
+                if not cur_chain:
+                    cur_chain = [idx]
+                    continue
+                prev_cl = clusters[cur_chain[-1]]
+                cur_cl = clusters[idx]
+                p_parts, _, _, p_min_d, p_max_d = cls._cluster_bounds(prev_cl)
+                c_parts, _, _, c_min_d, _ = cls._cluster_bounds(cur_cl)
+                prev_complete = bool(prev_cl["expected_parts"] and len(p_parts) >= prev_cl["expected_parts"])
+                cur_complete = bool(cur_cl["expected_parts"] and len(c_parts) >= cur_cl["expected_parts"])
+                gap_ok = True
+                if p_max_d and c_min_d and abs((c_min_d - p_max_d).days) > 730:
+                    gap_ok = False
+                part1_restart = bool(1 in p_parts and 1 in c_parts and p_min_d and c_min_d and abs((c_min_d - p_min_d).days) > 180)
+                if gap_ok and not (prev_complete and cur_complete) and not part1_restart:
+                    cur_chain.append(idx)
+                else:
+                    chains.append(cur_chain)
+                    cur_chain = [idx]
+            if cur_chain:
+                chains.append(cur_chain)
+
+            for ch in chains:
+                ch_slugs = {clusters[i]["base_slug"] for i in ch}
+                if len(ch) < 2 or len(ch_slugs) < 2:
+                    continue
+                all_eps: List[Dict[str, Any]] = []
+                exp_vals: List[int] = []
+                years: List[int] = []
+                for i in ch:
+                    consumed_a.add(i)
+                    all_eps.extend(clusters[i]["episodes"])
+                    if clusters[i].get("expected_parts"):
+                        exp_vals.append(clusters[i]["expected_parts"])
+                    if clusters[i].get("year"):
+                        years.append(clusters[i]["year"])
+                after_a.append({
+                    "archive_id": _arch,
+                    "base_slug": p_slug,
+                    "title": p_title,
+                    "year": min(years) if years else None,
+                    "teacher_slug": _teacher,
+                    "expected_parts": max(exp_vals) if exp_vals else None,
+                    "is_retreat": 0,
+                    "episodes": all_eps,
+                })
+
+        for idx, cl in enumerate(clusters):
+            if idx not in consumed_a:
+                after_a.append(cl)
+
+        # Pass B: Fuzzy spelling match for typos across incomplete bounded fragments ('Pottapada' vs 'Potthapada')
+        incomplete_buckets: Dict[Tuple[int, str, int], List[int]] = {}
+        for idx, cl in enumerate(after_a):
+            exp = cl.get("expected_parts")
+            parts, _, _, _, _ = cls._cluster_bounds(cl)
+            if exp and exp >= 2 and 0 < len(parts) < exp:
+                incomplete_buckets.setdefault((cl["archive_id"], cl["teacher_slug"], exp), []).append(idx)
+
+        consumed_b: set = set()
+        after_b: List[Dict[str, Any]] = []
+        for (_arch, _teacher, exp), idxs in incomplete_buckets.items():
+            if len(idxs) < 2:
+                continue
+            idxs.sort(key=lambda i: (
+                cls._cluster_bounds(after_a[i])[3] or dt_date(1900, 1, 1),
+                cls._cluster_bounds(after_a[i])[1] or 0,
+            ))
+            used_local: set = set()
+            for pos, i in enumerate(idxs):
+                if i in used_local:
+                    continue
+                acc = {**after_a[i], "episodes": list(after_a[i]["episodes"])}
+                for j in idxs[pos + 1:]:
+                    if j in used_local:
+                        continue
+                    cand = after_a[j]
+                    a_parts, _, _, a_min_d, a_max_d = cls._cluster_bounds(acc)
+                    c_parts, _, _, c_min_d, c_max_d = cls._cluster_bounds(cand)
+                    if not a_parts.isdisjoint(c_parts) or len(a_parts | c_parts) > exp:
+                        continue
+                    if a_max_d and c_min_d and abs((c_min_d - a_max_d).days) > 180:
+                        continue
+                    if SequenceMatcher(None, acc["base_slug"], cand["base_slug"]).ratio() >= 0.88:
+                        acc["episodes"].extend(cand["episodes"])
+                        if len(cand["title"]) >= len(acc["title"]):
+                            acc["title"] = cand["title"]
+                            acc["base_slug"] = cand["base_slug"]
+                        used_local.add(j)
+                if len(acc["episodes"]) > len(after_a[i]["episodes"]):
+                    consumed_b.add(i)
+                    consumed_b.update(used_local)
+                    after_b.append(acc)
+
+        for idx, cl in enumerate(after_a):
+            if idx not in consumed_b:
+                after_b.append(cl)
+
+        # Pass C: Distinct per-part topic series with matching (archive_id, teacher_slug, expected_parts >= 2) & tight dates
+        buckets_c: Dict[Tuple[int, str, int], List[int]] = {}
+        for idx, cl in enumerate(after_b):
+            exp = cl.get("expected_parts")
+            parts, _, _, _, _ = cls._cluster_bounds(cl)
+            if exp and exp >= 2 and 0 < len(parts) < exp:
+                buckets_c.setdefault((cl["archive_id"], cl["teacher_slug"], exp), []).append(idx)
+
+        consumed_c: set = set()
+        final_topics: List[Dict[str, Any]] = []
+        for (arch, teacher, exp), idxs in buckets_c.items():
+            if len(idxs) < 2:
+                continue
+            idxs.sort(key=lambda i: (
+                cls._cluster_bounds(after_b[i])[3] or dt_date(1900, 1, 1),
+                cls._cluster_bounds(after_b[i])[1] or 0,
+                after_b[i]["title"],
+            ))
+            chains: List[List[int]] = []
+            cur: List[int] = []
+            for idx in idxs:
+                if not cur:
+                    cur = [idx]
+                    continue
+                nxt = after_b[idx]
+                n_parts, n_min_p, _, n_min_d, _ = cls._cluster_bounds(nxt)
+                cur_eps = [ep for i in cur for ep in after_b[i]["episodes"]]
+                c_parts = {ep["part_number"] for ep in cur_eps if ep.get("part_number") is not None}
+                c_dates = [ep["date_obj"] for ep in cur_eps if ep.get("date_obj") is not None]
+                c_max_d = max(c_dates) if c_dates else None
+                c_max_p = max(c_parts) if c_parts else 0
+                dates_ok = bool(c_max_d and n_min_d and 0 <= (n_min_d - c_max_d).days <= 45)
+                order_ok = bool((n_min_p is not None and n_min_p > c_max_p) or (c_max_d and n_min_d and (n_min_d - c_max_d).days <= 7))
+                if c_parts.isdisjoint(n_parts) and len(c_parts | n_parts) <= exp and dates_ok and order_ok:
+                    cur.append(idx)
+                else:
+                    chains.append(cur)
+                    cur = [idx]
+            if cur:
+                chains.append(cur)
+
+            for ch in chains:
+                if len(ch) < 2:
+                    continue
+                ordered = sorted(
+                    (after_b[i] for i in ch),
+                    key=lambda c: (cls._cluster_bounds(c)[1] or 0, cls._cluster_bounds(c)[3] or dt_date(1900, 1, 1)),
+                )
+                word_lists = [c["title"].split() for c in ordered]
+                common_words: List[str] = []
+                for pos_w in range(min(len(w) for w in word_lists)):
+                    w0 = word_lists[0][pos_w]
+                    if all(wl[pos_w].lower() == w0.lower() for wl in word_lists[1:]):
+                        common_words.append(w0)
+                    else:
+                        break
+                if len(common_words) >= 2:
+                    merged_title = " ".join(common_words).rstrip(" -–—:")
+                else:
+                    merged_title = f"{ordered[0]['title']} – {ordered[-1]['title']}"
+                merged_slug = clean_slug(merged_title) or ordered[0]["base_slug"]
+                merged_eps = [ep for c in ordered for ep in c["episodes"]]
+                years = [c["year"] for c in ordered if c.get("year")]
+                consumed_c.update(ch)
+                final_topics.append({
+                    "archive_id": arch,
+                    "base_slug": merged_slug,
+                    "title": merged_title,
+                    "year": min(years) if years else None,
+                    "teacher_slug": teacher,
+                    "expected_parts": exp,
+                    "is_retreat": 0,
+                    "episodes": merged_eps,
+                })
+
+        for idx, cl in enumerate(after_b):
+            if idx not in consumed_c:
+                final_topics.append(cl)
+        return final_topics
+
     def sync_talk_series(self) -> Dict[str, int]:
         """
         Groups multi-part episodes into named `talk_series` collections using
@@ -3420,19 +4028,18 @@ class TranscriptDatabase:
             else:
                 topic_buckets.setdefault((ep_archive_id, info["base_slug"], teacher_slug), []).append(item)
 
-        final_clusters: List[Dict[str, Any]] = []
+        retreat_clusters: List[Dict[str, Any]] = []
+        topic_clusters: List[Dict[str, Any]] = []
 
         # 1. Retreat / Event buckets (already year- and archive-scoped; multi-teacher allowed)
         for (ep_archive_id, base_slug, anchor_year), items in retreat_buckets.items():
             items.sort(key=lambda x: (x["part_number"] or 0, x["talk_date"] or "", x["episode_id"]))
             teachers_in_series = {x["teacher_slug"] for x in items if x["teacher_slug"] != "unknown_teacher"}
             teacher_col = next(iter(teachers_in_series)) if len(teachers_in_series) == 1 else "multiple"
-            starts_with_yr = bool(re.match(r"^(19\d\d|20\d\d)_", base_slug))
-            slug = base_slug if starts_with_yr or not anchor_year else f"{anchor_year}_{base_slug}"
             exp_vals = [x["expected_parts"] for x in items if x["expected_parts"] is not None]
-            final_clusters.append({
+            retreat_clusters.append({
                 "archive_id": ep_archive_id,
-                "slug": slug,
+                "base_slug": base_slug,
                 "title": items[0]["series_title"],
                 "year": anchor_year or (items[0]["talk_year"] or None),
                 "teacher_slug": teacher_col,
@@ -3479,21 +4086,14 @@ class TranscriptDatabase:
             if current_ver:
                 versions.append(current_ver)
 
-            used_slugs_in_bucket: Dict[str, int] = {}
             for ver_items in versions:
                 ver_items.sort(key=lambda x: (x["part_number"] or 0, x["talk_date"] or "", x["episode_id"]))
                 years_present = [x["talk_year"] for x in ver_items if x["talk_year"]]
                 ver_year = min(years_present) if years_present else None
-                yr_prefix = str(ver_year) if ver_year else "unknown"
-                base_ver_slug = f"{yr_prefix}_{teacher_slug}_{base_slug}"
-                occ = used_slugs_in_bucket.get(base_ver_slug, 0) + 1
-                used_slugs_in_bucket[base_ver_slug] = occ
-                slug = base_ver_slug if occ == 1 else f"{base_ver_slug}_v{occ}"
-
                 exp_vals = [x["expected_parts"] for x in ver_items if x["expected_parts"] is not None]
-                final_clusters.append({
+                topic_clusters.append({
                     "archive_id": ep_archive_id,
-                    "slug": slug,
+                    "base_slug": base_slug,
                     "title": ver_items[0]["series_title"],
                     "year": ver_year,
                     "teacher_slug": teacher_slug,
@@ -3501,6 +4101,43 @@ class TranscriptDatabase:
                     "is_retreat": 0,
                     "episodes": ver_items,
                 })
+
+        retreat_clusters = self._consolidate_retreat_clusters(retreat_clusters)
+        topic_clusters = self._consolidate_topic_clusters(topic_clusters)
+
+        final_clusters: List[Dict[str, Any]] = []
+        used_retreat_slugs: set = set()
+        for cl in retreat_clusters:
+            cl["episodes"].sort(key=lambda x: (x["part_number"] or 0, x["talk_date"] or "", x["episode_id"]))
+            teachers_in_series = {x["teacher_slug"] for x in cl["episodes"] if x["teacher_slug"] != "unknown_teacher"}
+            cl["teacher_slug"] = next(iter(teachers_in_series)) if len(teachers_in_series) == 1 else "multiple"
+            yr_val = cl["year"]
+            base_slug = cl["base_slug"]
+            starts_with_yr = bool(re.match(r"^(19\d\d|20\d\d)_", base_slug))
+            base_out_slug = base_slug if starts_with_yr or not yr_val else f"{yr_val}_{base_slug}"
+            slug = base_out_slug
+            occ = 1
+            while (cl["archive_id"], slug) in used_retreat_slugs:
+                occ += 1
+                slug = f"{base_out_slug}_v{occ}"
+            used_retreat_slugs.add((cl["archive_id"], slug))
+            cl["slug"] = slug
+            final_clusters.append(cl)
+
+        used_topic_slugs: Dict[Tuple[int, str], int] = {}
+        topic_clusters.sort(key=lambda c: (c["archive_id"], c["year"] or 9999, c["teacher_slug"], c["base_slug"], c["title"]))
+        for cl in topic_clusters:
+            cl["episodes"].sort(key=lambda x: (x["part_number"] or 0, x["talk_date"] or "", x["episode_id"]))
+            years_present = [x["talk_year"] for x in cl["episodes"] if x["talk_year"]]
+            ver_year = min(years_present) if years_present else cl["year"]
+            cl["year"] = ver_year
+            yr_prefix = str(ver_year) if ver_year else "unknown"
+            base_ver_slug = f"{yr_prefix}_{cl['teacher_slug']}_{cl['base_slug']}"
+            occ_key = (cl["archive_id"], base_ver_slug)
+            occ = used_topic_slugs.get(occ_key, 0) + 1
+            used_topic_slugs[occ_key] = occ
+            cl["slug"] = base_ver_slug if occ == 1 else f"{base_ver_slug}_v{occ}"
+            final_clusters.append(cl)
 
         linked_count = 0
         with self._get_connection() as conn:

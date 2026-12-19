@@ -39,6 +39,10 @@ KNOWN_TEACHERS = [
             r"\bbrahm\b(?!ali)",
             r"\bajahn\s+bram\b",
             r"\bbram\b(?!ali)",
+            r"\bajahn\s+brahms\b",
+            r"\bbrahms\b",
+            r"\bsannagui\b",
+            r"\bsantaguy\b",
         ],
         "default_role": "monastic_primary",
         "color": "#f59e0b",
@@ -137,7 +141,11 @@ KNOWN_TEACHERS = [
     {
         "slug": "venerable_jhanarato",
         "display_name": "Venerable Jhanarato",
-        "patterns": [r"(?:venerable|ven|bhante|ajahn)\s+jhanarato\b", r"\bjhanarato\b"],
+        "patterns": [
+            r"(?:venerable|ven|bhante|ajahn)\s+jhanarato\b",
+            r"\bjhanarato\b",
+            r"\b(?:venerable|ven|bhante|ajahn)\s+jr\b",
+        ],
         "default_role": "monastic_primary",
         "color": "#6366f1",
     },
@@ -1006,6 +1014,218 @@ def suggest_speaker_from_title(title: str) -> Optional[str]:
     return None
 
 
+_SELF_ID_TITLE_NORMALIZATION = {
+    "venerabem": "Venerable",
+    "venerabl": "Venerable",
+    "venable": "Venerable",
+    "venerable": "Venerable",
+    "ajahn": "Ajahn",
+    "acharn": "Ajahn",
+    "bhante": "Bhante",
+    "bhantey": "Bhante",
+    "ayya": "Ayya",
+    "sayadaw": "Sayadaw",
+    "sister": "Sister",
+    "brother": "Brother",
+    "anagarika": "Anagarika",
+    "samaneri": "Samaneri",
+    "samanera": "Samanera",
+}
+
+_SELF_ID_STOP_WORDS = frozenset({
+    "a", "an", "the", "and", "or", "but", "so", "because", "if", "when", "where",
+    "from", "here", "there", "today", "yesterday", "tomorrow", "now", "then",
+    "very", "just", "really", "actually", "also", "too", "not", "only", "still",
+    "i", "me", "my", "i'm", "i'd", "i've", "i'll", "you", "your", "you're",
+    "we", "our", "we're", "he", "she", "they", "it", "it's", "that's", "there's",
+    "this", "that", "these", "those", "who", "which", "what", "one", "two",
+    "at", "in", "on", "of", "for", "to", "with", "as", "by", "about",
+    "going", "being", "doing", "having", "called", "name", "names", "person",
+    "someone", "somebody", "everyone", "everybody", "anyone", "nobody",
+    "introvert", "extrovert", "student", "teacher", "monk", "nun", "bhikkhu",
+    "bhikkhuni", "novice", "lay", "buddhist", "meditator", "speaker", "guest",
+    "sorry", "glad", "happy", "fine", "good", "well", "ready", "new", "back",
+    "sure", "certain", "afraid", "grateful", "thankful", "curious", "wondering",
+    "asking", "calling", "speaking", "talking", "listening", "looking", "trying",
+    "thinking", "sitting", "standing", "hoping", "wishing", "blessed", "honored",
+    "honoured", "excited", "nervous", "originally", "currently", "living",
+})
+
+_SELF_ID_NAME_PARTICLES = frozenset({"de", "del", "van", "von", "da", "di", "la", "le", "al", "el", "bin", "binti"})
+_SELF_ID_HONORIFICS = frozenset({"dr", "prof", "mr", "mrs", "ms", "miss"})
+
+_SELF_ID_QUOTED_PREFIX = re.compile(
+    r"\b(?:he|she|they|someone|somebody|guy|man|woman|lady|person|friend|voice|"
+    r"said|says|say|asked|asks|told|tells|replied|called|named|wrote|written|"
+    r"if\s+your|whose)[,:\s\"'\u201c]*$",
+    re.IGNORECASE,
+)
+
+_SELF_ID_MONASTIC_RE = re.compile(
+    r"(?:^|[\s,.;:!?\"'\u201c])"
+    r"(?:my\s+(?:full\s+)?name(?:'s|\s+is)|i\s+am|i'm)\s+"
+    r"(venerable|venerabem|venerabl|venable|ajahn|acharn|bhante|bhantey|ayya|sayadaw|"
+    r"sister|brother|anagarika|samaneri|samanera)\s+"
+    r"([A-Za-z\u00C0-\u024F'\-]+(?:\s+[A-Za-z\u00C0-\u024F'\-]+)?)",
+    re.IGNORECASE,
+)
+
+_SELF_ID_LAY_RE = re.compile(
+    r"(?:^|[\s,.;:!?\"'\u201c])"
+    r"my\s+(?:full\s+)?name(?:'s|\s+is)\s+"
+    r"((?:(?:dr|prof|mr|mrs|ms)\.\s+)?[A-Za-z\u00C0-\u024F'\-]+(?:\s+[A-Za-z\u00C0-\u024F'\-]+){0,2})",
+    re.IGNORECASE,
+)
+
+_SELF_ID_GREETING_IAM_RE = re.compile(
+    r"(?:^|[\s,.;:!?\"'\u201c])"
+    r"(?:hello+|hellow|hi|hey|good\s+(?:morning|afternoon|evening))[,.\s!]+"
+    r"(?:i\s+am|i'm|this\s+is)\s+"
+    r"((?:(?:dr|prof|mr|mrs|ms)\.\s+)?[A-Za-z\u00C0-\u024F'\-]+(?:\s+[A-Za-z\u00C0-\u024F'\-]+){1,2})",
+    re.IGNORECASE,
+)
+
+
+def _clean_lay_name_tokens(raw_span: str, require_capitalized: bool = False) -> List[str]:
+    """Extracts up to 3 valid lay/honorific name tokens from a captured candidate span."""
+    tokens = raw_span.strip(" .,!?;:\"'").split()
+    kept: List[str] = []
+    for idx, tok in enumerate(tokens):
+        bare = tok.strip(",!?;:\"'")
+        bare_no_dot = bare.rstrip(".")
+        if not bare_no_dot:
+            break
+        low = bare_no_dot.lower()
+        if low.endswith(("'s", "'d", "'ve", "'ll", "'re", "'m", "\u2019s")):
+            break
+        if len(bare_no_dot) < 2 and low not in _SELF_ID_NAME_PARTICLES:
+            break
+        if low in _SELF_ID_HONORIFICS and idx == 0:
+            kept.append(bare_no_dot.title() + ".")
+            continue
+        if low in _SELF_ID_NAME_PARTICLES and 0 < idx < len(tokens) - 1:
+            kept.append(low)
+            continue
+        if low in _SELF_ID_STOP_WORDS or low in _SUGGEST_TOPIC_WORDS or _SUGGEST_ORG_REJECT.search(bare_no_dot):
+            break
+        if require_capitalized and bare_no_dot[0].islower():
+            break
+        # Reject lowercase 2nd/3rd word unless it's immediately after "my name is" with lowercase ASR
+        if idx >= 1 and bare_no_dot.islower() and not (tokens[0].islower() and idx == 1):
+            break
+        kept.append(bare_no_dot.title() if bare_no_dot.islower() else bare_no_dot)
+        if len([k for k in kept if k.rstrip(".").lower() not in _SELF_ID_HONORIFICS]) >= 3:
+            break
+    return kept
+
+
+def extract_self_identification(text: str) -> Optional[Dict[str, Any]]:
+    """
+    Extracts a speaker self-identification (monastic title + name, or full lay name)
+    from transcript turn text while filtering out narrative quotes and filler words.
+    """
+    if not text or not isinstance(text, str):
+        return None
+    cleaned = " ".join(html.unescape(text).split()).strip()
+    if not cleaned:
+        return None
+
+    # 1. Monastic / titled self-identification (highest precision)
+    for m in _SELF_ID_MONASTIC_RE.finditer(cleaned):
+        prefix_ctx = cleaned[max(0, m.start() - 32) : m.start() + 1]
+        if _SELF_ID_QUOTED_PREFIX.search(prefix_ctx):
+            continue
+        raw_title = m.group(1).lower()
+        norm_title = _SELF_ID_TITLE_NORMALIZATION.get(raw_title, raw_title.title())
+        raw_tokens = m.group(2).strip(" .,!?;:\"'").split()
+        kept_tokens: List[str] = []
+        for idx, tok in enumerate(raw_tokens):
+            bare = tok.strip(".,!?;:\"'")
+            if bare.lower().endswith(("'s", "\u2019s")):
+                break
+            low = bare.lower()
+            if not bare or len(bare) < 2:
+                break
+            if low in _SELF_ID_STOP_WORDS or low in _SUGGEST_TOPIC_WORDS:
+                break
+            if idx == 1 and not bare[0].isupper() and bare.lower() == bare:
+                break
+            kept_tokens.append(bare.title() if bare.islower() else bare)
+        if not kept_tokens:
+            continue
+        cand_name = f"{norm_title} {' '.join(kept_tokens)}"
+        slug_cand, disp_cand = identify_primary_teacher(cand_name)
+        if slug_cand != "unknown_teacher":
+            return {
+                "display_name": disp_cand,
+                "slug": slug_cand,
+                "role": "monastic_primary",
+                "confidence": 0.94,
+                "kind": "monastic_self_id",
+                "evidence": m.group(0).strip(" ,.;:!?\"'"),
+            }
+        return {
+            "display_name": cand_name,
+            "slug": clean_slug(cand_name),
+            "role": "monastic_primary",
+            "confidence": 0.90,
+            "kind": "monastic_self_id",
+            "evidence": m.group(0).strip(" ,.;:!?\"'"),
+        }
+
+    # 2. Lay / full-name self-identification ("My [full] name is First [de] Last")
+    for m in _SELF_ID_LAY_RE.finditer(cleaned):
+        prefix_ctx = cleaned[max(0, m.start() - 32) : m.start() + 1]
+        if _SELF_ID_QUOTED_PREFIX.search(prefix_ctx):
+            continue
+        kept = _clean_lay_name_tokens(m.group(1))
+        non_hon = [k for k in kept if k.rstrip(".").lower() not in _SELF_ID_HONORIFICS]
+        if not non_hon:
+            continue
+        if len(non_hon) >= 2:
+            full_name = " ".join(kept)
+            return {
+                "display_name": full_name,
+                "slug": clean_slug(full_name),
+                "role": "lay_teacher",
+                "confidence": 0.82,
+                "kind": "lay_full_name_self_id",
+                "evidence": m.group(0).strip(" ,.;:!?\"'"),
+            }
+        # Single-word name: surface as low-confidence suggestion only (never auto-apply)
+        first_raw = m.group(1).strip().split()[0].strip(".,!?;:\"'")
+        if first_raw and first_raw[0].isupper():
+            return {
+                "display_name": non_hon[0],
+                "slug": clean_slug(non_hon[0]),
+                "role": "lay_teacher",
+                "confidence": 0.55,
+                "kind": "single_name_hint",
+                "evidence": m.group(0).strip(" ,.;:!?\"'"),
+            }
+
+    # 3. Greeting + "I'm / I am / this is <Capitalized First> <Capitalized Last>"
+    for m in _SELF_ID_GREETING_IAM_RE.finditer(cleaned):
+        prefix_ctx = cleaned[max(0, m.start() - 32) : m.start() + 1]
+        if _SELF_ID_QUOTED_PREFIX.search(prefix_ctx):
+            continue
+        raw_span = m.group(1).strip(" .,!?;:\"'")
+        kept = _clean_lay_name_tokens(raw_span, require_capitalized=True)
+        non_hon = [k for k in kept if k.rstrip(".").lower() not in _SELF_ID_HONORIFICS]
+        if len(non_hon) >= 2:
+            full_name = " ".join(kept)
+            return {
+                "display_name": full_name,
+                "slug": clean_slug(full_name),
+                "role": "lay_teacher",
+                "confidence": 0.80,
+                "kind": "lay_greeting_self_id",
+                "evidence": m.group(0).strip(" ,.;:!?\"'"),
+            }
+
+    return None
+
+
 def _normalize_teacher_text(text: str) -> str:
     """Fold diacritics, lowercase, and replace underscores for teacher pattern matching."""
     decomposed = unicodedata.normalize("NFKD", text or "")
@@ -1258,10 +1478,34 @@ def parse_episode_metadata(title: str, upload_date: str) -> Tuple[str, str, str]
     return talk_year, "standalone", filename
 
 
+_PART_WORD_TO_INT = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+}
+_PART_NUM_TOKEN_RE = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
+
+
+def _parse_part_number_token(token: str) -> Optional[int]:
+    """Parses a numeric digit string or word ('one'..'ten') into a positive integer."""
+    low = (token or "").strip().lower()
+    if low.isdigit():
+        val = int(low)
+        return val if val > 0 else None
+    return _PART_WORD_TO_INT.get(low)
+
+
 def _clean_series_title(raw: str) -> str:
     """Normalizes whitespace and strips trailing separators from a parsed series title."""
     cleaned = re.sub(r"\s+", " ", raw).strip()
-    cleaned = re.sub(r"[\s|:\-]+$", "", cleaned).strip()
+    cleaned = re.sub(r"[\s|:\-–—]+$", "", cleaned).strip()
     cleaned = re.sub(r"\s*\|\s*", " | ", cleaned)
     return cleaned
 
@@ -1289,69 +1533,138 @@ def parse_series_info(title: str, upload_date: str = "") -> Optional[Dict[str, A
     series_raw: Optional[str] = None
     part_num: Optional[int] = None
     total_num: Optional[int] = None
+    force_retreat = False
 
-    # 1. Leading fraction inside retreat title: "2016 June | 1/26 Sutta Retreat - ..."
-    m_lead_frac = re.search(r"^(.*?)\|\s*(\d+)/(\d+)\s+(Retreat.*)$", raw_title, re.IGNORECASE)
-    # 2. "(part X of Y [and final episode])"
+    # 1. Leading fraction inside retreat/dated series title:
+    #    "2016 June | 1/26 Sutta Retreat - ..." or "2016 June | 18/26. AN5.162 ..."
+    m_lead_frac = re.search(r"^(.*?)\|\s*(\d+)/(\d+)\.?\s+(.*)$", raw_title, re.IGNORECASE)
+    if m_lead_frac:
+        pre_chk, cur_chk, tot_chk, post_chk = m_lead_frac.groups()
+        c_val, t_val = int(cur_chk), int(tot_chk)
+        has_retreat_or_ym = bool(
+            re.search(r"\b(19\d\d|20\d\d|retreat|rains)\b", pre_chk, re.IGNORECASE)
+            or re.search(r"\bRetreat\b", post_chk, re.IGNORECASE)
+        )
+        if not (has_retreat_or_ym and 1 <= c_val <= t_val and t_val >= 2):
+            m_lead_frac = None
+
+    # 2. "(part X of Y [and final episode])" or bare "Part X of Y"
     m_part_of = re.search(
-        r"^(.*?)\s*\(\s*part\s+(\d+)\s+of\s+(\d+)(?:\s+and\s+final\s+episode)?\s*\)(.*)$",
+        rf"^(.*?)(?:"
+        rf"\(\s*part\s+({_PART_NUM_TOKEN_RE})\s+of\s+({_PART_NUM_TOKEN_RE})(?:\s+and\s+final\s+episode)?\s*\)"
+        rf"|(?:\s*[-–—:]\s*|\s+)part\s+({_PART_NUM_TOKEN_RE})\s+of\s+({_PART_NUM_TOKEN_RE})(?:\s+and\s+final\s+episode)?\b"
+        rf")(.*)$",
         raw_title,
         re.IGNORECASE,
     )
-    # 3. "(X/Y)"
-    m_fraction = re.search(r"^(.*?)\s*\((\d+)/(\d+)\)(.*)$", raw_title)
-    # 4. "- Part X/Y" or "Part X/Y" or "(Part X/Y)"
+    # 3. "(X/Y)" or "(part X/Y)"
+    m_fraction = re.search(r"^(.*?)\s*\(\s*(?:part\s+)?(\d+)/(\d+)\s*\)(.*)$", raw_title, re.IGNORECASE)
+    # 4. "- Part X/Y" or "Part X/Y"
     m_part_frac = re.search(
-        r"^(.*?)(?:\s*-\s*|\s*\(\s*|\s+)part\s+(\d+)/(\d+)\s*\)?(.*)$",
+        r"^(.*?)(?:\s*[-–—]\s*|\s*\(\s*|\s+)part\s+(\d+)/(\d+)\s*\)?(.*)$",
         raw_title,
         re.IGNORECASE,
     )
-    # 5. "Retreat - Day X" or "Month YYYY Day X"
-    m_day = re.search(r"^(.*?\bRetreat\b)\s*-\s*Day\s+(\d+)(.*)$", raw_title, re.IGNORECASE)
-    m_mon_day = re.search(r"^([A-Za-z]+\s+\d{4})\s+Day\s+(\d+)(.*)$", raw_title, re.IGNORECASE)
-    # 6. "(part X)" or "- Part X" (open-ended ongoing series)
+    # 5. Unparenthesized retreat/series fraction: "2021 April | 9 Day Meditation Retreat 19/19 | ..."
+    m_bare_frac = re.search(
+        r"^(.*?)(?<![/\d])(\d{1,2})/(\d{1,2})(?![/\d])\s*(?=\||$|\.|,|[-–—])(.*)$",
+        raw_title,
+    )
+    if m_bare_frac:
+        b_pre, b_cur, b_tot, _b_post = m_bare_frac.groups()
+        bc, bt = int(b_cur), int(b_tot)
+        has_series_ctx = bool(
+            re.search(r"\b(retreat|rains|series|workshop|session|sutta|meditation|talk|day)\b", b_pre, re.IGNORECASE)
+        )
+        if not (has_series_ctx and 1 <= bc <= bt and bt >= 2):
+            m_bare_frac = None
+
+    # 6. "Retreat [-] Day X", "Month YYYY Day X", or "YYYY Month - Day X"
+    m_day = re.search(r"^(.*?\bRetreat\b)\s*[-–—]?\s*Day\s+(\d+)(.*)$", raw_title, re.IGNORECASE)
+    m_mon_day = re.search(
+        r"^((?:(?:19\d\d|20\d\d)\s+[A-Za-z-]+(?:\s*-\s*[A-Za-z-]+)?|[A-Za-z]+\s+\d{4}))\s*(?:[-–—]\s*|\s+)Day\s+(\d+)(.*)$",
+        raw_title,
+        re.IGNORECASE,
+    )
+    # 7. "(... part X)" or "- Part X" or "– Part X" or "Part X" (open-ended ongoing series)
     m_part_open = re.search(
-        r"^(.*?)(?:\s*\(\s*part\s+(\d+)\s*\)|\s*-\s*part\s+(\d+)\b)(.*)$",
+        rf"^(.*?)(?:"
+        rf"\(\s*(?:[^()]*?\s*[-–—]\s*)?part\s+({_PART_NUM_TOKEN_RE})(?:\s+and\s+final\s+episode)?\s*\)"
+        rf"|(?:\s*[-–—:]\s*|\s+(?=\bpart\s+{_PART_NUM_TOKEN_RE}\b(?:\s*[?|]|$)))part\s+({_PART_NUM_TOKEN_RE})(?:\s+and\s+final\s+episode)?\b"
+        rf")(.*)$",
         raw_title,
         re.IGNORECASE,
     )
 
     if m_lead_frac:
         pre_series, cur_str, total_str, post_series = m_lead_frac.groups()
-        # Strip trailing topic after "Retreat -" if present (e.g. "Sutta Retreat - Introduction")
-        retreat_head = re.split(r"\s+-\s+|\s*\|\s*", post_series, maxsplit=1)[0]
-        series_raw = f"{pre_series.strip()} | {retreat_head.strip()}"
+        # Extract shared retreat anchor when title follows "YYYY Month | N/M ... Retreat"
+        m_retreat_head = re.match(
+            r"^(?:Sutta\s+Retreat|(?:Nine|9)[\s-]+Day\s+(?:Sutta\s+|Meditation\s+)?Retreat|Weekend\s+(?:Meditation\s+)?Retreat|Rains\s+Retreat)\b",
+            post_series.strip(),
+            re.IGNORECASE,
+        )
+        if m_retreat_head:
+            series_raw = f"{pre_chk.strip()} | {m_retreat_head.group(0).strip()}"
+        elif re.search(r"\bSutta\s+Retreat\b", post_series, re.IGNORECASE):
+            series_raw = f"{pre_series.strip()} | Sutta Retreat"
+        elif re.search(r"\bRetreat\b", post_series, re.IGNORECASE):
+            retreat_head = re.split(r"\s+[-–—]\s+|\s*\|\s*", post_series, maxsplit=1)[0]
+            series_raw = f"{pre_series.strip()} | {retreat_head.strip()}"
+        else:
+            series_raw = pre_series.strip()
         part_num, total_num = int(cur_str), int(total_str)
+        force_retreat = True
     elif m_part_of:
-        series_raw, cur_str, total_str, _ = m_part_of.groups()
-        part_num, total_num = int(cur_str), int(total_str)
+        raw_head, p1, t1, p2, t2, _ = m_part_of.groups()
+        series_raw = raw_head
+        part_num = _parse_part_number_token(p1 or p2)
+        total_num = _parse_part_number_token(t1 or t2)
     elif m_fraction:
         series_raw, cur_str, total_str, _ = m_fraction.groups()
         part_num, total_num = int(cur_str), int(total_str)
     elif m_part_frac:
         series_raw, cur_str, total_str, _ = m_part_frac.groups()
         part_num, total_num = int(cur_str), int(total_str)
+    elif m_bare_frac:
+        series_raw, cur_str, total_str, _ = m_bare_frac.groups()
+        part_num, total_num = int(cur_str), int(total_str)
     elif m_day:
         series_raw, day_str, remainder = m_day.groups()
+        series_raw = re.sub(r"^\d{4}-\d{2}-\d{2}\s+", "", series_raw.strip())
         day_val = int(day_str)
-        m_sub = re.search(r"\(\s*part\s+(\d+)\s*\)", remainder, re.IGNORECASE)
-        part_num = day_val * 100 + int(m_sub.group(1)) if m_sub else day_val
+        m_sub = re.search(r"\(\s*part\s+(\d+)\s*\)|\bTalk\s+(\d+)\b", remainder, re.IGNORECASE)
+        sub_val = int(m_sub.group(1) or m_sub.group(2)) if m_sub else 0
+        part_num = day_val * 100 + sub_val if sub_val else day_val
         total_num = None
+        force_retreat = True
     elif m_mon_day:
         series_raw, day_str, remainder = m_mon_day.groups()
         day_val = int(day_str)
-        m_sub = re.search(r"\(\s*part\s+(\d+)\s*\)", remainder, re.IGNORECASE)
-        part_num = day_val * 100 + int(m_sub.group(1)) if m_sub else day_val
+        m_sub = re.search(r"\(\s*part\s+(\d+)\s*\)|\bTalk\s+(\d+)\b", remainder, re.IGNORECASE)
+        sub_val = int(m_sub.group(1) or m_sub.group(2)) if m_sub else 0
+        part_num = day_val * 100 + sub_val if sub_val else day_val
         total_num = None
+        force_retreat = True
     elif m_part_open:
         raw_head, p1, p2, _ = m_part_open.groups()
         series_raw = raw_head
-        part_num = int(p1 or p2)
+        part_num = _parse_part_number_token(p1 or p2)
         total_num = None
     else:
         return None
 
+    # Ignore degenerate single-talk fractions like "(1/1)"
+    if part_num is None or (total_num is not None and (total_num < 2 or part_num < 1)):
+        return None
+
     series_title = _clean_series_title(series_raw)
+    if "|" in series_title and not force_retreat and not re.search(r"\b(retreat|rains)\b", series_title, re.IGNORECASE):
+        head_before_pipe, tail_after_pipe = [p.strip() for p in series_title.split("|", 1)]
+        if head_before_pipe and tail_after_pipe:
+            t_slug_tail, _ = identify_primary_teacher(tail_after_pipe)
+            if t_slug_tail and t_slug_tail != "unknown_teacher":
+                series_title = _clean_series_title(head_before_pipe)
     if not series_title:
         return None
 
@@ -1359,7 +1672,7 @@ def parse_series_info(title: str, upload_date: str = "") -> Optional[Dict[str, A
     if not base_slug:
         return None
 
-    is_retreat = bool(re.search(r"\b(retreat|rains)\b", series_title, re.IGNORECASE))
+    is_retreat = force_retreat or bool(re.search(r"\b(retreat|rains)\b", series_title, re.IGNORECASE))
     return {
         "series_title": series_title,
         "base_slug": base_slug,

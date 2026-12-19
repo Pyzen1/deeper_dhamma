@@ -4,15 +4,35 @@ Speaker Alignment, Word-Level Change-Point Diarization & Attribution.
 
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 import numpy as np
 import torch
+from sklearn.cluster import AgglomerativeClustering
 
 from deeper_dhamma.audio import load_audio_segment
 from deeper_dhamma.voiceprints import VoiceprintDatabase
 from deeper_dhamma.encoder import SpeakerEncoder
 
 logger = logging.getLogger("speaker_aligner")
+
+
+def compute_aligned_speaker_shares(segments: List[Dict]) -> Dict[str, float]:
+    """Computes duration-weighted speaker shares from final aligned transcript segments."""
+    dur_by_slug: Dict[str, float] = {}
+    total_dur = 0.0
+    for seg in segments or []:
+        slug = str(seg.get("speaker") or seg.get("speaker_slug") or "unknown").strip()
+        start_val = float(seg.get("start", seg.get("start_sec", 0.0)))
+        end_val = float(seg.get("end", seg.get("end_sec", 0.0)))
+        dur = max(0.1, end_val - start_val)
+        dur_by_slug[slug] = dur_by_slug.get(slug, 0.0) + dur
+        total_dur += dur
+    if total_dur <= 0.0:
+        return {}
+    return {
+        slug: round(dur / total_dur, 3)
+        for slug, dur in sorted(dur_by_slug.items(), key=lambda x: x[1], reverse=True)
+    }
 
 
 class SpeakerAligner:
@@ -406,7 +426,258 @@ class SpeakerAligner:
             assigned_segments.append(seg)
 
         smoothed = self._smooth_isolated_turns(assigned_segments, max_island_dur=4.0)
+        smoothed, _finer_stats = self.diarize_unregistered_segments(
+            audio_file=audio_file,
+            segments=smoothed,
+            era=era,
+            waveform_16k=waveform_16k,
+            sample_rate=sample_rate,
+            _slice_cache=slice_cache,
+        )
         return self._merge_consecutive_turns(smoothed, merge_gap_sec)
+
+    def diarize_unregistered_segments(
+        self,
+        audio_file: Path | str,
+        segments: List[Dict],
+        era: Optional[str] = None,
+        waveform_16k: Optional[torch.Tensor] = None,
+        sample_rate: int = 16000,
+        stride_sec: float = 3.0,
+        window_sec: float = 3.0,
+        min_unregistered_sec: float = 9.0,
+        distance_threshold: float = 0.35,
+        _slice_cache: Optional[Dict[Tuple[int, int], np.ndarray]] = None,
+        existing_unknown_slugs: Optional[Set[str]] = None,
+    ) -> Tuple[List[Dict], Dict[str, Any]]:
+        """
+        Detects unresolved `unregistered_speaker` segments missed by coarse pre-profiling
+        and runs finer sliding-window ECAPA diarization + clustering to match or mint
+        persistent `unknown_<N>` identities.
+        """
+        unreg_indices: List[int] = []
+        total_unreg_dur = 0.0
+        for idx, seg in enumerate(segments):
+            sp_slug = str(seg.get("speaker") or seg.get("speaker_slug") or "")
+            if not sp_slug.startswith("unregistered"):
+                continue
+            st = float(seg.get("start", seg.get("start_sec", 0.0)))
+            en = float(seg.get("end", seg.get("end_sec", 0.0)))
+            dur = en - st
+            if dur >= 1.20:
+                unreg_indices.append(idx)
+                total_unreg_dur += dur
+
+        empty_stats: Dict[str, Any] = {
+            "detected": False,
+            "unregistered_turns": len(unreg_indices),
+            "unregistered_sec": round(total_unreg_dur, 2),
+            "windows_encoded": 0,
+            "clusters_count": 0,
+            "enrolled_unknowns": [],
+            "matched_speakers": [],
+            "resolved_turns": 0,
+        }
+        if not unreg_indices or (total_unreg_dur < min_unregistered_sec and len(unreg_indices) < 2):
+            return segments, empty_stats
+
+        empty_stats["detected"] = True
+        slice_cache: Dict[Tuple[int, int], np.ndarray] = _slice_cache if _slice_cache is not None else {}
+        use_batch = (
+            waveform_16k is not None
+            and type(self.encoder).__name__ == "SpeakerEncoder"
+            and hasattr(self.encoder, "encode_waveforms_batch")
+        )
+        total_frames = waveform_16k.shape[-1] if waveform_16k is not None else 0
+
+        # Build fine sliding windows over all unregistered segments
+        win_specs: List[Tuple[int, float, float]] = []
+        for idx in unreg_indices:
+            seg = segments[idx]
+            st = float(seg.get("start", seg.get("start_sec", 0.0)))
+            en = float(seg.get("end", seg.get("end_sec", 0.0)))
+            dur = en - st
+            if dur <= window_sec + 0.5:
+                win_specs.append((idx, st, en))
+                continue
+            cur = st
+            while cur + 1.50 <= en:
+                w_end = min(en, cur + window_sec)
+                win_specs.append((idx, cur, w_end))
+                if w_end >= en:
+                    break
+                cur += stride_sec
+
+        pending_keys: List[Tuple[int, int]] = []
+        pending_seen: Set[Tuple[int, int]] = set(slice_cache.keys())
+        win_items: List[Tuple[int, float, float, Optional[Tuple[int, int]]]] = []
+
+        for idx, wst, wen in win_specs:
+            if waveform_16k is not None:
+                st_f = max(0, int(wst * sample_rate))
+                en_f = min(total_frames, int(wen * sample_rate))
+                if (en_f - st_f) < 400:
+                    continue
+                wav_slice = waveform_16k[:, st_f:en_f]
+                if float(torch.mean(torch.abs(wav_slice)).item()) < 0.005:
+                    continue
+                key = (st_f, en_f)
+                win_items.append((idx, wst, wen, key))
+                if key not in pending_seen:
+                    pending_seen.add(key)
+                    pending_keys.append(key)
+            else:
+                win_items.append((idx, wst, wen, None))
+
+        if use_batch and pending_keys and waveform_16k is not None:
+            pending_wavs = [waveform_16k[:, st_f:en_f] for st_f, en_f in pending_keys]
+            for key, emb in zip(pending_keys, self.encoder.encode_waveforms_batch(pending_wavs)):
+                slice_cache[key] = emb
+
+        encoded_windows: List[Tuple[int, float, float, np.ndarray]] = []
+        for idx, wst, wen, key in win_items:
+            try:
+                if key is not None and waveform_16k is not None:
+                    emb = slice_cache.get(key)
+                    if emb is None:
+                        emb = self.encoder.encode_waveform(waveform_16k[:, key[0]:key[1]])
+                        slice_cache[key] = emb
+                else:
+                    wav, _ = load_audio_segment(audio_file, start_sec=wst, end_sec=wen)
+                    if float(torch.mean(torch.abs(wav)).item()) < 0.005:
+                        continue
+                    emb = self.encoder.encode_waveform(wav)
+                arr = np.asarray(emb, dtype=np.float32).reshape(-1)
+                if arr.size == 0 or float(np.linalg.norm(arr)) <= 0.0:
+                    continue
+                encoded_windows.append((idx, wst, wen, arr))
+            except Exception:
+                continue
+
+        if not encoded_windows:
+            return segments, empty_stats
+
+        emb_matrix = np.array([w[3] for w in encoded_windows], dtype=np.float32)
+        if len(encoded_windows) == 1:
+            labels = np.array([0], dtype=int)
+        else:
+            clustering = AgglomerativeClustering(
+                n_clusters=None,
+                metric="cosine",
+                linkage="average",
+                distance_threshold=distance_threshold,
+            )
+            labels = clustering.fit_predict(emb_matrix)
+
+        unique_labels = np.unique(labels)
+        known_unk_slugs: Set[str] = set(existing_unknown_slugs or ())
+        cluster_assignment: Dict[int, Dict[str, Any]] = {}
+        enrolled_unknowns: List[str] = []
+        matched_speakers: List[str] = []
+
+        for lbl in unique_labels:
+            member_positions = [i for i, l_val in enumerate(labels) if l_val == lbl]
+            cluster_embs = [encoded_windows[i][3] for i in member_positions]
+            normed_vecs = [e / float(np.linalg.norm(e)) for e in cluster_embs if float(np.linalg.norm(e)) > 0.0]
+            if not normed_vecs:
+                continue
+            centroid = np.mean(np.array(normed_vecs, dtype=np.float32), axis=0)
+            c_norm = float(np.linalg.norm(centroid))
+            if c_norm <= 0.0:
+                continue
+            centroid = centroid / c_norm
+
+            resolved = None
+            id_res = self.db.identify_speaker(
+                centroid,
+                era=era,
+                threshold=0.45,
+                include_unknowns=True,
+                unknown_threshold=0.50,
+            )
+            if isinstance(id_res, dict) and id_res.get("identified"):
+                resolved = {
+                    "speaker": id_res["teacher_slug"],
+                    "speaker_display": id_res["display_name"],
+                    "role": id_res.get("role", "unknown_speaker"),
+                    "confidence": float(id_res.get("confidence", 0.65)),
+                }
+                if resolved["speaker"] not in matched_speakers:
+                    matched_speakers.append(resolved["speaker"])
+            elif len(normed_vecs) >= 3 and hasattr(self.db, "enroll_or_match_unknown_speaker"):
+                c_starts = [encoded_windows[i][1] for i in member_positions]
+                c_ends = [encoded_windows[i][2] for i in member_positions]
+                unk_res = self.db.enroll_or_match_unknown_speaker(
+                    cluster_embeddings=normed_vecs,
+                    era=era or "2015_2026",
+                    source_file=Path(audio_file).name,
+                    start_sec=min(c_starts),
+                    end_sec=max(c_ends),
+                    min_windows=3,
+                    min_coherence=0.55,
+                    existing_slugs=known_unk_slugs or None,
+                )
+                if isinstance(unk_res, dict) and unk_res.get("teacher_slug"):
+                    slug = str(unk_res["teacher_slug"])
+                    known_unk_slugs.add(slug)
+                    resolved = {
+                        "speaker": slug,
+                        "speaker_display": str(unk_res.get("display_name") or slug),
+                        "role": str(unk_res.get("role") or "unknown_speaker"),
+                        "confidence": float(unk_res.get("confidence", 0.60)),
+                    }
+                    if unk_res.get("created"):
+                        enrolled_unknowns.append(slug)
+                    elif slug not in matched_speakers:
+                        matched_speakers.append(slug)
+
+            if resolved is not None:
+                cluster_assignment[int(lbl)] = resolved
+
+        if not cluster_assignment:
+            empty_stats["windows_encoded"] = len(encoded_windows)
+            empty_stats["clusters_count"] = len(unique_labels)
+            return segments, empty_stats
+
+        # Map each unregistered turn to the dominant resolved cluster among its windows
+        votes_by_turn: Dict[int, Dict[str, Tuple[float, Dict[str, Any]]]] = {}
+        for pos, (seg_idx, wst, wen, _emb) in enumerate(encoded_windows):
+            lbl = int(labels[pos])
+            assigned = cluster_assignment.get(lbl)
+            if assigned is None:
+                continue
+            sp_key = assigned["speaker"]
+            w_dur = max(0.1, wen - wst)
+            turn_votes = votes_by_turn.setdefault(seg_idx, {})
+            prev_dur, _ = turn_votes.get(sp_key, (0.0, assigned))
+            turn_votes[sp_key] = (prev_dur + w_dur, assigned)
+
+        out = [dict(s) for s in segments]
+        resolved_turns = 0
+        for seg_idx, turn_votes in votes_by_turn.items():
+            best_dur, best_info = max(turn_votes.values(), key=lambda x: x[0])
+            if best_dur <= 0.0:
+                continue
+            seg = out[seg_idx]
+            seg["speaker"] = best_info["speaker"]
+            if "speaker_slug" in seg:
+                seg["speaker_slug"] = best_info["speaker"]
+            seg["speaker_display"] = best_info["speaker_display"]
+            seg["role"] = best_info["role"]
+            seg["confidence"] = best_info["confidence"]
+            resolved_turns += 1
+
+        stats = {
+            "detected": True,
+            "unregistered_turns": len(unreg_indices),
+            "unregistered_sec": round(total_unreg_dur, 2),
+            "windows_encoded": len(encoded_windows),
+            "clusters_count": len(unique_labels),
+            "enrolled_unknowns": enrolled_unknowns,
+            "matched_speakers": matched_speakers,
+            "resolved_turns": resolved_turns,
+        }
+        return out, stats
 
     @staticmethod
     def _smooth_isolated_turns(segments: List[Dict], max_island_dur: float = 4.0) -> List[Dict]:

@@ -7,6 +7,7 @@ Subcommands:
   transcribe  Transcribe audio with faster-whisper, diarization, and Pali editing
   postprocess Re-run non-destructive ASR post-processing across stored transcripts
   refine      Surgically refine suspect Pali/low-confidence spans in existing archive transcripts
+  diarize     Detect coarse-diarization gaps and run finer speaker diarization
   diff        Compare site_data snapshots or live DB for transcription progress & regressions
   search      Instant full-text search across transcripts using SQLite FTS5
   export      Generate Markdown, WebVTT, or JSON on demand from database
@@ -23,10 +24,12 @@ Subcommands:
 import argparse
 import json
 import logging
+import re
 import shutil
 import sys
 import time
 from pathlib import Path
+from typing import Dict, Tuple
 
 # Setup logging
 logging.basicConfig(
@@ -143,11 +146,175 @@ def cmd_voiceprints(args):
         print("[*] Run `python main.py web --build` when ready to refresh static site shards.")
         return
 
+    if getattr(args, "auto_identify", False):
+        run_flag = bool(getattr(args, "run", False))
+        dry_run = bool(getattr(args, "dry_run", False))
+        if not run_flag and not dry_run:
+            print("[-] --auto-identify requires --dry-run (preview) or --run (apply changes).")
+            if hasattr(args, "subparser"):
+                args.subparser.print_help()
+            return
+
+        effective_dry_run = dry_run or not run_flag
+        tdb = TranscriptDatabase()
+        vp_db = VoiceprintDatabase()
+        scan = tdb.get_unknown_speaker_self_identifications(read_only=effective_dry_run)
+        by_slug = scan["by_slug"]
+        known_teachers = scan["known_teachers"]
+        episode_counts = scan.get("episode_counts") or {}
+        existing_lay_slugs = set(tdb.get_lay_speaker_slugs(read_only=effective_dry_run))
+        for g in vp_db.load_gallery(era=None):
+            if g.get("role") != "unknown_speaker":
+                known_teachers.setdefault(g["teacher_slug"], g["display_name"])
+            if re.match(r"^lay_speaker_\d+$", str(g.get("teacher_slug") or "")):
+                existing_lay_slugs.add(str(g["teacher_slug"]))
+
+        applied = 0
+        skipped_ambiguous = []
+        skipped_low_conf = []
+        skipped_hubs = []
+        planned = []
+        planned_lay_by_norm: Dict[str, Tuple[str, str]] = {}
+
+        for u_slug in sorted(
+            by_slug.keys(),
+            key=lambda s: (0, int(s.split("_")[1])) if s.startswith("unknown_") and s.split("_")[1].isdigit() else (1, s),
+        ):
+            hits = by_slug[u_slug]
+            strong = [h for h in hits if h["confidence"] >= 0.80]
+            if not strong:
+                skipped_low_conf.append((u_slug, hits[0]))
+                continue
+            distinct_targets = {h["target_slug"]: h for h in strong}
+            if len(distinct_targets) > 1:
+                skipped_ambiguous.append((u_slug, list(distinct_targets.values())))
+                continue
+
+            ep_count = int(episode_counts.get(u_slug, 1))
+            strong_ep_ids = {h["episode_id"] for h in strong}
+            if ep_count >= 15 and len(strong_ep_ids) <= 1:
+                skipped_hubs.append((u_slug, strong[0], ep_count))
+                continue
+
+            best = strong[0]
+            target_slug = best["target_slug"]
+            is_known_teacher = target_slug in known_teachers
+            if best["role"] == "lay_teacher" and not is_known_teacher:
+                real_name = best["display_name"]
+                real_norm = " ".join(real_name.lower().split())
+                existing_lay = tdb.pipeline_db.get_lay_speaker_by_real_name(
+                    real_name, read_only=effective_dry_run
+                )
+                if existing_lay is not None:
+                    lay_slug = str(existing_lay["lay_slug"])
+                    lay_disp = str(existing_lay["display_name"])
+                    is_merge = True
+                elif real_norm in planned_lay_by_norm:
+                    lay_slug, lay_disp = planned_lay_by_norm[real_norm]
+                    is_merge = True
+                else:
+                    lay_slug, lay_disp = tdb.pipeline_db.allocate_next_lay_speaker_slug(
+                        extra_existing_slugs=existing_lay_slugs,
+                        read_only=effective_dry_run,
+                    )
+                    existing_lay_slugs.add(lay_slug)
+                    planned_lay_by_norm[real_norm] = (lay_slug, lay_disp)
+                    is_merge = False
+                planned.append({
+                    "u_slug": u_slug,
+                    "best": best,
+                    "target_slug": lay_slug,
+                    "target_display": lay_disp,
+                    "target_role": "lay_questioner",
+                    "private_real_name": real_name,
+                    "is_merge": is_merge,
+                    "is_private_lay": True,
+                })
+            else:
+                planned.append({
+                    "u_slug": u_slug,
+                    "best": best,
+                    "target_slug": target_slug,
+                    "target_display": known_teachers.get(target_slug, best["display_name"]),
+                    "target_role": best["role"],
+                    "private_real_name": None,
+                    "is_merge": is_known_teacher,
+                    "is_private_lay": False,
+                })
+
+        mode_label = "DRY RUN (Read-Only Preview)" if effective_dry_run else "LIVE APPLY"
+        print(f"\n[*] Auto-Identify Unknown Speakers from Transcript Self-IDs ({mode_label})")
+        print(
+            f"    Eligible unanimous matches: {len(planned)} | Ambiguous (skipped): {len(skipped_ambiguous)} | "
+            f"Broad hubs (skipped): {len(skipped_hubs)} | Low-conf hints (skipped): {len(skipped_low_conf)}"
+        )
+
+        for item in planned:
+            u_slug = item["u_slug"]
+            best = item["best"]
+            target_slug = item["target_slug"]
+            target_disp = item["target_display"]
+            target_role = item["target_role"]
+            is_merge = item["is_merge"]
+            priv_note = f", private: '{item['private_real_name']}'" if item["private_real_name"] else ""
+            action = (
+                f"MERGE -> {target_slug} ('{target_disp}'{priv_note})"
+                if is_merge
+                else f"RENAME -> {target_slug} ('{target_disp}', {target_role}{priv_note})"
+            )
+            print(f"  - {u_slug:<12} | {action} | conf={best['confidence']:.2f} | [{best['episode_id']}] \"{best['evidence']}\"")
+            if not effective_dry_run:
+                if is_merge:
+                    res = tdb.rename_speaker(old_slug=u_slug, merge_into_slug=target_slug)
+                else:
+                    res = tdb.rename_speaker(
+                        old_slug=u_slug,
+                        new_display_name=target_disp,
+                        new_slug=target_slug,
+                        new_role=target_role,
+                    )
+                vp_db.rename_speaker(
+                    old_slug=u_slug,
+                    new_slug=res["new_slug"],
+                    new_display_name=res["new_display_name"],
+                    new_role=res["new_role"],
+                )
+                if item["is_private_lay"] and item["private_real_name"]:
+                    tdb.pipeline_db.record_lay_speaker_identity(
+                        lay_slug=res["new_slug"],
+                        display_name=res["new_display_name"],
+                        real_name=item["private_real_name"],
+                        source_unknown_slug=u_slug,
+                        episode_id=best["episode_id"],
+                        evidence=best["evidence"],
+                        confidence=best["confidence"],
+                        kind=best["kind"],
+                    )
+                applied += 1
+
+        if skipped_hubs:
+            print("\n[!] Broad hub clusters (1 self-ID across >=15 episodes; review voiceprints manually):")
+            for u_slug, cand, ep_cnt in skipped_hubs[:15]:
+                print(f"  - {u_slug:<12}: '{cand['display_name']}' in [{cand['episode_id']}] across {ep_cnt} total episodes")
+        if skipped_ambiguous:
+            print("\n[!] Ambiguous (conflicting names across turns; review manually):")
+            for u_slug, cands in skipped_ambiguous[:15]:
+                desc = ", ".join(f"{c['display_name']} ({c['episode_id']})" for c in cands)
+                print(f"  - {u_slug:<12}: {desc}")
+        if not effective_dry_run:
+            print(f"\n[✓] Applied {applied} speaker identification(s).")
+        print()
+        return
+
     if getattr(args, "list_unknowns", False):
         from deeper_dhamma.catalog import identify_primary_teacher, suggest_speaker_from_title
 
         tdb = TranscriptDatabase()
         vp_db = VoiceprintDatabase()
+        raw_scan = tdb.get_unknown_speaker_self_identifications(read_only=True)
+        self_id_scan = raw_scan if isinstance(raw_scan, dict) else {}
+        self_ids_by_slug = self_id_scan.get("by_slug") or {}
+        known_teachers_map = self_id_scan.get("known_teachers") or {}
         known_enrolled_slugs = {
             g["teacher_slug"]
             for g in vp_db.load_gallery(era=None)
@@ -215,6 +382,26 @@ def cmd_voiceprints(args):
                     f"      -> suggested: {suggestion}  "
                     f'(run: python main.py voiceprints --identify {slug} --name "{suggestion}")'
                 )
+            self_hits = self_ids_by_slug.get(slug) or []
+            if self_hits:
+                seen_hits = {}
+                for h in self_hits:
+                    seen_hits.setdefault(h["target_slug"], h)
+                for h in seen_hits.values():
+                    t_slug = h["target_slug"]
+                    if t_slug in known_teachers_map or t_slug in known_enrolled_slugs:
+                        cmd = f"python main.py voiceprints --identify {slug} --merge-into {t_slug}"
+                        label = h["display_name"]
+                    elif h["role"] == "lay_teacher":
+                        cmd = "python main.py voiceprints --auto-identify --run"
+                        label = f"private lay_speaker_N ({h['display_name']})"
+                    else:
+                        cmd = f'python main.py voiceprints --identify {slug} --name "{h["display_name"]}" --role {h["role"]}'
+                        label = h["display_name"]
+                    print(
+                        f'      -> self-id ({h["confidence"]:.2f}, [{h["episode_id"]}]): '
+                        f'"{h["evidence"]}" -> {label}  (run: {cmd})'
+                    )
         print()
         return
 
@@ -1205,8 +1392,8 @@ def cmd_postprocess(args):
     print("=" * 75)
 
 
-class _RefineProgressReporter:
-    """Renders live TTY and non-TTY progress updates for `main.py refine --run`."""
+class _BaseBatchProgressReporter:
+    """Shared TTY/non-TTY live progress bar emitter for batch CLI passes."""
 
     def __init__(self, file=None):
         self.file = file or sys.stdout
@@ -1221,6 +1408,34 @@ class _RefineProgressReporter:
             self.file.write("\n")
             self.file.flush()
             self.active_tty_line = False
+
+    def _emit_line(self, line: str, cols: int, stage: str, episodes_done: int, total: int):
+        now_mono = time.monotonic()
+        is_complete = (stage == "episode_done" and episodes_done >= total)
+        if self.is_tty:
+            is_first = (episodes_done == 1 and stage == "episode_done") or (stage == "episode_start" and episodes_done == 0)
+            if not is_complete and not is_first and (now_mono - self.last_emit) < 0.08:
+                return
+            self.last_emit = now_mono
+            rendered = line[: max(20, cols - 1)].ljust(max(20, cols - 1))
+            self.file.write(f"\r{rendered}")
+            self.active_tty_line = True
+            if is_complete:
+                self.file.write("\n")
+                self.active_tty_line = False
+            self.file.flush()
+        else:
+            if stage != "episode_done":
+                return
+            bucket = episodes_done if total <= 20 else int((episodes_done * 10) // total)
+            if is_complete or bucket > self.last_bucket:
+                self.last_bucket = bucket
+                self.file.write(line + "\n")
+                self.file.flush()
+
+
+class _RefineProgressReporter(_BaseBatchProgressReporter):
+    """Renders live TTY and non-TTY progress updates for `main.py refine --run`."""
 
     def __call__(self, event):
         stage = event.get("stage")
@@ -1244,7 +1459,6 @@ class _RefineProgressReporter:
         if self.work_start is None:
             self.work_start = now
 
-        now_mono = time.monotonic()
         episodes_done = int(event.get("episodes_done") or 0)
         ep_win_done = int(event.get("ep_win_done") or 0)
         ep_win_total = int(event.get("ep_win_total") or 0)
@@ -1288,27 +1502,63 @@ class _RefineProgressReporter:
             else:
                 line = f"[*] [{bar}] {pct:4.1f}% | {ep_cur}/{total} ({ep_win_done}/{ep_win_total}) | ETA {eta_str} | {ep_id}"
 
-        is_complete = (stage == "episode_done" and episodes_done >= total)
-        if self.is_tty:
-            is_first = (episodes_done == 1 and stage == "episode_done") or (stage == "episode_start" and episodes_done == 0)
-            if not is_complete and not is_first and (now_mono - self.last_emit) < 0.08:
-                return
-            self.last_emit = now_mono
-            rendered = line[: max(20, cols - 1)].ljust(max(20, cols - 1))
-            self.file.write(f"\r{rendered}")
-            self.active_tty_line = True
-            if is_complete:
-                self.file.write("\n")
-                self.active_tty_line = False
+        self._emit_line(line, cols, stage, episodes_done, total)
+
+
+class _DiarizeProgressReporter(_BaseBatchProgressReporter):
+    """Renders live TTY and non-TTY progress updates for `main.py diarize --run`."""
+
+    def __call__(self, event):
+        stage = event.get("stage")
+        total = int(event.get("episodes_total") or 0)
+        if stage == "init":
+            if total == 0:
+                self.file.write(
+                    "[i] No pending diarization gaps found (already-checked episodes skipped automatically).\n"
+                )
+            else:
+                self.file.write(
+                    f"[*] Queued episodes: {total:,} (already-diarized episodes skipped automatically)\n"
+                )
             self.file.flush()
+            return
+
+        if total <= 0:
+            return
+
+        now = time.perf_counter()
+        if self.work_start is None:
+            self.work_start = now
+
+        episodes_done = int(event.get("episodes_done") or 0)
+        ep_id = event.get("episode_id") or ""
+        pct = min(100.0, max(0.0, (episodes_done / total) * 100.0))
+        elapsed = max(0.0, now - self.work_start)
+        if episodes_done >= total and stage == "episode_done":
+            eta_str = "00:00"
+        elif episodes_done == 0 or elapsed < 0.5:
+            eta_str = "--:--"
         else:
-            if stage != "episode_done":
-                return
-            bucket = episodes_done if total <= 20 else int((episodes_done * 10) // total)
-            if is_complete or bucket > self.last_bucket:
-                self.last_bucket = bucket
-                self.file.write(line + "\n")
-                self.file.flush()
+            eta_str = _fmt_hms((elapsed / episodes_done) * max(0.0, total - episodes_done))
+
+        cols = shutil.get_terminal_size((100, 24)).columns
+        bar_w = 20 if cols >= 105 else 12
+        filled = int(round((pct / 100.0) * bar_w))
+        bar = "=" * filled + "." * (bar_w - filled)
+        ep_cur = episodes_done if stage == "episode_done" else min(total, episodes_done + 1)
+        upd = int(event.get("episodes_updated") or 0)
+        turns = int(event.get("turns_resolved") or 0)
+        unk = int(event.get("enrolled_count") or 0)
+
+        if cols >= 105:
+            line = (
+                f"[*] [{bar}] {pct:5.1f}% | Ep {ep_cur:,}/{total:,} | "
+                f"upd: {upd:,} | turns: {turns:,} | +unk: {unk:,} | ETA: {eta_str} | {ep_id}"
+            )
+        else:
+            line = f"[*] [{bar}] {pct:4.1f}% | {ep_cur}/{total} | +unk:{unk} | ETA {eta_str} | {ep_id}"
+
+        self._emit_line(line, cols, stage, episodes_done, total)
 
 
 def cmd_refine(args):
@@ -1384,6 +1634,66 @@ def cmd_refine(args):
             )
     if len(summary["details"]) > 15:
         print(f"  ... and {len(summary['details']) - 15} more episode(s).")
+    print("=" * 75)
+
+
+def cmd_diarize(args):
+    """Detects coarse-diarization gaps and runs finer speaker diarization."""
+    run_flag = bool(getattr(args, "run", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    if not run_flag and not dry_run:
+        if hasattr(args, "subparser"):
+            args.subparser.print_help()
+        return
+
+    from deeper_dhamma.diarize_refine import run_finer_diarization
+
+    effective_dry_run = dry_run or not run_flag
+    mode_str = "DRY RUN (Read-Only Gap Scan)" if effective_dry_run else "LIVE FINER DIARIZATION"
+    print("=" * 75)
+    print(f"BSWA Deeper Dhamma: Finer Diarization Gap Detector ({mode_str})")
+    print("=" * 75)
+
+    reporter = None if effective_dry_run else _DiarizeProgressReporter()
+    try:
+        summary = run_finer_diarization(
+            transcripts_db_path=getattr(args, "db", TRANSCRIPTS_DB_PATH),
+            archive_dir=getattr(args, "archive_dir", ARCHIVE_DIR),
+            episode_ids=getattr(args, "id", None),
+            year=getattr(args, "year", None),
+            limit=getattr(args, "limit", None),
+            min_unregistered_sec=float(getattr(args, "min_unregistered_sec", 9.0)),
+            stride_sec=float(getattr(args, "stride", 3.0)),
+            device=getattr(args, "device", "cuda:0"),
+            force=bool(getattr(args, "force", False)),
+            dry_run=effective_dry_run,
+            event_callback=reporter,
+        )
+    except KeyboardInterrupt:
+        if reporter is not None:
+            reporter.interrupt()
+        print("\n[!] Diarization cancelled by user (Ctrl+C). Stopped safely.")
+        print("[i] Completed episodes are already saved and stamped; re-running will resume automatically.")
+        sys.exit(130)
+
+    print(f"[*] Episodes scanned:         {summary['episodes_scanned']:,}")
+    print(f"[*] Diarization gaps found:   {summary['episodes_flagged']:,}")
+    print(f"[*] Stale-shares-only eps:    {summary['shares_mismatch_only']:,}")
+    if not effective_dry_run:
+        print(f"[*] Episodes updated:         {summary['episodes_updated']:,}")
+        print(f"[*] Turns resolved:           {summary['turns_resolved']:,}")
+        print(f"[*] New unknown_<N> enrolled: {len(summary['enrolled_unknowns'])} {summary['enrolled_unknowns'][:10]}")
+        print(f"[*] Matched existing:         {len(summary['matched_speakers'])} {summary['matched_speakers'][:10]}")
+        if summary["missing_audio"]:
+            print(f"[*] Missing audio skipped:    {len(summary['missing_audio'])}")
+    elif summary["candidates"]:
+        print("\nTop flagged episodes:")
+        for ep in summary["candidates"][:15]:
+            print(
+                f"  - {ep['id']} | {ep['date']} | unreg={ep['unreg_turns']} turn(s), "
+                f"{ep['unreg_sec']:.1f}s | {ep['title'][:55]}"
+            )
+    print(f"[*] Elapsed:                  {summary['elapsed_sec']:.2f}s")
     print("=" * 75)
 
 
@@ -1507,17 +1817,22 @@ def cmd_web(args):
         return
 
     if site == "all":
-        if has_deploy:
+        if has_deploy and getattr(args, "remote", None):
             print(
-                "[-] Refusing '--site all --deploy': deploy each site explicitly "
-                "(e.g. `python main.py web --site dd --deploy`)."
+                "[-] Refusing '--site all --deploy --remote ...': each site uses a distinct "
+                "configured remote (dd-pages, bp-pages, portal-pages). Omit --remote or deploy individually."
             )
             sys.exit(2)
 
         root_dir = Path(args.output_dir) if getattr(args, "output_dir", None) else DIST_SITES_DIR
-        from deeper_dhamma.export_web import export_portal_site, export_static_site, run_multi_site_preview
+        from deeper_dhamma.export_web import (
+            deploy_to_github_pages,
+            export_portal_site,
+            export_static_site,
+            run_multi_site_preview,
+        )
 
-        if has_build:
+        if has_build or (has_deploy and not has_build_static):
             export_static_site(output_dir=root_dir / "dd", site="dd")
             export_static_site(output_dir=root_dir / "bp", site="bp")
             export_portal_site(
@@ -1533,6 +1848,18 @@ def cmd_web(args):
                 dd_dir=root_dir / "dd",
                 bp_dir=root_dir / "bp",
             )
+
+        if has_deploy:
+            for sub_site in ("dd", "bp", "portal"):
+                sub_cfg = get_site_config(sub_site)
+                sub_remote = str(sub_cfg.get("default_remote", "origin"))
+                sub_branch = getattr(args, "branch", None) or str(sub_cfg.get("default_branch", "gh-pages"))
+                deploy_to_github_pages(
+                    dist_dir=root_dir / sub_site,
+                    remote=sub_remote,
+                    branch=sub_branch,
+                    site=sub_site,
+                )
 
         if has_run:
             run_multi_site_preview(
@@ -1626,6 +1953,8 @@ def main(argv=None):
     p_vp.add_argument("--rebuild", action="store_true", help="Rebuild voiceprint gallery from archive")
     p_vp.add_argument("--list", "-l", action="store_true", help="List reference voiceprints in gallery")
     p_vp.add_argument("--list-unknowns", action="store_true", help="List persistent unknown_N speakers across transcripts and voiceprints")
+    p_vp.add_argument("--auto-identify", action="store_true", help="Detect unanimous speaker self-identifications in unknown_N transcripts (pair with --dry-run or --run)")
+    p_vp.add_argument("--run", "-r", action="store_true", help="Execute --auto-identify renames/merges")
     p_vp.add_argument("--identify", type=str, help="Rename or merge a persistent unknown speaker slug (e.g. unknown_1)")
     p_vp.add_argument("--name", type=str, help="Display name when identifying an unknown speaker (e.g. 'Ajahn Example')")
     p_vp.add_argument("--new-slug", type=str, help="Explicit slug override when identifying an unknown speaker")
@@ -1748,6 +2077,32 @@ def main(argv=None):
     p_refine.add_argument("--archive-dir", default=ARCHIVE_DIR, help="Audio archive directory")
     p_refine.add_argument("--db", default=TRANSCRIPTS_DB_PATH, help="Path to SQLite transcripts database")
     p_refine.set_defaults(func=cmd_refine, subparser=p_refine)
+
+    # 3c-2. Diarize (Gap Detection & Finer Speaker Diarization)
+    p_diarize = subparsers.add_parser(
+        "diarize",
+        help="Detect coarse-diarization gaps and run finer speaker diarization over unresolved turns",
+    )
+    p_diarize.add_argument(
+        "--run", "-r",
+        action="store_true",
+        help="Execute finer diarization pass and update database",
+    )
+    p_diarize.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Scan database read-only and report unresolved unregistered_speaker gaps without modifying anything",
+    )
+    p_diarize.add_argument("--id", "-i", nargs="+", help="Specific episode ID(s) to check/diarize")
+    p_diarize.add_argument("--year", "-y", type=int, help="Filter episodes by year")
+    p_diarize.add_argument("--limit", "-n", type=int, help="Limit number of flagged episodes")
+    p_diarize.add_argument("--min-unregistered-sec", type=float, default=9.0, help="Minimum unregistered audio duration in seconds to flag (default: 9.0)")
+    p_diarize.add_argument("--stride", type=float, default=3.0, help="Sliding-window stride in seconds for finer diarization (default: 3.0)")
+    p_diarize.add_argument("--force", action="store_true", help="Re-check episodes already stamped with finer diarization provenance")
+    p_diarize.add_argument("--device", default="cuda:0", help="Compute device (default: cuda:0)")
+    p_diarize.add_argument("--archive-dir", default=ARCHIVE_DIR, help="Audio archive directory")
+    p_diarize.add_argument("--db", default=TRANSCRIPTS_DB_PATH, help="Path to SQLite transcripts database")
+    p_diarize.set_defaults(func=cmd_diarize, subparser=p_diarize)
 
     # 3d. Diff (Corpus Progress & Regression Audit)
     p_diff = subparsers.add_parser(
