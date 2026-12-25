@@ -17,6 +17,7 @@ In accordance with the monastic Vinaya and the living Buddhist tradition of gene
   - `databases/voiceprints.db`: Era-tagged speaker embeddings gallery.
   - `databases/buddhism_lexicon.db`: Master Pali terminology, translation matrix, and phonetic rule definitions.
   - `databases/authoritative_ebt_compounds.db`: Authoritative EBT doctrinal compounds and ASR phonetic substitution rules (compiled into `buddhism_lexicon.db`).
+  - `databases/buddha_map.db`: Compiled Ancient India Map SQLite database (`places`, `timeline_stops`, `vassa_retreats`, `polities`, `routes`, `rivers`, `landmass_geometries`, `physical_features`, `sutta_locations`, FTS5 indexes & views) loaded by SQLite WASM on [map.deeperdhamma.com](https://map.deeperdhamma.com/).
 - **High-Accuracy Speech-to-Text (`faster-whisper-large-v3-turbo` by default)**:
   - Float16 on NVIDIA CUDA (RTX 5070 Ti, 16 GB GDDR7) running **single-worker sequential transcription (`model="turbo"`, `batch_size=1` by default)** with the full 32-layer `large-v3` Audio Encoder + 4-layer distilled Text Decoder (8x less GDDR7 decoder weight traffic per token, achieving **63x–99x real-time** speed and outperforming `large-v3` on gold-standard WER when paired with `TranscriptPostProcessor`; see [docs/design/asr_architecture_benchmarks_2026-11-13.md](docs/design/asr_architecture_benchmarks_2026-11-13.md) for the Parakeet-TDT ONNX CPU/GPU & hybrid cascade comparison).
   - **1-Slot Lookahead CPU Prefetch Pipeline & Ryzen 7 9800X3D Tuning (`cpu_threads=8`)**: Overlaps Talk $N+1$'s CPU-bound 16 kHz audio decoding, Silero VAD speech chunk detection, 128-bin log-Mel spectrogram STFT (`Transcriber.prepare_audio`), and VBR1 seek table scanning (`TranscriptionPipeline.prefetch_file`) in a background thread while the GPU is executing Talk $N$'s ASR pass, eliminating the ~7.7s inter-talk CPU stall with 100% bit-for-bit output parity.
@@ -81,6 +82,10 @@ In accordance with the monastic Vinaya and the living Buddhist tradition of gene
     - Sleek compact two-column card layout (<110px height, >50% space savings) with pinned left reorder rail, large finger-friendly touch targets (`min-height: 36px`), and immediate talk playback/download action strip.
     - Decoupled generic `CardPhysics` engine: ▲ / ▼ arrow buttons trigger simultaneous physical card exchange glide animations; pointer/touch drag-and-drop leaves an in-place ghost card while dragging a full-opacity elevated clone (with 240ms touch long-press support), guided by a glowing placement indicator line, and resolving with a multi-card FLIP drop animation that physically opens space and glides into position.
   - 1-click "Share Talk" and "Share Moment" (🔗) copy-to-clipboard buttons with toast feedback.
+- **Offline-First Ancient India Interactive Map (`map/`, [map.deeperdhamma.com](https://map.deeperdhamma.com/))**:
+  - **Self-Contained Spatial & Canonical SQLite WASM (`buddha_map.db.gz`)**: Deterministically compiled via `deeper_dhamma/build_map.py` from `C:\buddhism\map\` and bundled alongside self-hosted Leaflet (`map/vendor/`), Material Symbols font, Network-First Service Worker (`map/svc_worker.js`), and IndexedDB snapshot caching.
+  - **Chronological Path, 45 Vassas & Localized Suttas**: Traces Gotama Buddha's life across `6` phases (`65` stops, ages `0–80`) and all `45` rains retreats (*vassas*) with explicit `source_stratum` and `sequence_certainty` tagging (`Canon Only` / `All Sources`), `210` sites, `27` Mahājanapadas/republic polygons, `6` documented routes, `10` surveyed canonical river centerlines, and `1,848` canonical Sutta & Vinaya opening-setting (*nidāna*) links cross-linked to Deeper Dhamma and SuttaCentral.
+  - **Manuscript Vector Atlas (Default) & Smooth Dotted-Line Walk**: Defaults to an illustrated **Manuscript** cartographic palette (with a **Night** toggle persisted locally), displaying seamless worldwide DEM elevation contours feathered into high-detail South Asia foothills, ocean bathymetry shelves (`-200m` / `-1,000m` / `-3,000m`), Himalayan glaciers, mountain ridges & peaks, `508` tributary rivers, direct river & region calligraphy, a Dharmacakra compass rose, optional online physical terrain relief, zoom-tiered site/city labels, curved multi-trip arcs, and `requestAnimationFrame` dot-by-dot path walking with synchronized camera panning.
 - **Lossless On-Demand Format Generation & Content-Driven Transcript Versioning**:
   - Generates Markdown (`.md`), Plain Text (`.txt`), SubRip (`.srt`), WebVTT (`.vtt`), or JSON (`.json`) on the fly directly from SQLite.
   - Tracks per-episode `transcript_version` (`v1`, `v2`, …), `transcript_updated_at`, and `content_sha256` across normalized segment content—incrementing only when a talk's transcript text or timings actually change.
@@ -161,9 +166,12 @@ python main.py status --teachers        # Monastic teacher breakdown
 python main.py status --pending -y 2001 # List audio files in archive ready to be transcribed
 python main.py status --completed       # List already transcribed talks in database
 
-# 11. Static Web Application & SQLite WASM Compiler (Zero-Backend Serverless)
+# 11. Static Web Application, Map & Multi-Site Pipeline (Zero-Backend Serverless)
 python main.py web --build              # Compiles sharded core/talks/words SQLite WASM bundle & static site into dist/
+python main.py web --build --site map   # Compiles buddha_map.db, buddha_map.db.gz & map/ static bundle into dist_sites/map/
+python main.py web --build --site all   # Compiles Portal, Deeper Dhamma, BSWA Podcast & Ancient India Map into dist_sites/
 python main.py web --run                # Preview static site with native HTTP Range support
+python main.py web --run --site all     # Preview all 4 sites locally (portal :34266, dd :34267, bp :34268, map :34269)
 python main.py web --build --run        # Compile and immediately preview
 python main.py web --deploy             # Compiles & deploys dist/ directly to GitHub Pages (deeperdhamma.com)
 python main.py web -r --port 8080       # Custom port or output directory
@@ -196,6 +204,7 @@ deeper_dhamma/
 │   ├── config.py               # Model cache env vars, Windows CUDA DLLs & external archive path (C:\bswa\podcast\deeperdhamma, overridable via DEEPER_DHAMMA_ARCHIVE_DIR)
 │   ├── cli.py                  # Subcommand router
 │   ├── build_lexicon.py        # Deterministic lexicon compiler from databases/sources/
+│   ├── build_map.py            # Deterministic Ancient India Map SQLite compiler from C:\buddhism\map\
 │   ├── catalog.py              # Monastic catalog & era determination
 │   ├── audio.py                # FFmpeg/soundfile decoding, resampling & multi-format discovery
 │   ├── encoder.py              # SpeechBrain ECAPA-TDNN embeddings
@@ -219,10 +228,19 @@ deeper_dhamma/
 │   ├── downloader.py           # Podbean RSS feed sync
 │   ├── curation.py             # Reference transcript curation & audit review
 │   ├── benchmark.py            # Gold-standard accuracy benchmarks
-│   ├── export_web.py           # Static site & SQLite WASM bundle compiler
+│   ├── export_web.py           # Static site, Portal, Map & SQLite WASM bundle compiler
 │   └── web/                    # Frontend assets, views & Web Worker
 │       ├── static/             # CSS, app.js, word_sync.js, db_client.js, db_worker.js, sqlite3.wasm
-│       └── views/              # Static HTML template (index.html)
+│       └── views/              # Static HTML templates (index.html, portal.html)
+├── map/                        # Offline-first Ancient India Interactive Map frontend (Leaflet + SQLite WASM)
+│   ├── index.html              # Single-page Manuscript/Night Atlas shell
+│   ├── style.css               # Manuscript & Obsidian Night CSS variables and responsive map stage
+│   ├── app.js                  # Atlas controller, layer toggles, search, and deep-link routing
+│   ├── map_engine.js           # Layered Leaflet panes, physical contours, smooth dotted walk & camera pan
+│   ├── timeline_player.js      # Rhythmic Walk Path timeline player and speed controls
+│   ├── detail_panel.js         # Stop, Vassa, Place, Polity & localized sutta inspector
+│   ├── map_db.js / map_db_worker.js # SQLite WASM + IndexedDB spatial/FTS5 worker bridge
+│   └── vendor/                 # Self-hosted Leaflet JS/CSS
 ├── tests/                      # Hermetic Unit Suite & Opt-In Browser E2E Suite (270 unit + 5 browser E2E tests)
 │   ├── conftest.py             # Production dist/ mutation guard, session NLP fixtures & synthetic VBR MP3
 │   ├── test_cli.py             # CLI parser, "One Obvious Way" flags, subcommands & main.py dispatch
@@ -247,6 +265,7 @@ deeper_dhamma/
 │   ├── test_span_refine.py     # Stage 2a triage, context prompts, bounded propagation & splicing tests
 │   ├── test_refine.py          # Surgical archive refine dry-run, in-place commit & provenance tests
 │   ├── test_diff_audit.py      # Snapshot resolution, progress/regression scoring & CLI diff tests
+│   ├── test_map_site.py        # Buddha map DB compiler, static export & portal integration tests
 │   └── test_browser_e2e.py     # Consolidated Chrome & Firefox E2E tests (opt-in via `pytest -m browser`)
 ├── docs/
 │   ├── design/                 # Pipeline architecture & ASR benchmark specifications

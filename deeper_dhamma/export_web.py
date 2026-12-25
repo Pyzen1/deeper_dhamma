@@ -9,6 +9,7 @@ Compiles an immutable, serverless static web application into dist/:
 """
 
 from collections import Counter
+from contextlib import closing
 from datetime import datetime, timezone
 import gzip
 import hashlib
@@ -31,16 +32,21 @@ import uuid
 from pathlib import Path
 
 from deeper_dhamma.config import (
+    BUDDHA_MAP_DB_PATH,
     BUDDHISM_LEXICON_DB_PATH,
+    BUDDHISM_MAP_DIR,
     DEFAULT_WEB_HOST,
     DEFAULT_WEB_PORT,
     DIST_DIR,
     DIST_SITES_DIR,
+    MAP_UI_SRC_DIR,
     PIPELINE_DB_PATH,
     PROJECT_ROOT,
     SITE_DATA_ARCHIVE_DIR,
     SITE_DATA_SNAPSHOT_RETENTION,
+    SOUTH_ASIA_LANDMASS_PATH,
     TRANSCRIPTS_DB_PATH,
+    WORLD_LANDMASS_PATH,
     get_feed_by_code,
     get_feed_config,
     get_site_config,
@@ -2045,20 +2051,168 @@ def _format_portal_stats_badge(manifest_dir: Path) -> str:
     return f"{transcribed:,} talks"
 
 
+def _format_map_stats_badge(manifest_dir: Path) -> str:
+    """Formats a concise stats badge from the Ancient India Map db_manifest.json."""
+    manifest_path = manifest_dir / "db_manifest.json"
+    if not manifest_path.exists():
+        return "210 sites · 65 stops · 45 vassas"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        places = int(manifest.get("places_count") or 0)
+        stops = int(manifest.get("stops_count") or 0)
+        suttas = int(manifest.get("suttas_count") or 0)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return "210 sites · 65 stops · 45 vassas"
+    if places <= 0:
+        return "Offline Ancient India Atlas"
+    return f"{places:,} sites · {stops:,} stops · {suttas:,} suttas"
+
+
+def export_map_site(
+    output_dir: Path | str | None = None,
+    static_only: bool = False,
+    local_portal_port: Optional[int] = None,
+    local_dd_port: Optional[int] = None,
+) -> Path:
+    """
+    Compiles the offline-first Ancient India Map (map.deeperdhamma.com) static
+    distribution backed by consolidated SQLite WASM (buddha_map.db.gz).
+    """
+    map_cfg = get_site_config("map")
+    dd_cfg = get_site_config("dd")
+    out_path = _resolve_repo_path(output_dir or map_cfg["dist_dir"])
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    if not MAP_UI_SRC_DIR.exists():
+        raise FileNotFoundError(f"Map UI source directory not found: {MAP_UI_SRC_DIR}")
+
+    if not static_only:
+        if BUDDHISM_MAP_DIR.exists() and (BUDDHISM_MAP_DIR / "buddha_timeline.json").exists():
+            from deeper_dhamma.build_map import build_map_database
+            build_map_database(
+                source_dir=BUDDHISM_MAP_DIR,
+                output_db=BUDDHA_MAP_DB_PATH,
+                landmass_path=SOUTH_ASIA_LANDMASS_PATH,
+                world_landmass_path=WORLD_LANDMASS_PATH,
+            )
+        elif not BUDDHA_MAP_DB_PATH.exists():
+            raise FileNotFoundError(
+                f"Neither {BUDDHA_MAP_DB_PATH} nor {BUDDHISM_MAP_DIR} exists to build map site."
+            )
+
+    if not BUDDHA_MAP_DB_PATH.exists():
+        raise FileNotFoundError(f"Compiled map database not found: {BUDDHA_MAP_DB_PATH}")
+
+    version_int = int(time.time())
+    gz_out = out_path / "buddha_map.db.gz"
+    manifest_out = out_path / "db_manifest.json"
+    if not static_only or not gz_out.exists() or not manifest_out.exists():
+        raw_bytes, gz_bytes, raw_sha256 = _compress_db_gzip(BUDDHA_MAP_DB_PATH, gz_out)
+        with closing(sqlite3.connect(str(BUDDHA_MAP_DB_PATH))) as conn:
+            meta = dict(conn.execute("SELECT key, value FROM map_metadata").fetchall())
+        manifest_payload = {
+            "version": version_int,
+            "db_version": int(meta.get("schema_version") or 1),
+            "db_file": "buddha_map.db.gz",
+            "content_sha256": meta.get("content_sha256") or raw_sha256,
+            "raw_sha256": raw_sha256,
+            "raw_bytes": raw_bytes,
+            "gz_bytes": gz_bytes,
+            "places_count": int(meta.get("places_count") or 0),
+            "stops_count": int(meta.get("stops_count") or 0),
+            "vassas_count": int(meta.get("vassas_count") or 0),
+            "suttas_count": int(meta.get("suttas_count") or 0),
+            "built_at": int(time.time()),
+        }
+        manifest_out.write_text(json.dumps(manifest_payload, indent=2), encoding="utf-8", newline="\n")
+    else:
+        try:
+            existing_manifest = json.loads(manifest_out.read_text(encoding="utf-8"))
+            version_int = int(existing_manifest.get("version") or version_int)
+        except Exception:
+            pass
+
+    # Copy SQLite WASM assets (reuse static_src_dir if available, else ensure_wasm_assets)
+    for wasm_name in ("sqlite3.js", "sqlite3.wasm"):
+        src_wasm = STATIC_SRC_DIR / wasm_name
+        dst_wasm = out_path / wasm_name
+        if src_wasm.exists():
+            shutil.copy2(src_wasm, dst_wasm)
+    if not (out_path / "sqlite3.js").exists() or not (out_path / "sqlite3.wasm").exists():
+        ensure_wasm_assets(out_path)
+
+    # Copy shared self-hosted icons and fonts
+    for sub in ("icons", "fonts"):
+        src_sub = STATIC_SRC_DIR / sub
+        dst_sub = out_path / sub
+        if src_sub.exists() and src_sub.is_dir():
+            if dst_sub.exists():
+                shutil.rmtree(dst_sub)
+            shutil.copytree(src_sub, dst_sub)
+
+    # Copy map frontend assets
+    for entry in MAP_UI_SRC_DIR.iterdir():
+        if entry.name in ("index.html", "svc_worker.js"):
+            continue
+        dst_entry = out_path / entry.name
+        if entry.is_dir():
+            if dst_entry.exists():
+                shutil.rmtree(dst_entry)
+            shutil.copytree(entry, dst_entry)
+        elif entry.is_file():
+            shutil.copy2(entry, dst_entry)
+
+    site_cfg_payload: Dict[str, object] = {
+        "code": "map",
+        "title": str(map_cfg["title"]),
+        "canonicalUrl": str(map_cfg["canonical_url"]),
+        "portalUrl": str(map_cfg["portal_url"]),
+        "ddUrl": str(dd_cfg["canonical_url"]),
+    }
+    if local_portal_port is not None:
+        site_cfg_payload["localPortalPort"] = int(local_portal_port)
+    if local_dd_port is not None:
+        site_cfg_payload["localDdPort"] = int(local_dd_port)
+    site_cfg_json = json.dumps(site_cfg_payload, ensure_ascii=False).replace("</", "<\\/")
+
+    html_raw = (MAP_UI_SRC_DIR / "index.html").read_text(encoding="utf-8")
+    html_rendered = (
+        html_raw
+        .replace("{{db_version}}", str(version_int))
+        .replace("{{site_config_json}}", site_cfg_json)
+    )
+    (out_path / "index.html").write_text(html_rendered, encoding="utf-8", newline="\n")
+    (out_path / "404.html").write_text(html_rendered, encoding="utf-8", newline="\n")
+
+    sw_raw = (MAP_UI_SRC_DIR / "svc_worker.js").read_text(encoding="utf-8")
+    sw_rendered = sw_raw.replace("{{db_version}}", str(version_int))
+    (out_path / "svc_worker.js").write_text(sw_rendered, encoding="utf-8", newline="\n")
+
+    (out_path / "CNAME").write_text(f"{map_cfg['domain']}\n", encoding="utf-8", newline="\n")
+    nojekyll_path = out_path / ".nojekyll"
+    if not nojekyll_path.exists():
+        nojekyll_path.touch()
+
+    print(f"[✓] Ancient India Map built at {out_path} ({map_cfg['domain']})")
+    return out_path
+
+
 def export_portal_site(
     output_dir: Path | str | None = None,
     dd_dir: Optional[Path | str] = None,
     bp_dir: Optional[Path | str] = None,
+    map_dir: Optional[Path | str] = None,
     local_ports: Optional[Dict[str, int]] = None,
 ) -> Path:
     """
     Compiles the lightweight apex portal (deeperdhamma.com) with links opening
-    dd.deeperdhamma.com and bp.deeperdhamma.com in dedicated tabs and automatic
-    legacy deep-link forwarding to dd.deeperdhamma.com.
+    dd.deeperdhamma.com, bp.deeperdhamma.com, and map.deeperdhamma.com in
+    dedicated tabs and automatic legacy deep-link forwarding to dd.deeperdhamma.com.
     """
     portal_cfg = get_site_config("portal")
     dd_cfg = get_site_config("dd")
     bp_cfg = get_site_config("bp")
+    map_cfg = get_site_config("map")
 
     out_path = _resolve_repo_path(output_dir or portal_cfg["dist_dir"])
     out_path.mkdir(parents=True, exist_ok=True)
@@ -2067,6 +2221,7 @@ def export_portal_site(
     if not (dd_manifest_dir / "db_manifest.json").exists() and (DIST_DIR / "db_manifest.json").exists():
         dd_manifest_dir = DIST_DIR
     bp_manifest_dir = _resolve_repo_path(bp_dir or bp_cfg["dist_dir"])
+    map_manifest_dir = _resolve_repo_path(map_dir or map_cfg["dist_dir"])
 
     portal_template = VIEWS_SRC_DIR / "portal.html"
     if not portal_template.exists():
@@ -2076,12 +2231,15 @@ def export_portal_site(
     portal_config_payload: Dict[str, object] = {
         "ddUrl": str(dd_cfg["canonical_url"]),
         "bpUrl": str(bp_cfg["canonical_url"]),
+        "mapUrl": str(map_cfg["canonical_url"]),
     }
     if local_ports:
         if "dd" in local_ports:
             portal_config_payload["localDdPort"] = int(local_ports["dd"])
         if "bp" in local_ports:
             portal_config_payload["localBpPort"] = int(local_ports["bp"])
+        if "map" in local_ports:
+            portal_config_payload["localMapPort"] = int(local_ports["map"])
     portal_config_json = json.dumps(portal_config_payload, ensure_ascii=False).replace("</", "<\\/")
 
     rendered = (
@@ -2089,6 +2247,7 @@ def export_portal_site(
         .replace("{{db_version}}", str(version_int))
         .replace("{{dd_stats_badge}}", _format_portal_stats_badge(dd_manifest_dir))
         .replace("{{bp_stats_badge}}", _format_portal_stats_badge(bp_manifest_dir))
+        .replace("{{map_stats_badge}}", _format_map_stats_badge(map_manifest_dir))
         .replace("{{portal_config_json}}", portal_config_json)
     )
 
@@ -2203,6 +2362,24 @@ def _is_dist_stale(dist_path: Path, site: Optional[str] = None) -> bool:
     if site == "portal":
         portal_src = VIEWS_SRC_DIR / "portal.html"
         return bool(portal_src.exists() and portal_src.stat().st_mtime > index_mtime)
+
+    if site == "map":
+        manifest_out = dist_path / "db_manifest.json"
+        if not manifest_out.exists():
+            return True
+        if BUDDHA_MAP_DB_PATH.exists() and BUDDHA_MAP_DB_PATH.stat().st_mtime > manifest_out.stat().st_mtime:
+            return True
+        if MAP_UI_SRC_DIR.exists():
+            for p in MAP_UI_SRC_DIR.rglob("*"):
+                if p.is_file() and p.stat().st_mtime > index_mtime:
+                    return True
+        for subdir_name in ("icons", "fonts"):
+            sub_dir = STATIC_SRC_DIR / subdir_name
+            if sub_dir.exists():
+                for p in sub_dir.iterdir():
+                    if p.is_file() and p.stat().st_mtime > index_mtime:
+                        return True
+        return False
 
     manifest_out = dist_path / "db_manifest.json"
     if not manifest_out.exists():
@@ -2360,6 +2537,8 @@ def run_web_preview(
         print(f"[*] Rebuilding static bundle in '{dist_path}' to ensure latest assets...")
         if site == "portal":
             export_portal_site(output_dir=dist_path)
+        elif site == "map":
+            export_map_site(output_dir=dist_path)
         elif site is not None:
             export_static_site(dist_path, site=site)
         else:
@@ -2393,16 +2572,18 @@ def run_multi_site_preview(
     check_stale: bool = True,
 ) -> None:
     """
-    Serves portal, dd, and bp sites concurrently on consecutive ports:
+    Serves portal, dd, bp, and map sites concurrently on consecutive ports:
       - portal: port
       - dd:     port + 1
       - bp:     port + 2
+      - map:    port + 3
     """
     base_port = int(port)
     root_path = _resolve_repo_path(dist_root)
     portal_dir = root_path / "portal"
     dd_dir = root_path / "dd"
     bp_dir = root_path / "bp"
+    map_dir = root_path / "map"
 
     for code, target_dir in (("dd", dd_dir), ("bp", bp_dir)):
         has_manifest = (target_dir / "db_manifest.json").exists()
@@ -2413,11 +2594,19 @@ def run_multi_site_preview(
         else:
             export_static_site(target_dir, static_only=True, site=code, local_portal_port=base_port)
 
+    export_map_site(
+        output_dir=map_dir,
+        static_only=bool((map_dir / "db_manifest.json").exists() and not _is_dist_stale(map_dir, site="map")),
+        local_portal_port=base_port,
+        local_dd_port=base_port + 1,
+    )
+
     export_portal_site(
         output_dir=portal_dir,
         dd_dir=dd_dir,
         bp_dir=bp_dir,
-        local_ports={"dd": base_port + 1, "bp": base_port + 2},
+        map_dir=map_dir,
+        local_ports={"dd": base_port + 1, "bp": base_port + 2, "map": base_port + 3},
     )
 
     servers: List[Tuple[str, int, http.server.ThreadingHTTPServer]] = []
@@ -2427,6 +2616,7 @@ def run_multi_site_preview(
             ("portal", base_port, portal_dir),
             ("dd", base_port + 1, dd_dir),
             ("bp", base_port + 2, bp_dir),
+            ("map", base_port + 3, map_dir),
         ):
             srv = http.server.ThreadingHTTPServer(
                 (host, p_num),
@@ -2440,9 +2630,10 @@ def run_multi_site_preview(
         print("\n" + "=" * 80)
         print("BSWA Deeper Dhamma: Multi-Site Local Preview")
         print("=" * 80)
-        print(f"[*] Portal (Apex):   http://{host}:{base_port}/        -> {portal_dir}")
-        print(f"[*] Deeper Dhamma:   http://{host}:{base_port + 1}/        -> {dd_dir}")
-        print(f"[*] BSWA Podcast:    http://{host}:{base_port + 2}/        -> {bp_dir}")
+        print(f"[*] Portal (Apex):     http://{host}:{base_port}/        -> {portal_dir}")
+        print(f"[*] Deeper Dhamma:     http://{host}:{base_port + 1}/        -> {dd_dir}")
+        print(f"[*] BSWA Podcast:      http://{host}:{base_port + 2}/        -> {bp_dir}")
+        print(f"[*] Ancient India Map: http://{host}:{base_port + 3}/        -> {map_dir}")
         print("=" * 80)
         print("Press Ctrl+C to stop all servers.\n")
 
@@ -2463,7 +2654,7 @@ def run_multi_site_preview(
                 pass
 
 
-def _validate_staged_pages_index(dist_path: Path, env: dict, is_portal: bool = False) -> None:
+def _validate_staged_pages_index(dist_path: Path, env: dict, is_portal: bool = False, site: Optional[str] = None) -> None:
     """Verifies staged gh-pages blobs exclude staging/raw DB artifacts and fit GitHub limits."""
     staged_raw = subprocess.check_output(
         ["git", "ls-files", "--stage"],
@@ -2490,6 +2681,8 @@ def _validate_staged_pages_index(dist_path: Path, env: dict, is_portal: bool = F
     staged_paths = {rel_path for _, rel_path in staged_entries}
     if is_portal:
         required_paths = {"index.html", "404.html", "CNAME", ".nojekyll"}
+    elif site == "map":
+        required_paths = {"index.html", "404.html", "svc_worker.js", "db_manifest.json", "buddha_map.db.gz", "CNAME", ".nojekyll"}
     else:
         required_paths = {"index.html", "404.html", "svc_worker.js", "db_manifest.json", "core.db.gz", "CNAME", ".nojekyll"}
         manifest_path = dist_path / "db_manifest.json"
@@ -2558,6 +2751,8 @@ def deploy_to_github_pages(
         print(f"[*] Rebuilding static distribution in '{dist_path}' before deployment...")
         if is_portal:
             export_portal_site(output_dir=dist_path)
+        elif site == "map":
+            export_map_site(output_dir=dist_path)
         elif site is not None:
             export_static_site(dist_path, site=site)
         else:
@@ -2628,7 +2823,7 @@ def deploy_to_github_pages(
         )
 
         # 2. Verify staged files exclude staging/raw DB artifacts and stay within GitHub limits
-        _validate_staged_pages_index(dist_path, env, is_portal=is_portal)
+        _validate_staged_pages_index(dist_path, env, is_portal=is_portal, site=site)
 
         # 3. Write tree object
         tree_sha = subprocess.check_output(

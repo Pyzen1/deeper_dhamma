@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ancient India Map — Buddha's Path, 45 Vassas &amp; Localized Suttas | Deeper Dhamma</title>
+  <meta name="description" content="Offline-first interactive historical map of Ancient India tracing Gotama Buddha's chronological path, 45 rains retreats (vassas), Mahājanapadas, and 1,848 localized Pāli Canon discourses.">
+  <meta name="theme-color" content="#f4ecda">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icons/ios_apple_touch_icon.png">
+  <link rel="icon" type="image/svg+xml" href="./icons/app_icon.svg?v={{db_version}}">
+  <link rel="stylesheet" href="./vendor/leaflet.css?v={{db_version}}">
+  <link rel="stylesheet" href="./style.css?v={{db_version}}">
+  <script>window.__MAP_VERSION__ = "{{db_version}}";</script>
+  <script>window.__SITE_CONFIG__ = {{site_config_json}};</script>
+</head>
+<body class="manuscript-theme">
+  <!-- Blocking Boot Overlay -->
+  <div class="map-loading-overlay" id="map-loading-overlay" role="dialog" aria-modal="true" aria-live="polite" aria-busy="true">
+    <div class="map-loading-card">
+      <div class="map-loading-brand">
+        <img src="./icons/app_icon.svg?v={{db_version}}" alt="" class="map-loading-icon" aria-hidden="true">
+        <span class="map-loading-title">Ancient India Map</span>
+      </div>
+      <div class="map-loading-status" id="map-overlay-label">Initializing SQLite WASM engine...</div>
+      <div class="map-loading-track">
+        <div class="map-loading-fill is-indeterminate" id="map-overlay-fill"></div>
+      </div>
+      <div class="map-loading-detail" id="map-overlay-detail">Loading offline cartography &amp; canonical archive...</div>
+    </div>
+  </div>
+
+  <!-- Left Sidebar Explorer -->
+  <aside class="map-sidebar" id="map-sidebar" aria-label="Timeline and places explorer">
+    <div class="sidebar-header">
+      <div class="brand-row">
+        <div class="brand-left">
+          <img src="./icons/app_icon.svg?v={{db_version}}" alt="" class="brand-icon" aria-hidden="true">
+          <div>
+            <h1 class="brand-title">Ancient India Map</h1>
+            <p class="brand-subtitle">Buddha's Path &amp; 45 Vassas</p>
+          </div>
+        </div>
+        <div class="brand-actions">
+          <a class="icon-link-btn" id="portal-nav-link" href="https://deeperdhamma.com/" title="Back to Deeper Dhamma Portal">
+            <span class="material-symbols-outlined" aria-hidden="true">apps</span>
+          </a>
+          <button type="button" class="icon-btn mobile-only" id="btn-close-sidebar" aria-label="Close explorer">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Explorer Tabs -->
+      <nav class="explorer-tabs" role="tablist" aria-label="Map views">
+        <button type="button" class="explorer-tab active" role="tab" aria-selected="true" data-tab="timeline">
+          <span class="material-symbols-outlined" aria-hidden="true">route</span>
+          <span>Timeline</span>
+        </button>
+        <button type="button" class="explorer-tab" role="tab" aria-selected="false" data-tab="vassas">
+          <span class="material-symbols-outlined" aria-hidden="true">water_drop</span>
+          <span>45 Vassas</span>
+        </button>
+        <button type="button" class="explorer-tab" role="tab" aria-selected="false" data-tab="places">
+          <span class="material-symbols-outlined" aria-hidden="true">location_on</span>
+          <span>Places</span>
+        </button>
+        <button type="button" class="explorer-tab" role="tab" aria-selected="false" data-tab="routes">
+          <span class="material-symbols-outlined" aria-hidden="true">alt_route</span>
+          <span>Routes</span>
+        </button>
+      </nav>
+
+      <!-- Search & Source Filters -->
+      <div class="explorer-controls">
+        <div class="search-box">
+          <span class="material-symbols-outlined search-ico" aria-hidden="true">search</span>
+          <input type="search" id="map-search-input" placeholder="Search places, people, suttas..." autocomplete="off" aria-label="Search places, people, or suttas">
+          <button type="button" class="clear-search-btn" id="btn-clear-search" hidden aria-label="Clear search">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+        </div>
+        <div class="filter-row">
+          <div class="stratum-toggle" role="group" aria-label="Source filter">
+            <button type="button" class="pill-btn active" data-stratum="all">All Sources</button>
+            <button type="button" class="pill-btn" data-stratum="canon">Canon Only</button>
+          </div>
+          <select id="phase-filter-select" class="phase-select" aria-label="Filter by life phase">
+            <option value="all">All 6 Phases</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="explorer-list" id="explorer-list" tabindex="0"></div>
+
+    <footer class="sidebar-footer">
+      <span id="db-status-text">Offline SQLite WASM</span>
+      <span id="offline-badge" class="offline-pill">Offline Ready</span>
+    </footer>
+  </aside>
+
+  <!-- Main Map Stage -->
+  <main class="map-stage" id="map-stage">
+    <div id="map-canvas" aria-label="Interactive map of Ancient India"></div>
+
+    <!-- Top Floating Map Controls -->
+    <div class="map-topbar">
+      <button type="button" class="toolbar-btn mobile-only" id="btn-open-sidebar" aria-label="Open explorer">
+        <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+        <span>Explore</span>
+      </button>
+
+      <div class="layer-toggles" role="group" aria-label="Map layers">
+        <button type="button" class="layer-btn active" id="toggle-terrain" data-layer="terrain" title="Physical terrain relief (online when available, offline coastlines fallback)">
+          <span class="material-symbols-outlined" aria-hidden="true">terrain</span>
+          <span>Terrain</span>
+        </button>
+        <button type="button" class="layer-btn" id="toggle-polities" data-layer="polities" title="Show 16 Mahājanapadas &amp; Republics">
+          <span class="material-symbols-outlined" aria-hidden="true">pentagon</span>
+          <span>Mahājanapadas</span>
+        </button>
+        <button type="button" class="layer-btn active" id="toggle-rivers" data-layer="rivers" title="Show major ancient rivers">
+          <span class="material-symbols-outlined" aria-hidden="true">water</span>
+          <span>Rivers</span>
+        </button>
+        <button type="button" class="layer-btn" id="toggle-routes" data-layer="routes" title="Overlay all 6 documented journeys">
+          <span class="material-symbols-outlined" aria-hidden="true">alt_route</span>
+          <span>All Routes</span>
+        </button>
+        <button type="button" class="layer-btn active" id="toggle-places" data-layer="places" title="Show historical sites (tiered by zoom)">
+          <span class="material-symbols-outlined" aria-hidden="true">place</span>
+          <span>Sites</span>
+        </button>
+      </div>
+
+      <div class="view-actions">
+        <button type="button" class="toolbar-btn" id="btn-fit-middle" title="Focus on Majjhimadesa (Middle Country)">
+          <span class="material-symbols-outlined" aria-hidden="true">center_focus_strong</span>
+          <span class="hide-sm">Middle Country</span>
+        </button>
+        <button type="button" class="toolbar-btn" id="btn-fit-india" title="Fit Ancient India">
+          <span class="material-symbols-outlined" aria-hidden="true">map</span>
+          <span class="hide-sm">India</span>
+        </button>
+        <button type="button" class="toolbar-btn" id="btn-fit-world" title="Zoom out to whole world">
+          <span class="material-symbols-outlined" aria-hidden="true">public</span>
+          <span class="hide-sm">World</span>
+        </button>
+        <button type="button" class="toolbar-btn" id="btn-toggle-style" title="Switch between Manuscript and Night atlas styles">
+          <span class="material-symbols-outlined" id="style-toggle-icon" aria-hidden="true">menu_book</span>
+          <span class="hide-sm" id="style-toggle-label">Manuscript</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Sequence Certainty / Phase Notice Banner -->
+    <div class="phase-notice" id="phase-notice" hidden></div>
+
+    <!-- Compact Legend -->
+    <div class="map-legend" id="map-legend">
+      <div class="legend-item"><span class="dot dot-anchor"></span>Major City</div>
+      <div class="legend-item"><span class="dot dot-sutta"></span>Canonical / Vassa Site</div>
+      <div class="legend-item"><span class="dot dot-active"></span>Active Stop</div>
+    </div>
+
+    <!-- Right / Bottom Detail Inspector -->
+    <aside class="detail-panel" id="detail-panel" hidden aria-live="polite" aria-label="Selected location details">
+      <div class="detail-drag-handle mobile-only" id="detail-drag-handle"></div>
+      <div class="detail-header">
+        <div class="detail-title-group">
+          <div class="detail-badges" id="detail-badges"></div>
+          <h2 class="detail-title" id="detail-title">Select a place or stop</h2>
+          <p class="detail-subtitle" id="detail-subtitle"></p>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-detail" aria-label="Close details">
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <div class="detail-body" id="detail-body"></div>
+    </aside>
+  </main>
+
+  <!-- Bottom Chronological Timeline Bar -->
+  <footer class="timeline-bar" id="timeline-bar" aria-label="Chronological journey timeline">
+    <div class="tl-controls">
+      <button type="button" class="tl-icon-btn" id="btn-tl-prev" title="Previous stop (Left Arrow)" aria-label="Previous stop">
+        <span class="material-symbols-outlined" aria-hidden="true">skip_previous</span>
+      </button>
+      <button type="button" class="tl-play-btn" id="btn-tl-play" title="Play/Pause path animation (Space)">
+        <span class="material-symbols-outlined" id="tl-play-icon" aria-hidden="true">play_arrow</span>
+        <span id="tl-play-label">Walk Path</span>
+      </button>
+      <button type="button" class="tl-icon-btn" id="btn-tl-next" title="Next stop (Right Arrow)" aria-label="Next stop">
+        <span class="material-symbols-outlined" aria-hidden="true">skip_next</span>
+      </button>
+      <button type="button" class="tl-speed-btn" id="btn-tl-speed" title="Playback speed">1×</button>
+    </div>
+
+    <div class="tl-track-wrap">
+      <div class="tl-phase-bands" id="tl-phase-bands"></div>
+      <input type="range" id="tl-range" min="0" max="64" value="0" step="1" aria-label="Timeline stop slider">
+    </div>
+
+    <div class="tl-readout" id="tl-readout">
+      <div class="tl-readout-meta" id="tl-readout-meta">Stop 1 / 65</div>
+      <div class="tl-readout-title" id="tl-readout-title">Loading...</div>
+    </div>
+  </footer>
+
+  <script src="./vendor/leaflet.js?v={{db_version}}"></script>
+  <script src="./map_db.js?v={{db_version}}"></script>
+  <script src="./map_engine.js?v={{db_version}}"></script>
+  <script src="./timeline_player.js?v={{db_version}}"></script>
+  <script src="./detail_panel.js?v={{db_version}}"></script>
+  <script src="./app.js?v={{db_version}}"></script>
+</body>
+</html>

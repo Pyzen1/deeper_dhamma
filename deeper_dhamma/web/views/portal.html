@@ -57,6 +57,9 @@
       --accent-sage: #10b981;
       --accent-sage-light: #34d399;
       --accent-sage-glow: rgba(16, 185, 129, 0.22);
+      --accent-indigo: #6366f1;
+      --accent-indigo-light: #a5b4fc;
+      --accent-indigo-glow: rgba(99, 102, 241, 0.24);
       --text-primary: #f8fafc;
       --text-secondary: #94a3b8;
       --text-muted: #64748b;
@@ -106,7 +109,7 @@
 
     .portal-shell {
       width: 100%;
-      max-width: 880px;
+      max-width: 1120px;
       display: flex;
       flex-direction: column;
       gap: 1.75rem;
@@ -178,7 +181,7 @@
 
     .portal-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 1.25rem;
     }
 
@@ -217,6 +220,12 @@
       box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 28px var(--accent-sage-glow);
     }
 
+    .archive-launch-card--map:hover,
+    .archive-launch-card--map:focus-visible {
+      border-color: rgba(99, 102, 241, 0.65);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 28px var(--accent-indigo-glow);
+    }
+
     .card-top {
       display: flex;
       flex-direction: column;
@@ -252,6 +261,12 @@
       color: var(--accent-sage-light);
       background: rgba(16, 185, 129, 0.14);
       border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .archive-launch-card--map .code-pill {
+      color: var(--accent-indigo-light);
+      background: rgba(99, 102, 241, 0.16);
+      border: 1px solid rgba(99, 102, 241, 0.38);
     }
 
     .stats-pill {
@@ -306,6 +321,11 @@
       background: var(--accent-sage);
     }
 
+    .archive-launch-card--map .card-cta-btn {
+      background: var(--accent-indigo);
+      color: #f8fafc;
+    }
+
     .portal-footer {
       text-align: center;
       display: flex;
@@ -320,7 +340,7 @@
       font-weight: 600;
     }
 
-    @media (max-width: 720px) {
+    @media (max-width: 960px) {
       .portal-grid {
         grid-template-columns: 1fr;
       }
@@ -373,6 +393,21 @@
           <span class="card-cta-btn">Open Archive &rarr;</span>
         </div>
       </a>
+
+      <a class="archive-launch-card archive-launch-card--map" id="portal-link-map" href="https://map.deeperdhamma.com/">
+        <div class="card-top">
+          <div class="card-badge-row">
+            <span class="code-pill">map &bull; Ancient India</span>
+            <span class="stats-pill" id="portal-stats-map">{{map_stats_badge}}</span>
+          </div>
+          <h2 class="card-title">Buddha's Path Map</h2>
+          <p class="card-desc">Offline-first interactive map of Ancient India tracing the Buddha's timeline, 45 rains retreats, Mahājanapadas, and localized suttas.</p>
+        </div>
+        <div class="card-cta-row">
+          <span class="card-domain" id="portal-domain-map">map.deeperdhamma.com</span>
+          <span class="card-cta-btn">Open Map &rarr;</span>
+        </div>
+      </a>
     </section>
 
     <footer class="portal-footer">
@@ -406,6 +441,13 @@
         var bpDom = document.getElementById('portal-domain-bp');
         if (bpLink) bpLink.href = bpUrl;
         if (bpDom) bpDom.textContent = loc.hostname + ':' + cfg.localBpPort;
+      }
+      if (cfg.localMapPort) {
+        var mapUrl = loc.protocol + '//' + loc.hostname + ':' + cfg.localMapPort + '/';
+        var mapLink = document.getElementById('portal-link-map');
+        var mapDom = document.getElementById('portal-domain-map');
+        if (mapLink) mapLink.href = mapUrl;
+        if (mapDom) mapDom.textContent = loc.hostname + ':' + cfg.localMapPort;
       }
     })();
   </script>

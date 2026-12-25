@@ -1820,13 +1820,14 @@ def cmd_web(args):
         if has_deploy and getattr(args, "remote", None):
             print(
                 "[-] Refusing '--site all --deploy --remote ...': each site uses a distinct "
-                "configured remote (dd-pages, bp-pages, portal-pages). Omit --remote or deploy individually."
+                "configured remote (dd-pages, bp-pages, map-pages, portal-pages). Omit --remote or deploy individually."
             )
             sys.exit(2)
 
         root_dir = Path(args.output_dir) if getattr(args, "output_dir", None) else DIST_SITES_DIR
         from deeper_dhamma.export_web import (
             deploy_to_github_pages,
+            export_map_site,
             export_portal_site,
             export_static_site,
             run_multi_site_preview,
@@ -1835,22 +1836,26 @@ def cmd_web(args):
         if has_build or (has_deploy and not has_build_static):
             export_static_site(output_dir=root_dir / "dd", site="dd")
             export_static_site(output_dir=root_dir / "bp", site="bp")
+            export_map_site(output_dir=root_dir / "map")
             export_portal_site(
                 output_dir=root_dir / "portal",
                 dd_dir=root_dir / "dd",
                 bp_dir=root_dir / "bp",
+                map_dir=root_dir / "map",
             )
         elif has_build_static:
             export_static_site(output_dir=root_dir / "dd", static_only=True, site="dd")
             export_static_site(output_dir=root_dir / "bp", static_only=True, site="bp")
+            export_map_site(output_dir=root_dir / "map", static_only=True)
             export_portal_site(
                 output_dir=root_dir / "portal",
                 dd_dir=root_dir / "dd",
                 bp_dir=root_dir / "bp",
+                map_dir=root_dir / "map",
             )
 
         if has_deploy:
-            for sub_site in ("dd", "bp", "portal"):
+            for sub_site in ("dd", "bp", "map", "portal"):
                 sub_cfg = get_site_config(sub_site)
                 sub_remote = str(sub_cfg.get("default_remote", "origin"))
                 sub_branch = getattr(args, "branch", None) or str(sub_cfg.get("default_branch", "gh-pages"))
@@ -1888,6 +1893,24 @@ def cmd_web(args):
                 dist_dir=out_dir,
                 check_stale=not (has_build_static and not has_build),
                 site="portal",
+            )
+        return
+
+    if site == "map":
+        from deeper_dhamma.export_web import deploy_to_github_pages, export_map_site, run_web_preview
+        if has_build or has_deploy:
+            export_map_site(output_dir=out_dir)
+        elif has_build_static:
+            export_map_site(output_dir=out_dir, static_only=True)
+        if has_deploy:
+            deploy_to_github_pages(dist_dir=out_dir, remote=remote, branch=branch, site="map")
+        if has_run:
+            run_web_preview(
+                host=args.host,
+                port=args.port,
+                dist_dir=out_dir,
+                check_stale=not (has_build_static and not has_build),
+                site="map",
             )
         return
 
@@ -2334,9 +2357,9 @@ def main(argv=None):
     )
     p_web.add_argument(
         "--site",
-        choices=["dd", "bp", "portal", "all"],
+        choices=["dd", "bp", "map", "portal", "all"],
         default=None,
-        help="Target subdomain site ('dd', 'bp', 'portal', or 'all' for local multi-site build/preview)",
+        help="Target subdomain site ('dd', 'bp', 'map', 'portal', or 'all' for local multi-site build/preview)",
     )
     p_web.add_argument(
         "--remote",

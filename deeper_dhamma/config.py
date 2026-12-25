@@ -163,6 +163,20 @@ SITE_CONFIGS: dict[str, dict[str, object]] = {
         "default_remote": "bp-pages",
         "default_branch": "gh-pages",
     },
+    "map": {
+        "code": "map",
+        "title": "Ancient India Map",
+        "short_name": "Buddha's Path",
+        "subtitle": "Interactive Timeline & Geography of the Buddha",
+        "domain": "map.deeperdhamma.com",
+        "canonical_url": "https://map.deeperdhamma.com/",
+        "portal_url": "https://deeperdhamma.com/",
+        "accent": "indigo",
+        "theme_color": "#0b1120",
+        "dist_dir": DIST_SITES_DIR / "map",
+        "default_remote": "map-pages",
+        "default_branch": "gh-pages",
+    },
     "portal": {
         "code": "portal",
         "title": "Deeper Dhamma",
@@ -178,13 +192,22 @@ SITE_CONFIGS: dict[str, dict[str, object]] = {
 
 
 def get_site_config(site: str = "dd") -> dict[str, object]:
-    """Returns a shallow copy of the static site configuration for 'dd', 'bp', or 'portal'."""
+    """Returns a shallow copy of the static site configuration for 'dd', 'bp', 'map', or 'portal'."""
     key = str(site or "").strip().lower()
     if key not in SITE_CONFIGS:
         valid = ", ".join(sorted(SITE_CONFIGS))
         raise ValueError(f"Unknown static site '{site}'. Valid choices: {valid}")
     return dict(SITE_CONFIGS[key])
 
+BUDDHA_MAP_DB_PATH = DATABASES_DIR / "buddha_map.db"
+MAP_UI_SRC_DIR = PROJECT_ROOT / "map"
+BUDDHISM_MAP_DIR = Path(os.environ.get("DEEPER_DHAMMA_MAP_SOURCE_DIR", r"C:\buddhism\map"))
+SOUTH_ASIA_LANDMASS_PATH = Path(
+    os.environ.get("DEEPER_DHAMMA_LANDMASS_PATH", r"C:\buddhism\sources\south_asia_landmass.geojson")
+)
+WORLD_LANDMASS_PATH = Path(
+    os.environ.get("DEEPER_DHAMMA_WORLD_LANDMASS_PATH", r"C:\buddhism\sources\world_landmass_110m.geojson")
+)
 BUDDHISM_LEXICON_DB_PATH = DATABASES_DIR / "buddhism_lexicon.db"
 LEXICON_DB_PATH = BUDDHISM_LEXICON_DB_PATH
 DPD_DB_PATH = DATABASES_DIR / "sources" / "dpd.db"

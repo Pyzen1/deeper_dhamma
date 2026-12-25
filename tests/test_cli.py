@@ -681,17 +681,20 @@ def test_cli_sync_requires_explicit_action_and_forwards_feed():
 
 
 def test_cli_web_site_routing_and_deploy_guard(tmp_path):
-    """Verifies --site dd|bp|portal|all routing and refuses --site all --deploy."""
+    """Verifies --site dd|bp|map|portal|all routing and refuses --site all --deploy --remote."""
     with patch("deeper_dhamma.export_web.export_static_site") as mock_export, \
+         patch("deeper_dhamma.export_web.export_map_site") as mock_map, \
          patch("deeper_dhamma.export_web.export_portal_site") as mock_portal:
         main(["web", "--site", "all", "--build", "--output-dir", str(tmp_path)])
         assert mock_export.call_count == 2
         mock_export.assert_any_call(output_dir=tmp_path / "dd", site="dd")
         mock_export.assert_any_call(output_dir=tmp_path / "bp", site="bp")
+        mock_map.assert_called_once_with(output_dir=tmp_path / "map")
         mock_portal.assert_called_once_with(
             output_dir=tmp_path / "portal",
             dd_dir=tmp_path / "dd",
             bp_dir=tmp_path / "bp",
+            map_dir=tmp_path / "map",
         )
 
     with patch("deeper_dhamma.export_web.run_multi_site_preview") as mock_multi:
@@ -715,18 +718,21 @@ def test_cli_web_site_routing_and_deploy_guard(tmp_path):
         )
 
     with patch("deeper_dhamma.export_web.export_static_site") as mock_export, \
+         patch("deeper_dhamma.export_web.export_map_site") as mock_map, \
          patch("deeper_dhamma.export_web.export_portal_site") as mock_portal, \
          patch("deeper_dhamma.export_web.deploy_to_github_pages") as mock_deploy:
         main(["web", "--site", "all", "--deploy", "--output-dir", str(tmp_path)])
         assert mock_export.call_count == 2
         mock_export.assert_any_call(output_dir=tmp_path / "dd", site="dd")
         mock_export.assert_any_call(output_dir=tmp_path / "bp", site="bp")
+        mock_map.assert_called_once_with(output_dir=tmp_path / "map")
         mock_portal.assert_called_once_with(
             output_dir=tmp_path / "portal",
             dd_dir=tmp_path / "dd",
             bp_dir=tmp_path / "bp",
+            map_dir=tmp_path / "map",
         )
-        assert mock_deploy.call_count == 3
+        assert mock_deploy.call_count == 4
         mock_deploy.assert_any_call(
             dist_dir=tmp_path / "dd",
             remote="dd-pages",
@@ -738,6 +744,12 @@ def test_cli_web_site_routing_and_deploy_guard(tmp_path):
             remote="bp-pages",
             branch="gh-pages",
             site="bp",
+        )
+        mock_deploy.assert_any_call(
+            dist_dir=tmp_path / "map",
+            remote="map-pages",
+            branch="gh-pages",
+            site="map",
         )
         mock_deploy.assert_any_call(
             dist_dir=tmp_path / "portal",

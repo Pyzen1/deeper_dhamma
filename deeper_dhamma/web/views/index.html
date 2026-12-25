@@ -1605,6 +1605,10 @@
               <span class="notes-nav-icon" aria-hidden="true">⚙️</span>
               <span class="notes-nav-label">Transcripts &amp; Speakers</span>
             </button>
+            <button type="button" class="notes-nav-pill" data-notes-target="notes-sec-pipeline" aria-label="Pipeline" title="Transcription Pipeline">
+              <span class="notes-nav-icon" aria-hidden="true">🔄</span>
+              <span class="notes-nav-label">Pipeline</span>
+            </button>
             <button type="button" class="notes-nav-pill" data-notes-target="notes-sec-pali" aria-label="Pāḷi Pronunciation" title="Pāḷi Pronunciation">
               <span class="notes-nav-icon" aria-hidden="true">🗣️</span>
               <span class="notes-nav-label">Pāḷi Pronunciation</span>
@@ -1732,7 +1736,285 @@
             </div>
           </section>
 
-          <!-- Section 4: Pāḷi Pronunciation & Chanting in Transcripts -->
+          <!-- Section 4: End-to-End Local Transcription Pipeline -->
+          <section class="about-section" id="notes-sec-pipeline">
+            <div class="about-section-header">
+              <span class="about-section-icon">🔄</span>
+              <div>
+                <h3 class="about-section-title">Transcription Pipeline (Audio to Upload)</h3>
+                <p class="about-section-subtitle">Step-by-step overview of how podcast recordings are downloaded, processed, verified, and published</p>
+              </div>
+            </div>
+
+            <div class="about-card pipeline-flow-card">
+              <div class="pipeline-summary-chips" aria-label="Pipeline highlights">
+                <span class="pipeline-chip">100% Local AI (Zero Cloud APIs)</span>
+                <span class="pipeline-chip">Local CUDA GPU + CPU Prefetch</span>
+                <span class="pipeline-chip">1:1 Audio &amp; Raw ASR Preserved</span>
+                <span class="pipeline-chip">Serverless Static Hosting</span>
+              </div>
+
+              <div class="pipeline-vertical-flow" role="list" aria-label="Transcription pipeline stages">
+                <!-- Step 1 -->
+                <article class="pipeline-step-card pipeline-step--amber" role="listitem">
+                  <div class="pipeline-step-header">
+                    <span class="pipeline-step-num">Step 1</span>
+                    <div class="pipeline-step-title-wrap">
+                      <h4 class="pipeline-step-title">Audio Ingestion &amp; Metadata Prior</h4>
+                      <span class="pipeline-step-cmd">Podcast feed sync &bull; Integrity audit &bull; Era detection</span>
+                    </div>
+                  </div>
+                  <div class="pipeline-substeps">
+                    <div class="pipeline-substep">
+                      <h5>Podcast Feeds &amp; 1:1 Bitstream Download</h5>
+                      <ul>
+                        <li>Crawls the official BSWA podcast feeds into a local episode catalog.</li>
+                        <li>Downloads pristine <code>.mp3</code> / <code>.m4a</code> audio files with <strong>zero re-encoding</strong>, no ID3 re-muxing, and no embedded cover-art changes—preserving 1:1 parity with the CDN audio streamed in your browser.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>Audio Health Audit &amp; Pre-Flight Gate</h5>
+                      <ul>
+                        <li>Filters out non-English tracks, incomplete download stubs, and malformed tag headers (preventing silent decoder truncation).</li>
+                        <li>Decodes compressed formats through <code>FFmpeg</code>/<code>FFprobe</code> and skips known non-speech recordings (such as unison chanting) before transcription begins.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>Bayesian Metadata Prior</h5>
+                      <ul>
+                        <li>Reads episode titles and dates to determine the true recording year (handling older cassette/mini-disc talks uploaded years later) and vocal era: <code>1997–2003</code> (tape), <code>2004–2014</code> (early digital), or <code>2015–2026</code> (modern).</li>
+                        <li>Identifies the headline monastic teacher(s) beforehand; since the main teacher typically speaks &gt;85% of a talk, speaker recognition focuses on separating hosts, co-teachers, and audience Q&amp;A.</li>
+                      </ul>
+                    </div>
+                  </div>
+                </article>
+
+                <div class="pipeline-connector" aria-hidden="true">
+                  <span class="pipeline-connector-line"></span>
+                  <span class="pipeline-connector-pill">↓ Verified 1:1 audio file + vocal era &amp; teacher prior</span>
+                  <span class="pipeline-connector-line"></span>
+                </div>
+
+                <!-- Step 2 -->
+                <article class="pipeline-step-card pipeline-step--sky" role="listitem">
+                  <div class="pipeline-step-header">
+                    <span class="pipeline-step-num">Step 2</span>
+                    <div class="pipeline-step-title-wrap">
+                      <h4 class="pipeline-step-title">Pre-Processing, CPU Lookahead &amp; Voice Profiling</h4>
+                      <span class="pipeline-step-cmd">In-memory 16 kHz decode &bull; Contemplative Silero VAD &bull; ECAPA-TDNN &bull; Pāḷi steering</span>
+                    </div>
+                  </div>
+                  <div class="pipeline-substeps">
+                    <div class="pipeline-substep">
+                      <h5>2a. Background CPU Lookahead Prefetch</h5>
+                      <ul>
+                        <li>While the GPU transcribes the current talk, the CPU prepares the next talk in RAM: decoding once to <code>16 kHz mono</code> (zero repeated disk reads), computing 128-bin log-Mel spectrogram features, and scanning variable-bitrate MP3 seek tables.</li>
+                        <li><strong>Contemplative Silero VAD:</strong> tuned with sensitive speech thresholds (<code>threshold=0.20</code>, <code>min_speech=100ms</code>, <code>min_silence=800ms</code>, <code>speech_pad=600ms</code>) so quiet remarks, gentle laughter, and meditative pauses are never clipped.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>2b. Fast Acoustic Pre-Profiling</h5>
+                      <ul>
+                        <li>Samples 3-second audio windows every 30 seconds (skipping the first 10 seconds of bell ringing or silence).</li>
+                        <li>Extracts <code>192-d</code> <code>ECAPA-TDNN</code> voice embeddings, compares them against the era-tagged monastic voiceprint gallery, and clusters unknown voices to detect multi-speaker Q&amp;A sessions.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>2c. Persistent Pāḷi Prompt Steering</h5>
+                      <ul>
+                        <li>Builds a tailored Pāḷi vocabulary prompt for the specific teacher(s) and episode title (for example, expanding <code>MN 118</code> with <em>Ānāpānasati</em> and <em>Majjhima Nikāya</em> terms) from the canonical Buddhist lexicon.</li>
+                        <li>Applies the steering vocabulary consistently across every 30-second decode window without enabling autoregressive text drift across windows.</li>
+                      </ul>
+                    </div>
+                  </div>
+                </article>
+
+                <div class="pipeline-connector" aria-hidden="true">
+                  <span class="pipeline-connector-line"></span>
+                  <span class="pipeline-connector-pill">↓ In-memory 16 kHz audio, VAD chunks, Mel features &amp; Pāḷi steering prompt</span>
+                  <span class="pipeline-connector-line"></span>
+                </div>
+
+                <!-- Step 3 -->
+                <article class="pipeline-step-card pipeline-step--teal" role="listitem">
+                  <div class="pipeline-step-header">
+                    <span class="pipeline-step-num">Step 3</span>
+                    <div class="pipeline-step-title-wrap">
+                      <h4 class="pipeline-step-title">Local GPU Transcription &amp; Speaker Alignment</h4>
+                      <span class="pipeline-step-cmd">Sequential CUDA float16 ASR &bull; Optional Pass 2 span refinement &bull; Pause-aware diarization</span>
+                    </div>
+                  </div>
+                  <div class="pipeline-substeps">
+                    <div class="pipeline-substep">
+                      <h5>3a. Primary Speech-to-Text Pass (<code>faster-whisper-large-v3-turbo</code>)</h5>
+                      <ul>
+                        <li>Runs sequentially (<code>batch_size=1</code>, <code>beam_size=5</code>, <code>float16</code> on local NVIDIA CUDA) rather than batch-chunking for raw speed, ensuring quiet speech near segment boundaries is never dropped.</li>
+                        <li>Records exact word-level timestamps and per-word confidence probabilities alongside every segment.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>3b. Optional Suspect-Span Refinement (Pass 2 <code>large-v3</code>)</h5>
+                      <ul>
+                        <li>Flags low-confidence windows, garbled chanting, or dense Pāḷi passages and selectively re-decodes <em>only</em> those spans with the full 32-layer <code>large-v3</code> model and a span-local lexicon prompt.</li>
+                        <li>Automated validation guards reject decoding glitches, prompt leakage, formula regressions, or repetition loops (while explicitly allowing traditional 3&times; <em>Namo tassa</em> homages).</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>3c. Word-Level Speaker Alignment</h5>
+                      <ul>
+                        <li>Splits merged speech turns at natural conversational pauses (<code>&gt;= 0.45s</code>) whenever bilateral <code>ECAPA-TDNN</code> voice embeddings indicate a speaker change.</li>
+                        <li>Smooths isolated short speaker flips (&le;4 seconds), groups consecutive turns into readable paragraphs (up to 90–150 seconds), and reconciles primary teacher metadata when titles are ambiguous.</li>
+                      </ul>
+                    </div>
+                  </div>
+                </article>
+
+                <div class="pipeline-connector" aria-hidden="true">
+                  <span class="pipeline-connector-line"></span>
+                  <span class="pipeline-connector-pill">↓ Attributed speech turns + word timestamps &amp; probabilities</span>
+                  <span class="pipeline-connector-line"></span>
+                </div>
+
+                <!-- Step 4 -->
+                <article class="pipeline-step-card pipeline-step--indigo" role="listitem">
+                  <div class="pipeline-step-header">
+                    <span class="pipeline-step-num">Step 4</span>
+                    <div class="pipeline-step-title-wrap">
+                      <h4 class="pipeline-step-title">Non-Destructive Multi-Stage Post-Processing</h4>
+                      <span class="pipeline-step-cmd">Stutter cleanup &bull; Confidence-gated Pāḷi correction &bull; Word-timing sync</span>
+                    </div>
+                  </div>
+                  <div class="pipeline-substeps">
+                    <div class="pipeline-substep">
+                      <h5>Stage 0 &amp; 1: Raw Baseline Preservation &amp; Stutter Cleanup</h5>
+                      <ul>
+                        <li>Preserves the untouched raw speech-to-text output and coalesces sub-word tokens into whole words before any edits run.</li>
+                        <li>Removes 30-second window-boundary echoes (&ldquo;foot foot&rdquo;) gated by pause gap (<code>&lt;= 0.25s</code>), confidence, and a whitelist of natural English repetitions.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>Stage 2: Spoken Collocations, Monastic Names &amp; Sutta Anchors</h5>
+                      <ul>
+                        <li>Repairs predictable phonetic slips (such as &ldquo;sloth and twelver&rdquo; → <em>sloth and torpor</em> or &ldquo;reigns retreat&rdquo; → <em>Rains Retreat</em>).</li>
+                        <li>Normalizes monastic teacher names and resolves sutta titles anchored by Nikāya and discourse number.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>Stage 3: Confidence-Gated Phonetic Lexicon &amp; Vocabulary Guard</h5>
+                      <ul>
+                        <li><strong>Locks high-confidence English</strong> (probability <code>&gt;= 0.72</code>), protected common words, and monastic names so everyday speech is never over-corrected.</li>
+                        <li>Low-confidence tokens (<code>&lt; 0.72</code>) are matched by auditory phonetic skeleton and verified against surrounding context keywords in the Buddhist lexicon, while a Pāḷi vocabulary guard prevents overwriting valid Pāḷi words.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>Stage 4 &amp; 5: Pāḷi Chants, Terminology Audit &amp; Word-Timing Sync</h5>
+                      <ul>
+                        <li>Normalizes regional Pāḷi chanting accents (such as Thai Forest shifts like <em>alahato</em> → <code>arahato</code> or <em>sangkhang</em> → <code>Sangham</code>) back to standard Romanized Pāḷi and logs every terminology rule applied.</li>
+                        <li>Keeps word timestamps strictly 1:1 synchronized whenever multi-word misrecognitions are merged, and clamps stranded lead-in timing gaps (&ge;2.5s).</li>
+                      </ul>
+                    </div>
+                  </div>
+                </article>
+
+                <div class="pipeline-connector" aria-hidden="true">
+                  <span class="pipeline-connector-line"></span>
+                  <span class="pipeline-connector-pill">↓ Canonical transcript + preserved raw baseline + synced word timings</span>
+                  <span class="pipeline-connector-line"></span>
+                </div>
+
+                <!-- Step 5 -->
+                <article class="pipeline-step-card pipeline-step--slate" role="listitem">
+                  <div class="pipeline-step-header">
+                    <span class="pipeline-step-num">Step 5</span>
+                    <div class="pipeline-step-title-wrap">
+                      <h4 class="pipeline-step-title">Database Storage, Versioning &amp; Seek Calibration</h4>
+                      <span class="pipeline-step-cmd">Local raw-ASR separation &bull; FTS5 indexing &bull; VBR1 seek trailers</span>
+                    </div>
+                  </div>
+                  <div class="pipeline-substeps">
+                    <div class="pipeline-substep">
+                      <h5>Local-Only Operational State (Never Published)</h5>
+                      <ul>
+                        <li>Compressed raw speech baselines (original words, timestamps, and probabilities) and local operational state stay strictly on the processing machine—never included in public web bundles.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>Canonical Transcript Warehouse</h5>
+                      <ul>
+                        <li>Stores clean domain data keyed by episode ID (zero local file paths): episodes, speaker turns, teacher links, terminology audit changelogs, and an FTS5 full-text search index.</li>
+                        <li>Tracks content-driven transcript version numbers (<code>v1</code>, <code>v2</code>…) via SHA-256 content hashes, incrementing only when text or timings actually change.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>Binary Word Timings &amp; <code>VBR1</code> Seek Trailer</h5>
+                      <ul>
+                        <li>Stores physical <code>44.1 kHz</code> PCM word timings packed into compact binary records with an appended <code>VBR1</code> seek calibration table (~25 KB/talk) for cross-browser playback alignment.</li>
+                      </ul>
+                    </div>
+                  </div>
+                </article>
+
+                <div class="pipeline-connector" aria-hidden="true">
+                  <span class="pipeline-connector-line"></span>
+                  <span class="pipeline-connector-pill">↓ Versioned SQLite warehouse + VBR1 word-sync records</span>
+                  <span class="pipeline-connector-line"></span>
+                </div>
+
+                <!-- Step 6 -->
+                <article class="pipeline-step-card pipeline-step--emerald" role="listitem">
+                  <div class="pipeline-step-header">
+                    <span class="pipeline-step-num">Step 6</span>
+                    <div class="pipeline-step-title-wrap">
+                      <h4 class="pipeline-step-title">Static Sharded Build, Safety Checks &amp; Publishing</h4>
+                      <span class="pipeline-step-cmd">Sharded SQLite WASM &bull; Pre-publish validation &bull; Serverless browser playback</span>
+                    </div>
+                  </div>
+                  <div class="pipeline-substeps">
+                    <div class="pipeline-substep">
+                      <h5>6a. Sharded SQLite WASM Bundle</h5>
+                      <ul>
+                        <li>Compiles the canonical archive into deterministic <code>&lt;50 MB</code> gzipped SQLite shards: a core catalog/lexicon shard plus balanced transcript/FTS5 and word-timing shards, each stamped with version headers and SHA-256 manifests.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>6b. Pre-Publish Validation Gate</h5>
+                      <ul>
+                        <li>Verifies that staged public bundles contain only static web assets and compressed shards—blocking uncompressed databases, temporary build artifacts, or oversized files before upload.</li>
+                      </ul>
+                    </div>
+                    <div class="pipeline-substep">
+                      <h5>6c. Static Hosting &amp; Direct CDN Playback</h5>
+                      <ul>
+                        <li>Publishes the static web bundles to the public sites (Portal, Deeper Dhamma, and BSWA Podcast), with zero backend application servers or user accounts.</li>
+                        <li>Your browser loads SQLite WASM and caches shards in OPFS/IndexedDB for offline search, while audio streams directly from Podbean&rsquo;s CDN using <code>VBR1</code> HTTP Range requests (<code>MediaSource</code> on Chromium) or in-memory <code>Xing → Info</code> header calibration (Firefox/Safari).</li>
+                      </ul>
+                    </div>
+                  </div>
+                </article>
+              </div>
+
+              <!-- Supporting Knowledge Bases & Maintenance Loops -->
+              <div class="pipeline-supporting-grid">
+                <div class="pipeline-support-card">
+                  <h5>📚 Reference Lexicon &amp; Voiceprint Privacy</h5>
+                  <ul>
+                    <li><strong>Canonical Pāḷi Lexicon:</strong> Built deterministically from verified Buddhist reference sources (<em>Bodhi &amp; Sujato Glossary</em>, <em>Brahmali Vinaya</em>, <em>Ajahn Brahm Glossary</em>, <em>SuttaCentral Canon</em>, and <em>Digital Pāḷi Dictionary</em>).</li>
+                    <li><strong>Speaker Privacy:</strong> Monastics are profiled across historical vocal eras using <code>192-d</code> embeddings, while lay audience questioners are represented anonymously (<code>lay_speaker</code>) in public transcripts.</li>
+                  </ul>
+                </div>
+
+                <div class="pipeline-support-card">
+                  <h5>🔁 Non-Destructive Improvement Loops</h5>
+                  <ul>
+                    <li><strong>Instant Rule Updates:</strong> Because raw speech-to-text baselines are preserved separately, improved Pāḷi rules, stutter filters, and terminology updates can be re-applied across the entire archive in seconds without re-transcribing audio.</li>
+                    <li><strong>Targeted Refinement &amp; Auditing:</strong> Suspect Pāḷi spans or missed Q&amp;A speaker turns can be refined surgically in place and verified against human-curated reference transcripts before publishing updates.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Section 5: Pāḷi Pronunciation & Chanting in Transcripts -->
           <section class="about-section" id="notes-sec-pali">
             <div class="about-section-header">
               <span class="about-section-icon">🗣️</span>
