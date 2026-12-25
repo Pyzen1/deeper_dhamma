@@ -109,6 +109,15 @@ class AncientIndiaMapEngine {
     this.activePlaceSlug = null;
     this.forcedVisibleSlugs = null;
     this.walkAnimFrame = null;
+    this._wheel = {
+      rafId: null,
+      moved: false,
+      targetZoom: 6,
+      currentZoom: 6,
+      lastRedrawZoom: 6,
+      anchorLatLng: null,
+      centerOffset: null,
+    };
 
     this.layerState = {
       terrain: true,
@@ -129,6 +138,10 @@ class AncientIndiaMapEngine {
       zoom: 6,
       minZoom: 2,
       maxZoom: 16,
+      zoomSnap: 0,
+      zoomDelta: 0.45,
+      bounceAtZoomLimits: false,
+      scrollWheelZoom: false,
       worldCopyJump: true,
       zoomControl: false,
       attributionControl: false,
@@ -151,8 +164,17 @@ class AncientIndiaMapEngine {
       if (name === 'terrainPane') el.classList.add('leaflet-terrain-pane');
     }
 
-    // Explicit padded SVG renderers preserve pane stacking and avoid edge clipping mid-pan
+    // Explicit per-pane Canvas renderers draw 40k+ vertices in GPU-scaled bitmaps (60 FPS zoom);
+    // routesPane stays on padded SVG so animated circular dotted trails remain razor sharp.
+    this.bathymetryRenderer = L.canvas({ pane: 'bathymetryPane', padding: 0.25 });
+    this.landmassRenderer = L.canvas({ pane: 'landmassPane', padding: 0.25 });
+    this.elevationRenderer = L.canvas({ pane: 'elevationPane', padding: 0.25 });
+    this.atlasCanvasRenderer = L.canvas({ pane: 'atlasOverlayPane', padding: 0.25 });
+    this.politiesRenderer = L.canvas({ pane: 'politiesPane', padding: 0.25 });
+    this.riversRenderer = L.canvas({ pane: 'riversPane', padding: 0.25 });
     this.routesRenderer = L.svg({ pane: 'routesPane', padding: 0.65 });
+    this.placesRenderer = L.canvas({ pane: 'placesPane', padding: 0.25 });
+    this.mountainRidgeLayer = null;
 
     this.terrainLayer = L.layerGroup([
       L.tileLayer(
@@ -194,7 +216,105 @@ class AncientIndiaMapEngine {
     this.activeGroup.addTo(this.map);
 
     this.map.on('zoomend', () => this._refreshZoomVisibility());
+    this.map.on('dragstart mousedown touchstart', () => this._cancelSmoothWheel());
+    this._initSmoothWheelZoom();
     return this;
+  }
+
+  _cancelSmoothWheel() {
+    const w = this._wheel;
+    if (!w || !w.rafId) return;
+    window.cancelAnimationFrame(w.rafId);
+    w.rafId = null;
+    if (w.moved) {
+      w.moved = false;
+      this.map._moveEnd(true);
+    }
+  }
+
+  _initSmoothWheelZoom() {
+    const container = this.map.getContainer();
+    container.addEventListener('wheel', (ev) => {
+      if (!this.map._loaded) return;
+      L.DomEvent.preventDefault(ev);
+      L.DomEvent.stopPropagation(ev);
+
+      const w = this._wheel;
+      const map = this.map;
+      map._stop();
+
+      const rawDelta = L.DomEvent.getWheelDelta(ev);
+      if (!rawDelta) return;
+      const sensitivity = ev.ctrlKey ? 0.008 : 0.0024;
+      const zoomStep = Math.max(-0.85, Math.min(0.85, rawDelta * sensitivity));
+
+      const containerPt = map.mouseEventToContainerPoint(ev);
+      const halfSize = map.getSize().divideBy(2);
+      w.centerOffset = containerPt.subtract(halfSize);
+
+      if (!w.rafId) {
+        w.currentZoom = map.getZoom();
+        w.targetZoom = w.currentZoom;
+        w.lastRedrawZoom = w.currentZoom;
+      }
+      w.anchorLatLng = map.containerPointToLatLng(containerPt);
+      w.targetZoom = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), w.targetZoom + zoomStep));
+
+      if (!w.rafId) {
+        this._startSmoothWheelLoop();
+      }
+    }, { passive: false });
+  }
+
+  _startSmoothWheelLoop() {
+    const w = this._wheel;
+    const map = this.map;
+    let lastTs = performance.now();
+
+    const step = (now) => {
+      const dt = Math.min(50, Math.max(4, now - lastTs));
+      lastTs = now;
+      const alpha = 1 - Math.exp(-dt / 95);
+      const diff = w.targetZoom - w.currentZoom;
+
+      if (Math.abs(diff) < 0.0015) {
+        w.currentZoom = w.targetZoom;
+        const finalCenter = w.anchorLatLng
+          ? map.unproject(map.project(w.anchorLatLng, w.currentZoom).subtract(w.centerOffset), w.currentZoom)
+          : map.getCenter();
+        if (!w.moved) {
+          map._moveStart(true, false);
+          w.moved = true;
+        }
+        map._move(finalCenter, w.currentZoom, { pinch: true, round: false });
+        map._moveEnd(true);
+        w.moved = false;
+        w.rafId = null;
+        return;
+      }
+
+      w.currentZoom += diff * alpha;
+      const nextCenter = w.anchorLatLng
+        ? map.unproject(map.project(w.anchorLatLng, w.currentZoom).subtract(w.centerOffset), w.currentZoom)
+        : map.getCenter();
+
+      if (!w.moved) {
+        map._moveStart(true, false);
+        w.moved = true;
+      }
+      map._move(nextCenter, w.currentZoom, { pinch: true, round: false });
+
+      if (Math.abs(w.currentZoom - w.lastRedrawZoom) >= 0.6) {
+        map._moveEnd(true);
+        w.lastRedrawZoom = w.currentZoom;
+        map._moveStart(true, false);
+        w.moved = true;
+      }
+
+      w.rafId = window.requestAnimationFrame(step);
+    };
+
+    w.rafId = window.requestAnimationFrame(step);
   }
 
   setAtlasStyle(style) {
@@ -225,18 +345,40 @@ class AncientIndiaMapEngine {
     this._refreshZoomVisibility();
   }
 
+  _parsedGeom(obj) {
+    if (!obj._geom) obj._geom = JSON.parse(obj.geometry_json);
+    return obj._geom;
+  }
+
+  _parsedProps(obj) {
+    if (!obj._props) obj._props = JSON.parse(obj.props_json || '{}');
+    return obj._props;
+  }
+
+  _asFeatureCollection(geoms) {
+    return {
+      type: 'FeatureCollection',
+      features: geoms.map((geometry) => ({ type: 'Feature', geometry, properties: {} })),
+    };
+  }
+
   _renderBathymetry(physicalFeatures) {
     this.bathymetryGroup.clearLayers();
     const pal = this._palette();
-    const shelves = physicalFeatures
-      .filter((f) => f.layer === 'bathymetry_shelf')
-      .map((f) => ({ ...f, props: JSON.parse(f.props_json || '{}') }))
-      .sort((a, b) => Number(b.props.depth_m || 0) - Number(a.props.depth_m || 0));
+    const byDepth = new Map([[3000, []], [1000, []], [200, []]]);
+    for (const f of physicalFeatures) {
+      if (f.layer !== 'bathymetry_shelf') continue;
+      const depth = Number(this._parsedProps(f).depth_m || 200);
+      if (!byDepth.has(depth)) byDepth.set(depth, []);
+      byDepth.get(depth).push(this._parsedGeom(f));
+    }
 
-    for (const s of shelves) {
-      const depth = Number(s.props.depth_m || 200);
-      L.geoJSON({ type: 'Feature', geometry: JSON.parse(s.geometry_json), properties: {} }, {
+    for (const [depth, geoms] of byDepth.entries()) {
+      if (!geoms.length) continue;
+      L.geoJSON(this._asFeatureCollection(geoms), {
         pane: 'bathymetryPane',
+        renderer: this.bathymetryRenderer,
+        smoothFactor: 2.2,
         interactive: false,
         style: {
           color: pal.bathBorder,
@@ -253,13 +395,25 @@ class AncientIndiaMapEngine {
     this.southAsiaLandGroup.clearLayers();
     const pal = this._palette();
 
+    const worldGeoms = [];
+    const saGeoms = [];
     for (const lm of landmasses) {
-      const geom = JSON.parse(lm.geometry_json);
-      const isWorld = lm.scope === 'world';
-      const target = isWorld ? this.worldLandGroup : this.southAsiaLandGroup;
+      const geom = this._parsedGeom(lm);
+      if (lm.scope === 'world') worldGeoms.push(geom);
+      else saGeoms.push(geom);
+    }
+
+    for (const [geoms, target, isWorld] of [
+      [worldGeoms, this.worldLandGroup, true],
+      [saGeoms, this.southAsiaLandGroup, false],
+    ]) {
+      if (!geoms.length) continue;
+      const fc = this._asFeatureCollection(geoms);
       // Soft engraved shoreline halo beneath main landmass polygon
-      L.geoJSON({ type: 'Feature', geometry: geom, properties: {} }, {
+      L.geoJSON(fc, {
         pane: 'landmassPane',
+        renderer: this.landmassRenderer,
+        smoothFactor: isWorld ? 1.8 : 1.4,
         interactive: false,
         style: {
           color: pal.landHalo,
@@ -269,8 +423,10 @@ class AncientIndiaMapEngine {
         },
       }).addTo(target);
 
-      L.geoJSON({ type: 'Feature', geometry: geom, properties: {} }, {
+      L.geoJSON(fc, {
         pane: 'landmassPane',
+        renderer: this.landmassRenderer,
+        smoothFactor: isWorld ? 1.8 : 1.4,
         interactive: false,
         style: {
           color: isWorld ? pal.worldCoastColor : pal.coastColor,
@@ -285,16 +441,17 @@ class AncientIndiaMapEngine {
   _renderElevationAndWater(physicalFeatures) {
     this.elevationGroup.clearLayers();
     const pal = this._palette();
-    const parsed = physicalFeatures.map((f) => ({ ...f, props: JSON.parse(f.props_json || '{}') }));
 
-    const bands = parsed
+    const bands = physicalFeatures
       .filter((f) => f.layer === 'elevation_band')
-      .sort((a, b) => Number(a.props.rank || 0) - Number(b.props.rank || 0));
+      .sort((a, b) => Number(this._parsedProps(a).rank || 0) - Number(this._parsedProps(b).rank || 0));
 
     for (const b of bands) {
-      const m = Number(b.props.elevation_m || 200);
-      L.geoJSON({ type: 'Feature', geometry: JSON.parse(b.geometry_json), properties: {} }, {
+      const m = Number(this._parsedProps(b).elevation_m || 200);
+      L.geoJSON({ type: 'Feature', geometry: this._parsedGeom(b), properties: {} }, {
         pane: 'elevationPane',
+        renderer: this.elevationRenderer,
+        smoothFactor: 2.2,
         interactive: false,
         style: {
           color: pal.elevBorder[m] || pal.coastColor,
@@ -306,9 +463,12 @@ class AncientIndiaMapEngine {
       }).addTo(this.elevationGroup);
     }
 
-    for (const g of parsed.filter((f) => f.layer === 'glacier')) {
-      L.geoJSON({ type: 'Feature', geometry: JSON.parse(g.geometry_json), properties: {} }, {
+    const glacierGeoms = physicalFeatures.filter((f) => f.layer === 'glacier').map((f) => this._parsedGeom(f));
+    if (glacierGeoms.length) {
+      L.geoJSON(this._asFeatureCollection(glacierGeoms), {
         pane: 'elevationPane',
+        renderer: this.elevationRenderer,
+        smoothFactor: 1.8,
         interactive: false,
         style: {
           color: pal.glacierStroke,
@@ -319,9 +479,12 @@ class AncientIndiaMapEngine {
       }).addTo(this.elevationGroup);
     }
 
-    for (const lk of parsed.filter((f) => f.layer === 'lake')) {
-      L.geoJSON({ type: 'Feature', geometry: JSON.parse(lk.geometry_json), properties: {} }, {
+    const lakeGeoms = physicalFeatures.filter((f) => f.layer === 'lake').map((f) => this._parsedGeom(f));
+    if (lakeGeoms.length) {
+      L.geoJSON(this._asFeatureCollection(lakeGeoms), {
         pane: 'elevationPane',
+        renderer: this.elevationRenderer,
+        smoothFactor: 1.6,
         interactive: false,
         style: {
           color: pal.lakeStroke,
@@ -335,28 +498,35 @@ class AncientIndiaMapEngine {
 
   _renderAtlasOverlays(physicalFeatures) {
     this.atlasOverlayGroup.clearLayers();
+    this.mountainRidgeLayer = null;
     const pal = this._palette();
-    const parsed = physicalFeatures.map((f) => ({ ...f, props: JSON.parse(f.props_json || '{}') }));
 
-    // 1. Subtle 10-degree cartographic graticule + coordinate degree markers
+    // 1. Batched 10-degree cartographic graticule + coordinate degree markers
+    const gratLines = [];
     for (let lat = -60; lat <= 70; lat += 10) {
-      L.polyline([[lat, -180], [lat, 180]], {
-        pane: 'atlasOverlayPane',
-        color: pal.graticule,
-        weight: lat === 0 ? 1.0 : 0.65,
-        dashArray: lat === 0 ? null : '2 6',
-        interactive: false,
-      }).addTo(this.atlasOverlayGroup);
+      if (lat !== 0) gratLines.push([[lat, -180], [lat, 180]]);
     }
     for (let lng = -180; lng <= 180; lng += 10) {
-      L.polyline([[-75, lng], [80, lng]], {
-        pane: 'atlasOverlayPane',
-        color: pal.graticule,
-        weight: 0.65,
-        dashArray: '2 6',
-        interactive: false,
-      }).addTo(this.atlasOverlayGroup);
+      gratLines.push([[-75, lng], [80, lng]]);
     }
+    L.polyline(gratLines, {
+      pane: 'atlasOverlayPane',
+      renderer: this.atlasCanvasRenderer,
+      smoothFactor: 0,
+      color: pal.graticule,
+      weight: 0.65,
+      dashArray: '2 6',
+      interactive: false,
+    }).addTo(this.atlasOverlayGroup);
+    L.polyline([[0, -180], [0, 180]], {
+      pane: 'atlasOverlayPane',
+      renderer: this.atlasCanvasRenderer,
+      smoothFactor: 0,
+      color: pal.graticule,
+      weight: 1.0,
+      interactive: false,
+    }).addTo(this.atlasOverlayGroup);
+
     for (const lat of [10, 20, 30]) {
       const m = L.marker([lat, 61.5], {
         pane: 'atlasOverlayPane',
@@ -384,42 +554,54 @@ class AncientIndiaMapEngine {
       this.zoomMarkers.push({ marker: m, minZ: 4, maxZ: 9, group: this.atlasOverlayGroup });
     }
 
-    // 2. Stylized Mountain Chevrons along natural ranges
-    const ridgeIconSvg = `<svg class="mountain-chevron" viewBox="0 0 14 10" fill="none" stroke="${pal.ridgeInk}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M1 9 L5.2 2 L8.5 7 L10.2 4.5 L13 9"/></svg>`;
-    for (const r of parsed.filter((f) => f.layer === 'mountain_ridge')) {
-      const geom = JSON.parse(r.geometry_json);
-      const pts = geom.coordinates || [];
+    // 2. Canvas-rendered Mountain Chevrons along natural ranges (zero DOM node overhead)
+    const chevronPolys = [];
+    for (const r of physicalFeatures) {
+      if (r.layer !== 'mountain_ridge') continue;
+      const pts = this._parsedGeom(r).coordinates || [];
       for (let i = 0; i < pts.length - 1; i++) {
         const [lon0, lat0] = pts[i];
         const [lon1, lat1] = pts[i + 1];
-        const steps = Math.max(1, Math.round(Math.hypot(lon1 - lon0, lat1 - lat0) / 1.15));
+        const steps = Math.max(1, Math.round(Math.hypot(lon1 - lon0, lat1 - lat0) / 1.25));
         for (let s = 0; s < steps; s++) {
           const t = (s + 0.5) / steps;
-          const m = L.marker([lat0 + (lat1 - lat0) * t, lon0 + (lon1 - lon0) * t], {
-            pane: 'atlasOverlayPane',
-            interactive: false,
-            icon: L.divIcon({
-              className: '',
-              html: ridgeIconSvg,
-              iconSize: [12, 9],
-              iconAnchor: [6, 5],
-            }),
-          });
-          this.zoomMarkers.push({ marker: m, minZ: 4, maxZ: 10, group: this.atlasOverlayGroup });
+          const cy = lat0 + (lat1 - lat0) * t;
+          const cx = lon0 + (lon1 - lon0) * t;
+          chevronPolys.push([
+            [cy - 0.08, cx - 0.16],
+            [cy + 0.11, cx],
+            [cy - 0.08, cx + 0.16],
+          ]);
         }
       }
     }
+    if (chevronPolys.length) {
+      this.mountainRidgeLayer = L.polyline(chevronPolys, {
+        pane: 'atlasOverlayPane',
+        renderer: this.atlasCanvasRenderer,
+        smoothFactor: 0,
+        color: pal.ridgeInk,
+        weight: 1.4,
+        opacity: 0.60,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+      });
+      this.zoomMarkers.push({ marker: this.mountainRidgeLayer, minZ: 4, maxZ: 10, group: this.atlasOverlayGroup });
+    }
 
     // 3. Major Himalayan / Karakoram Peaks
-    for (const pk of parsed.filter((f) => f.layer === 'mountain_peak')) {
-      const [lng, lat] = JSON.parse(pk.geometry_json).coordinates;
+    for (const pk of physicalFeatures) {
+      if (pk.layer !== 'mountain_peak') continue;
+      const [lng, lat] = this._parsedGeom(pk).coordinates;
+      const elMeters = Number(this._parsedProps(pk).elevation_m || 0);
       const label = pk.name === 'Mount Everest' ? 'Everest · Chomolungma' : pk.name;
       const m = L.marker([lat, lng], {
         pane: 'atlasOverlayPane',
         interactive: false,
         icon: L.divIcon({
           className: '',
-          html: `<span class="peak-label">▲ ${label} ${Number(pk.elevation_m || pk.props.elevation_m || 0).toLocaleString()}m</span>`,
+          html: `<span class="peak-label">▲ ${label} ${elMeters.toLocaleString()}m</span>`,
           iconSize: [0, 0],
           iconAnchor: [-5, 7],
         }),
@@ -482,13 +664,15 @@ class AncientIndiaMapEngine {
 
     for (const po of polities) {
       if (po.layer === 'Regions') continue;
-      const geom = JSON.parse(po.geometry_json);
+      const geom = this._parsedGeom(po);
       const isMahajanapada = po.layer === 'Mahajanapadas';
       const strokeColor = isMahajanapada ? pal.polityMahajanapada : pal.polityRepublic;
       const fillColor = isMahajanapada ? pal.polityFillM : pal.polityFillR;
 
       const layer = L.geoJSON({ type: 'Feature', geometry: geom, properties: po }, {
         pane: 'politiesPane',
+        renderer: this.politiesRenderer,
+        smoothFactor: 1.5,
         style: {
           color: strokeColor,
           weight: isMahajanapada ? 1.35 : 1.05,
@@ -538,10 +722,13 @@ class AncientIndiaMapEngine {
     this.riversGroup.clearLayers();
     const pal = this._palette();
 
-    // 1. Secondary Natural Earth subcontinent river tributaries underneath canonical streams
-    for (const rv of physicalFeatures.filter((f) => f.layer === 'tributary_river')) {
-      L.geoJSON({ type: 'Feature', geometry: JSON.parse(rv.geometry_json), properties: {} }, {
+    // 1. Batched Natural Earth subcontinent & global river network on Canvas
+    const tribGeoms = physicalFeatures.filter((f) => f.layer === 'tributary_river').map((f) => this._parsedGeom(f));
+    if (tribGeoms.length) {
+      L.geoJSON(this._asFeatureCollection(tribGeoms), {
         pane: 'riversPane',
+        renderer: this.riversRenderer,
+        smoothFactor: 1.8,
         interactive: false,
         style: {
           color: pal.tribRiver,
@@ -551,7 +738,7 @@ class AncientIndiaMapEngine {
       }).addTo(this.riversGroup);
     }
 
-    // 2. Primary canonical & surveyed rivers with subtle halo and direct canvas labels
+    // 2. Primary canonical & surveyed rivers: batched halo + interactive streams
     const RIVER_LABEL_META = {
       ganga: { idxFrac: 0.52, angle: 12 },
       yamuna: { idxFrac: 0.58, angle: 28 },
@@ -562,11 +749,12 @@ class AncientIndiaMapEngine {
       godhavari: { idxFrac: 0.50, angle: 16 },
     };
 
-    for (const rv of rivers) {
-      const geom = JSON.parse(rv.geometry_json);
-      const gj = { type: 'Feature', geometry: geom, properties: rv };
-      L.geoJSON(gj, {
+    const primaryGeoms = rivers.map((rv) => this._parsedGeom(rv));
+    if (primaryGeoms.length) {
+      L.geoJSON(this._asFeatureCollection(primaryGeoms), {
         pane: 'riversPane',
+        renderer: this.riversRenderer,
+        smoothFactor: 1.2,
         interactive: false,
         style: {
           color: pal.mainRiverHalo,
@@ -574,9 +762,15 @@ class AncientIndiaMapEngine {
           opacity: 1,
         },
       }).addTo(this.riversGroup);
+    }
 
+    for (const rv of rivers) {
+      const geom = this._parsedGeom(rv);
+      const gj = { type: 'Feature', geometry: geom, properties: rv };
       const line = L.geoJSON(gj, {
         pane: 'riversPane',
+        renderer: this.riversRenderer,
+        smoothFactor: 1.2,
         style: {
           color: pal.mainRiver,
           weight: 2.0,
@@ -680,7 +874,11 @@ class AncientIndiaMapEngine {
       if (pl.lat == null || pl.lng == null) continue;
       const ll = [pl.lat, pl.lng];
       latlngs.push(ll);
-      const marker = L.circleMarker(ll, { ...this._markerStyle(pl, zoom), pane: 'placesPane' });
+      const marker = L.circleMarker(ll, {
+        ...this._markerStyle(pl, zoom),
+        pane: 'placesPane',
+        renderer: this.placesRenderer,
+      });
       const suttaTag = pl.sutta_count > 0 ? ` · ${pl.sutta_count} suttas` : '';
       const confTag = pl.coord_confidence ? ` · ID: ${pl.coord_confidence}` : '';
       marker.bindTooltip(`<strong>${pl.pali_name}</strong>${suttaTag}${confTag}`, {
@@ -726,11 +924,6 @@ class AncientIndiaMapEngine {
 
   _refreshZoomVisibility() {
     const zoom = this.map.getZoom();
-    if (zoom >= 5) {
-      if (!this.map.hasLayer(this.southAsiaLandGroup)) this.southAsiaLandGroup.addTo(this.map);
-    } else if (this.map.hasLayer(this.southAsiaLandGroup)) {
-      this.map.removeLayer(this.southAsiaLandGroup);
-    }
 
     for (const item of this.zoomMarkers) {
       const visible = zoom >= item.minZ && zoom <= item.maxZ;
@@ -986,6 +1179,7 @@ class AncientIndiaMapEngine {
   }
 
   focusLocation(lat, lng, label, color = '#b45309', zoom = null, slug = null, motion = {}) {
+    this._cancelSmoothWheel();
     if (!motion.smoothPan) this._cancelWalkAnimation();
     this.activePlaceSlug = slug;
     this._refreshZoomVisibility();
@@ -1020,6 +1214,7 @@ class AncientIndiaMapEngine {
   }
 
   highlightRoute(routeSlug) {
+    this._cancelSmoothWheel();
     this._cancelWalkAnimation();
     this.setLayerVisibility('routes', true);
     const btn = document.getElementById('toggle-routes');
@@ -1054,16 +1249,19 @@ class AncientIndiaMapEngine {
   }
 
   fitMiddleCountry() {
+    this._cancelSmoothWheel();
     this.map.fitBounds(this.middleBounds, { paddingTopLeft: [30, 50], paddingBottomRight: [370, 30] });
   }
 
   fitAllIndia() {
+    this._cancelSmoothWheel();
     if (this.allPlacesBounds) {
       this.map.fitBounds(this.allPlacesBounds, { paddingTopLeft: [30, 50], paddingBottomRight: [370, 30] });
     }
   }
 
   fitWorld() {
+    this._cancelSmoothWheel();
     this.map.setView([20, 45], 2);
   }
 }
