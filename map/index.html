@@ -99,60 +99,61 @@
       <span id="offline-badge" class="offline-pill">Offline Ready</span>
     </footer>
   </aside>
+  <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
+  <!-- Top Map Controls Header (Docked outside map stage) -->
+  <header class="map-topbar" id="map-topbar" aria-label="Map controls">
+    <button type="button" class="toolbar-btn mobile-only" id="btn-open-sidebar" aria-label="Open explorer" title="Open explorer">
+      <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+      <span class="hide-sm">Explore</span>
+    </button>
+
+    <div class="layer-toggles" role="group" aria-label="Map layers">
+      <button type="button" class="layer-btn active" id="toggle-terrain" data-layer="terrain" aria-label="Terrain" title="Physical terrain relief (online when available, offline coastlines fallback)">
+        <span class="material-symbols-outlined" aria-hidden="true">terrain</span>
+        <span class="hide-sm">Terrain</span>
+      </button>
+      <button type="button" class="layer-btn" id="toggle-polities" data-layer="polities" aria-label="Mahājanapadas" title="Show 16 Mahājanapadas &amp; Republics">
+        <span class="material-symbols-outlined" aria-hidden="true">pentagon</span>
+        <span class="hide-sm">Mahājanapadas</span>
+      </button>
+      <button type="button" class="layer-btn active" id="toggle-rivers" data-layer="rivers" aria-label="Rivers" title="Show major ancient rivers">
+        <span class="material-symbols-outlined" aria-hidden="true">water</span>
+        <span class="hide-sm">Rivers</span>
+      </button>
+      <button type="button" class="layer-btn" id="toggle-routes" data-layer="routes" aria-label="All Routes" title="Overlay all 6 documented journeys">
+        <span class="material-symbols-outlined" aria-hidden="true">alt_route</span>
+        <span class="hide-sm">All Routes</span>
+      </button>
+      <button type="button" class="layer-btn active" id="toggle-places" data-layer="places" aria-label="Sites" title="Show historical sites (tiered by zoom)">
+        <span class="material-symbols-outlined" aria-hidden="true">place</span>
+        <span class="hide-sm">Sites</span>
+      </button>
+    </div>
+
+    <div class="view-actions">
+      <button type="button" class="toolbar-btn" id="btn-fit-middle" aria-label="Middle Country" title="Focus on Majjhimadesa (Middle Country)">
+        <span class="material-symbols-outlined" aria-hidden="true">center_focus_strong</span>
+        <span class="hide-sm">Middle Country</span>
+      </button>
+      <button type="button" class="toolbar-btn" id="btn-fit-india" aria-label="India" title="Fit Ancient India">
+        <span class="material-symbols-outlined" aria-hidden="true">map</span>
+        <span class="hide-sm">India</span>
+      </button>
+      <button type="button" class="toolbar-btn" id="btn-fit-world" aria-label="World" title="Zoom out to whole world">
+        <span class="material-symbols-outlined" aria-hidden="true">public</span>
+        <span class="hide-sm">World</span>
+      </button>
+      <button type="button" class="toolbar-btn" id="btn-toggle-style" aria-label="Toggle light or dark theme" title="Switch between Light and Dark theme">
+        <span class="material-symbols-outlined" id="style-toggle-icon" aria-hidden="true">light_mode</span>
+        <span class="hide-sm" id="style-toggle-label">Light</span>
+      </button>
+    </div>
+  </header>
 
   <!-- Main Map Stage -->
   <main class="map-stage" id="map-stage">
     <div id="map-canvas" aria-label="Interactive map of Ancient India"></div>
-
-    <!-- Top Floating Map Controls -->
-    <div class="map-topbar">
-      <button type="button" class="toolbar-btn mobile-only" id="btn-open-sidebar" aria-label="Open explorer">
-        <span class="material-symbols-outlined" aria-hidden="true">menu</span>
-        <span>Explore</span>
-      </button>
-
-      <div class="layer-toggles" role="group" aria-label="Map layers">
-        <button type="button" class="layer-btn active" id="toggle-terrain" data-layer="terrain" title="Physical terrain relief (online when available, offline coastlines fallback)">
-          <span class="material-symbols-outlined" aria-hidden="true">terrain</span>
-          <span>Terrain</span>
-        </button>
-        <button type="button" class="layer-btn" id="toggle-polities" data-layer="polities" title="Show 16 Mahājanapadas &amp; Republics">
-          <span class="material-symbols-outlined" aria-hidden="true">pentagon</span>
-          <span>Mahājanapadas</span>
-        </button>
-        <button type="button" class="layer-btn active" id="toggle-rivers" data-layer="rivers" title="Show major ancient rivers">
-          <span class="material-symbols-outlined" aria-hidden="true">water</span>
-          <span>Rivers</span>
-        </button>
-        <button type="button" class="layer-btn" id="toggle-routes" data-layer="routes" title="Overlay all 6 documented journeys">
-          <span class="material-symbols-outlined" aria-hidden="true">alt_route</span>
-          <span>All Routes</span>
-        </button>
-        <button type="button" class="layer-btn active" id="toggle-places" data-layer="places" title="Show historical sites (tiered by zoom)">
-          <span class="material-symbols-outlined" aria-hidden="true">place</span>
-          <span>Sites</span>
-        </button>
-      </div>
-
-      <div class="view-actions">
-        <button type="button" class="toolbar-btn" id="btn-fit-middle" title="Focus on Majjhimadesa (Middle Country)">
-          <span class="material-symbols-outlined" aria-hidden="true">center_focus_strong</span>
-          <span class="hide-sm">Middle Country</span>
-        </button>
-        <button type="button" class="toolbar-btn" id="btn-fit-india" title="Fit Ancient India">
-          <span class="material-symbols-outlined" aria-hidden="true">map</span>
-          <span class="hide-sm">India</span>
-        </button>
-        <button type="button" class="toolbar-btn" id="btn-fit-world" title="Zoom out to whole world">
-          <span class="material-symbols-outlined" aria-hidden="true">public</span>
-          <span class="hide-sm">World</span>
-        </button>
-        <button type="button" class="toolbar-btn" id="btn-toggle-style" title="Switch between Manuscript and Night atlas styles">
-          <span class="material-symbols-outlined" id="style-toggle-icon" aria-hidden="true">menu_book</span>
-          <span class="hide-sm" id="style-toggle-label">Manuscript</span>
-        </button>
-      </div>
-    </div>
 
     <!-- Sequence Certainty / Phase Notice Banner -->
     <div class="phase-notice" id="phase-notice" hidden></div>
@@ -163,23 +164,33 @@
       <div class="legend-item"><span class="dot dot-sutta"></span>Canonical / Vassa Site</div>
       <div class="legend-item"><span class="dot dot-active"></span>Active Stop</div>
     </div>
+  </main>
 
-    <!-- Right / Bottom Detail Inspector -->
-    <aside class="detail-panel" id="detail-panel" hidden aria-live="polite" aria-label="Selected location details">
-      <div class="detail-drag-handle mobile-only" id="detail-drag-handle"></div>
-      <div class="detail-header">
-        <div class="detail-title-group">
-          <div class="detail-badges" id="detail-badges"></div>
-          <h2 class="detail-title" id="detail-title">Select a place or stop</h2>
-          <p class="detail-subtitle" id="detail-subtitle"></p>
-        </div>
-        <button type="button" class="icon-btn" id="btn-close-detail" aria-label="Close details">
-          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+  <!-- Right / Bottom Detail Inspector (Docked outside map, directly above timeline footer) -->
+  <aside class="detail-panel" id="detail-panel" aria-live="polite" aria-label="Selected location details">
+    <button type="button" class="detail-drag-handle mobile-only" id="detail-drag-handle" aria-label="Expand or collapse details">
+      <span class="detail-drag-pill" aria-hidden="true"></span>
+    </button>
+    <div class="detail-header">
+      <div class="detail-title-group">
+        <div class="detail-badges" id="detail-badges"></div>
+        <h2 class="detail-title" id="detail-title">Select a place or stop</h2>
+        <p class="detail-subtitle" id="detail-subtitle"></p>
+      </div>
+      <div class="detail-header-actions">
+        <button type="button" class="icon-btn" id="btn-toggle-detail-sheet" aria-label="Collapse details" aria-expanded="true">
+          <span class="material-symbols-outlined" id="detail-sheet-toggle-icon" aria-hidden="true">chevron_right</span>
         </button>
       </div>
+      <span class="detail-rail-label" aria-hidden="true">Details</span>
+    </div>
+    <div class="detail-scroll" id="detail-scroll">
+      <div class="detail-mobile-meta mobile-only" id="detail-mobile-meta">
+        <div class="detail-mobile-full-title" id="detail-mobile-full-title"></div>
+      </div>
       <div class="detail-body" id="detail-body"></div>
-    </aside>
-  </main>
+    </div>
+  </aside>
 
   <!-- Bottom Chronological Timeline Bar -->
   <footer class="timeline-bar" id="timeline-bar" aria-label="Chronological journey timeline">

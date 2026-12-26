@@ -27,25 +27,113 @@ class DetailPanel {
     this.handlers = handlers;
 
     this.elPanel = document.getElementById('detail-panel');
+    this.elTitleGroup = this.elPanel.querySelector('.detail-title-group');
     this.elBadges = document.getElementById('detail-badges');
     this.elTitle = document.getElementById('detail-title');
     this.elSubtitle = document.getElementById('detail-subtitle');
+    this.elScroll = document.getElementById('detail-scroll');
+    this.elMobileMeta = document.getElementById('detail-mobile-meta');
+    this.elMobileFullTitle = document.getElementById('detail-mobile-full-title');
     this.elBody = document.getElementById('detail-body');
-    this.elClose = document.getElementById('btn-close-detail');
+    this.elHandle = document.getElementById('detail-drag-handle');
+    this.elToggleSheet = document.getElementById('btn-toggle-detail-sheet');
+    this.elToggleIcon = document.getElementById('detail-sheet-toggle-icon');
 
     this.activePlaceSlug = null;
     this.activeCollection = 'all';
     this.suttaSearchText = '';
+    this.isCollapsed = window.innerWidth <= 900;
+    this._userToggled = false;
 
-    this.elClose.addEventListener('click', () => this.hide());
+    if (this.elHandle) {
+      this.elHandle.addEventListener('click', () => this.toggleCollapsed());
+      let touchStartY = null;
+      this.elHandle.addEventListener('touchstart', (e) => {
+        touchStartY = e.touches?.[0]?.clientY ?? null;
+      }, { passive: true });
+      this.elHandle.addEventListener('touchend', (e) => {
+        if (touchStartY == null) return;
+        const endY = e.changedTouches?.[0]?.clientY ?? touchStartY;
+        const dy = endY - touchStartY;
+        touchStartY = null;
+        if (dy < -24) this.setCollapsed(false);
+        else if (dy > 24) this.setCollapsed(true);
+      }, { passive: true });
+    }
+    if (this.elToggleSheet) {
+      this.elToggleSheet.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.toggleCollapsed();
+      });
+    }
+    this.elTitleGroup?.addEventListener('click', () => {
+      if (window.innerWidth <= 900 && this.isCollapsed) this.setCollapsed(false);
+    });
+    this.elPanel.addEventListener('click', () => {
+      if (window.innerWidth > 900 && this.isCollapsed) this.setCollapsed(false);
+    });
+    window.addEventListener('resize', () => {
+      if (!this._userToggled) {
+        this.isCollapsed = window.innerWidth <= 900;
+      }
+      this._syncUI();
+    });
+    this._syncUI();
   }
 
-  hide() {
-    this.elPanel.hidden = true;
+  _syncUI() {
+    const mobile = window.innerWidth <= 900;
+    const collapsed = this.isCollapsed;
+    this.elPanel.classList.toggle('is-collapsed', collapsed);
+
+    if (this.elTitleGroup && this.elMobileMeta) {
+      if (mobile && !collapsed) {
+        if (this.elMobileFullTitle) {
+          this.elMobileFullTitle.textContent = this.elTitle.textContent || '';
+        }
+        if (this.elBadges.parentElement !== this.elMobileMeta) {
+          this.elMobileMeta.insertBefore(this.elBadges, this.elMobileFullTitle || null);
+        }
+        if (this.elSubtitle.parentElement !== this.elMobileMeta) {
+          this.elMobileMeta.appendChild(this.elSubtitle);
+        }
+      } else {
+        if (this.elBadges.parentElement !== this.elTitleGroup) {
+          this.elTitleGroup.insertBefore(this.elBadges, this.elTitle);
+        }
+        if (this.elSubtitle.parentElement !== this.elTitleGroup) {
+          this.elTitleGroup.appendChild(this.elSubtitle);
+        }
+      }
+    }
+
+    if (this.elToggleIcon) {
+      if (mobile) {
+        this.elToggleIcon.textContent = collapsed ? 'expand_less' : 'expand_more';
+      } else {
+        this.elToggleIcon.textContent = collapsed ? 'chevron_left' : 'chevron_right';
+      }
+    }
+    if (this.elToggleSheet) {
+      this.elToggleSheet.setAttribute('aria-expanded', String(!collapsed));
+      this.elToggleSheet.setAttribute('aria-label', collapsed ? 'Expand details' : 'Collapse details');
+    }
+  }
+
+  setCollapsed(collapsed) {
+    this._userToggled = true;
+    this.isCollapsed = Boolean(collapsed);
+    this._syncUI();
+  }
+
+  toggleCollapsed() {
+    this.setCollapsed(!this.isCollapsed);
   }
 
   _show() {
-    this.elPanel.hidden = false;
+    this._syncUI();
+    if (this.elScroll) this.elScroll.scrollTop = 0;
+    this.elBody.scrollTop = 0;
   }
 
   _ddSearchUrl(query) {
@@ -79,6 +167,7 @@ class DetailPanel {
     this.elBadges.innerHTML = badges.join('');
     this.elTitle.textContent = stop.title;
     this.elSubtitle.textContent = `${stop.place_name}${stop.modern_name ? ' · ' + stop.modern_name : ''}`;
+    if (this.elMobileFullTitle) this.elMobileFullTitle.textContent = stop.title;
 
     const people = (stop.people_met || []).length
       ? `<div class="detail-section"><h3>Key Figures</h3><div class="detail-note-box">${stop.people_met.map(escHtml).join(' · ')}</div></div>`
@@ -119,6 +208,7 @@ class DetailPanel {
     this.elBadges.innerHTML = badges.join('');
     this.elTitle.textContent = place.pali_name;
     this.elSubtitle.textContent = place.modern_name || `${place.lat.toFixed(4)}° N, ${place.lng.toFixed(4)}° E`;
+    if (this.elMobileFullTitle) this.elMobileFullTitle.textContent = place.pali_name;
 
     const vassas = place.vassas_spent || [];
     const vassasHtml = vassas.length
@@ -176,6 +266,7 @@ class DetailPanel {
     this.elBadges.innerHTML = badges.join('');
     this.elTitle.textContent = vassaObj.english_location;
     this.elSubtitle.textContent = vassaObj.pali_location;
+    if (this.elMobileFullTitle) this.elMobileFullTitle.textContent = vassaObj.english_location;
 
     const refsHtml = (vassaObj.text_refs || []).length
       ? `<div class="detail-section"><h3>Associated Canonical Texts</h3><div class="sutta-list">${vassaObj.text_refs.map((s) => this._renderSuttaCard(s)).join('')}</div></div>`
@@ -208,6 +299,7 @@ class DetailPanel {
     ].join('');
     this.elTitle.textContent = polity.pali_name;
     this.elSubtitle.textContent = polity.capital ? `Capital: ${polity.capital}` : 'Ancient Region / Territory';
+    if (this.elMobileFullTitle) this.elMobileFullTitle.textContent = polity.pali_name;
 
     this.elBody.innerHTML = `
       ${polity.rulers ? `<div class="detail-section"><h3>Rulers / Assembly in the Buddha's Time</h3><div class="detail-note-box">${escHtml(polity.rulers)}</div></div>` : ''}
@@ -231,6 +323,7 @@ class DetailPanel {
     ].join('');
     this.elTitle.textContent = route.name;
     this.elSubtitle.textContent = refs.join(' · ');
+    if (this.elMobileFullTitle) this.elMobileFullTitle.textContent = route.name;
 
     const wpHtml = wps.map((w, i) => `
       <button type="button" class="list-card" data-wp-place="${escHtml(w.place_id)}">

@@ -30,6 +30,7 @@
   const elOverlayFill = document.getElementById('map-overlay-fill');
   const elOverlayDetail = document.getElementById('map-overlay-detail');
   const elSidebar = document.getElementById('map-sidebar');
+  const elSidebarBackdrop = document.getElementById('sidebar-backdrop');
   const elList = document.getElementById('explorer-list');
   const elSearch = document.getElementById('map-search-input');
   const elClearSearch = document.getElementById('btn-clear-search');
@@ -40,12 +41,23 @@
   const elStyleIcon = document.getElementById('style-toggle-icon');
   const elStyleLabel = document.getElementById('style-toggle-label');
 
+  function openSidebar() {
+    elSidebar.classList.add('open');
+    if (elSidebarBackdrop) elSidebarBackdrop.hidden = false;
+  }
+
+  function closeSidebar() {
+    elSidebar.classList.remove('open');
+    if (elSidebarBackdrop) elSidebarBackdrop.hidden = true;
+  }
+
   function syncStyleToggleUI(style) {
-    const isManuscript = style !== 'night';
-    if (elStyleIcon) elStyleIcon.textContent = isManuscript ? 'menu_book' : 'dark_mode';
-    if (elStyleLabel) elStyleLabel.textContent = isManuscript ? 'Manuscript' : 'Night';
+    const isLight = style !== 'night';
+    if (elStyleIcon) elStyleIcon.textContent = isLight ? 'light_mode' : 'dark_mode';
+    if (elStyleLabel) elStyleLabel.textContent = isLight ? 'Light' : 'Dark';
+    if (elStyleToggle) elStyleToggle.setAttribute('aria-pressed', String(!isLight));
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', isManuscript ? '#f4ecda' : '#0b1120');
+    if (metaTheme) metaTheme.setAttribute('content', isLight ? '#f4ecda' : '#0b1120');
   }
 
   // Wire Portal link in local multi-site preview
@@ -144,7 +156,7 @@
           timelinePlayer.pause();
           const idx = state.bundle.stops.findIndex((x) => x.slug === btn.dataset.stopSlug);
           if (idx >= 0) timelinePlayer.goTo(idx, true, { animateWalk: true });
-          elSidebar.classList.remove('open');
+          closeSidebar();
         });
       });
     } else if (state.activeTab === 'vassas') {
@@ -172,7 +184,7 @@
       elList.querySelectorAll('[data-vassa-num]').forEach((btn) => {
         btn.addEventListener('click', () => {
           selectVassa(Number(btn.dataset.vassaNum));
-          elSidebar.classList.remove('open');
+          closeSidebar();
         });
       });
     } else if (state.activeTab === 'places') {
@@ -195,7 +207,7 @@
       elList.querySelectorAll('[data-place-slug]').forEach((btn) => {
         btn.addEventListener('click', () => {
           selectPlace(btn.dataset.placeSlug);
-          elSidebar.classList.remove('open');
+          closeSidebar();
         });
       });
     } else if (state.activeTab === 'routes') {
@@ -213,7 +225,7 @@
         btn.addEventListener('click', () => {
           const rt = state.bundle.routes.find((r) => r.slug === btn.dataset.routeSlug);
           if (rt) selectRoute(rt);
-          elSidebar.classList.remove('open');
+          closeSidebar();
         });
       });
     }
@@ -371,8 +383,9 @@
       });
     }
 
-    document.getElementById('btn-open-sidebar').addEventListener('click', () => elSidebar.classList.add('open'));
-    document.getElementById('btn-close-sidebar').addEventListener('click', () => elSidebar.classList.remove('open'));
+    document.getElementById('btn-open-sidebar').addEventListener('click', openSidebar);
+    document.getElementById('btn-close-sidebar').addEventListener('click', closeSidebar);
+    if (elSidebarBackdrop) elSidebarBackdrop.addEventListener('click', closeSidebar);
 
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
