@@ -160,8 +160,8 @@ class DetailPanel {
     badges.push(`<span class="badge badge-canon">${escHtml(this._stratumLabel(stop.source_stratum))}</span>`);
     if (stop.age != null) badges.push(`<span class="badge">Age ${escHtml(stop.age)}</span>`);
     if (stop.vassa != null) badges.push(`<span class="badge badge-medium">Vassa ${escHtml(stop.vassa)}</span>`);
-    if (place) {
-      badges.push(`<span class="badge badge-${escHtml(place.coord_confidence)}">ID: ${escHtml(place.coord_confidence)}</span>`);
+    if (place && place.coord_confidence) {
+      badges.push(window.renderLocationConfidenceBadge(place.coord_confidence));
     }
 
     this.elBadges.innerHTML = badges.join('');
@@ -201,8 +201,10 @@ class DetailPanel {
     this._show();
     const badges = [
       `<span class="badge">${escHtml(place.category.replace(/_/g, ' '))}</span>`,
-      `<span class="badge badge-${escHtml(place.coord_confidence)}">Coord: ${escHtml(place.coord_confidence)}</span>`,
     ];
+    if (place.coord_confidence) {
+      badges.push(window.renderLocationConfidenceBadge(place.coord_confidence));
+    }
     if (place.polity) badges.push(`<span class="badge badge-canon">${escHtml(place.polity)}</span>`);
 
     this.elBadges.innerHTML = badges.join('');

@@ -63,4 +63,31 @@ class MapDatabaseClient {
   searchAll(query) { return this.call('searchAll', { query }); }
 }
 
+function escapeMapHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatLocationConfidence(confidence) {
+  const raw = String(confidence || '').trim().toLowerCase();
+  if (!raw) return null;
+  const level = raw === 'medium' ? 'med' : raw;
+  const cssClass = raw === 'med' ? 'medium' : raw;
+  return { raw, level, cssClass };
+}
+
+function renderLocationConfidenceBadge(confidence) {
+  const info = formatLocationConfidence(confidence);
+  if (!info) return '';
+  const safeClass = escapeMapHtml(info.cssClass);
+  const safeLevel = escapeMapHtml(info.level);
+  const label = `Location Confidence: ${safeLevel}`;
+  return `<span class="badge badge-${safeClass}" title="${label}" aria-label="${label}"><span class="badge-text"><span class="hide-sm">Location Confidence: </span><span class="show-sm">Loc. Conf: </span>${safeLevel}</span></span>`;
+}
+
 window.MapDatabaseClient = MapDatabaseClient;
+window.renderLocationConfidenceBadge = renderLocationConfidenceBadge;

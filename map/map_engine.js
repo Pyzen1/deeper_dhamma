@@ -117,6 +117,7 @@ class AncientIndiaMapEngine {
     this.forcedVisibleSlugs = null;
     this.walkAnimFrame = null;
     this._walkFollowActive = false;
+    this._hoveredHitMarker = null;
     this._walkDidStartMove = false;
     this._wheel = {
       rafId: null,
@@ -155,34 +156,40 @@ class AncientIndiaMapEngine {
       zoomControl: false,
       attributionControl: false,
     });
+    if (this.map.dragging && this.map.dragging._draggable) {
+      this.map.dragging._draggable.options.clickTolerance = 8;
+    }
 
     const panes = [
-      ['bathymetryPane', '140'],
-      ['landmassPane', '150'],
-      ['elevationPane', '170'],
-      ['terrainPane', '200'],
-      ['atlasOverlayPane', '325'],
-      ['politiesPane', '350'],
-      ['riversPane', '380'],
-      ['routesPane', '410'],
-      ['placesPane', '450'],
+      ['bathymetryPane', '140', true],
+      ['landmassPane', '150', true],
+      ['elevationPane', '170', true],
+      ['terrainPane', '200', true],
+      ['atlasOverlayPane', '325', true],
+      ['politiesPane', '350', false],
+      ['riversBgPane', '375', true],
+      ['riversPane', '380', false],
+      ['routesPane', '410', false],
+      ['placesPane', '450', false],
     ];
-    for (const [name, z] of panes) {
+    for (const [name, z, nonInteractive] of panes) {
       const el = this.map.createPane(name);
       el.style.zIndex = z;
+      if (nonInteractive) el.style.pointerEvents = 'none';
       if (name === 'terrainPane') el.classList.add('leaflet-terrain-pane');
     }
 
     // Explicit per-pane Canvas renderers draw 40k+ vertices in GPU-scaled bitmaps (60 FPS zoom);
-    // 0.65 padding matches routesPane so walk transitions stay smooth without mid-leg canvas clears.
+    // interactive overlays (rivers, routes, places) use SVG so pointer-events pass through empty space.
     this.bathymetryRenderer = L.canvas({ pane: 'bathymetryPane', padding: 0.65 });
     this.landmassRenderer = L.canvas({ pane: 'landmassPane', padding: 0.65 });
     this.elevationRenderer = L.canvas({ pane: 'elevationPane', padding: 0.65 });
     this.atlasCanvasRenderer = L.canvas({ pane: 'atlasOverlayPane', padding: 0.65 });
     this.politiesRenderer = L.canvas({ pane: 'politiesPane', padding: 0.65 });
-    this.riversRenderer = L.canvas({ pane: 'riversPane', padding: 0.65 });
+    this.riversBgRenderer = L.canvas({ pane: 'riversBgPane', padding: 0.65 });
+    this.riversRenderer = L.svg({ pane: 'riversPane', padding: 0.65 });
     this.routesRenderer = L.svg({ pane: 'routesPane', padding: 0.65 });
-    this.placesRenderer = L.canvas({ pane: 'placesPane', padding: 0.65 });
+    this.placesRenderer = L.svg({ pane: 'placesPane', padding: 0.65 });
     this.mountainRidgeLayer = null;
 
     this.terrainLayer = L.layerGroup([
@@ -237,6 +244,10 @@ class AncientIndiaMapEngine {
     this.map.on('dragstart', () => {
       this._cancelSmoothWheel();
       this._stopWalkFollow();
+      if (this._hoveredHitMarker) {
+        this._hoveredHitMarker.closeTooltip();
+        this._hoveredHitMarker = null;
+      }
     });
     this.map.on('zoomstart', () => {
       this._cancelSmoothWheel();
@@ -248,7 +259,7 @@ class AncientIndiaMapEngine {
     if (typeof ResizeObserver !== 'undefined') {
       this._resizeObserver = new ResizeObserver(() => {
         if (this.map && this.map._loaded) {
-          this.map.invalidateSize({ animate: false, pan: false });
+          this.map.invalidateSize({ animate: false, pan: true });
           this._clampVerticalView();
         }
       });
@@ -326,7 +337,8 @@ class AncientIndiaMapEngine {
 
   _suspendWalkMove() {
     if (this._walkDidStartMove) {
-      this._walkDidStartMove = false;
+      this._hoveredHitMarker = null;
+    this._walkDidStartMove = false;
       L.DomUtil.removeClass(this.map._mapPane, 'leaflet-pan-anim');
     }
   }
@@ -878,8 +890,8 @@ class AncientIndiaMapEngine {
     const tribGeoms = physicalFeatures.filter((f) => f.layer === 'tributary_river').map((f) => this._parsedGeom(f));
     if (tribGeoms.length) {
       L.geoJSON(this._asFeatureCollection(tribGeoms), {
-        pane: 'riversPane',
-        renderer: this.riversRenderer,
+        pane: 'riversBgPane',
+        renderer: this.riversBgRenderer,
         smoothFactor: 1.8,
         interactive: false,
         style: {
@@ -904,8 +916,8 @@ class AncientIndiaMapEngine {
     const primaryGeoms = rivers.map((rv) => this._parsedGeom(rv));
     if (primaryGeoms.length) {
       L.geoJSON(this._asFeatureCollection(primaryGeoms), {
-        pane: 'riversPane',
-        renderer: this.riversRenderer,
+        pane: 'riversBgPane',
+        renderer: this.riversBgRenderer,
         smoothFactor: 1.2,
         interactive: false,
         style: {
@@ -1155,6 +1167,7 @@ class AncientIndiaMapEngine {
   _renderPlaces(places) {
     this.placesGroup.clearLayers();
     this.placeMarkers.clear();
+    this._hoveredHitMarker = null;
     const latlngs = [];
     const zoom = this.map.getZoom();
 
@@ -1174,29 +1187,58 @@ class AncientIndiaMapEngine {
       if (pl.lat == null || pl.lng == null) continue;
       const ll = [pl.lat, pl.lng];
       latlngs.push(ll);
+      const style = this._markerStyle(pl, zoom);
       const marker = L.circleMarker(ll, {
-        ...this._markerStyle(pl, zoom),
+        ...style,
         pane: 'placesPane',
         renderer: this.placesRenderer,
+        interactive: false,
+      });
+      const hitMarker = L.circleMarker(ll, {
+        radius: Math.max(11, style.radius + 5),
+        stroke: false,
+        fillColor: '#000000',
+        fillOpacity: 0.001,
+        pane: 'placesPane',
+        renderer: this.placesRenderer,
+        interactive: true,
       });
       const suttaTag = pl.sutta_count > 0 ? ` · ${pl.sutta_count} suttas` : '';
-      const confTag = pl.coord_confidence ? ` · ID: ${pl.coord_confidence}` : '';
-      marker.bindTooltip(`<strong>${pl.pali_name}</strong>${suttaTag}${confTag}`, {
+      const confTag = pl.coord_confidence
+        ? ` · ${window.renderLocationConfidenceBadge(pl.coord_confidence)}`
+        : '';
+      hitMarker.bindTooltip(`<strong>${pl.pali_name}</strong>${suttaTag}${confTag}`, {
         direction: 'top',
         offset: [0, -6],
         className: 'place-tooltip',
       });
-      marker.on('click', (ev) => {
+      const highlightOn = () => {
+        const cur = this._markerStyle(pl, this.map.getZoom());
+        marker.setStyle({
+          ...cur,
+          radius: cur.radius + 1.8,
+          weight: cur.weight + 0.8,
+        });
+        this._hoveredHitMarker = hitMarker;
+      };
+      const highlightOff = () => {
+        marker.setStyle(this._markerStyle(pl, this.map.getZoom()));
+        if (this._hoveredHitMarker === hitMarker) this._hoveredHitMarker = null;
+      };
+      const selectPlaceHandler = (ev) => {
         L.DomEvent.stopPropagation(ev);
         if (this.callbacks.onSelectPlace) this.callbacks.onSelectPlace(pl.slug);
-      });
+      };
+      hitMarker.on('mouseover', highlightOn);
+      hitMarker.on('mouseout', highlightOff);
+      hitMarker.on('click', selectPlaceHandler);
 
       let labelMarker = null;
       if (Number(pl.display_tier) === 1) {
         const anchor = LABEL_OFFSET_BY_SLUG[pl.slug] || [-10, 10];
         labelMarker = L.marker(ll, {
           pane: 'placesPane',
-          interactive: false,
+          interactive: true,
           icon: L.divIcon({
             className: '',
             html: `<span class="city-label">${pl.pali_name}</span>`,
@@ -1204,9 +1246,18 @@ class AncientIndiaMapEngine {
             iconAnchor: anchor,
           }),
         });
+        labelMarker.on('mouseover', () => {
+          highlightOn();
+          hitMarker.openTooltip();
+        });
+        labelMarker.on('mouseout', () => {
+          highlightOff();
+          hitMarker.closeTooltip();
+        });
+        labelMarker.on('click', selectPlaceHandler);
       }
 
-      this.placeMarkers.set(pl.slug, { marker, labelMarker, place: pl });
+      this.placeMarkers.set(pl.slug, { marker, hitMarker, labelMarker, place: pl });
     }
     if (latlngs.length) {
       this.allPlacesBounds = L.latLngBounds(latlngs);
@@ -1236,11 +1287,14 @@ class AncientIndiaMapEngine {
       'savatthi', 'baranasi', 'rajagaha', 'campa',
     ]);
 
-    for (const { marker, labelMarker, place } of this.placeMarkers.values()) {
+    for (const { marker, hitMarker, labelMarker, place } of this.placeMarkers.values()) {
       const show = this._isPlaceVisibleAtZoom(place, zoom);
       if (show) {
-        marker.setStyle(this._markerStyle(place, zoom));
+        const style = this._markerStyle(place, zoom);
+        marker.setStyle(style);
+        hitMarker.setRadius(Math.max(11, style.radius + 5));
         if (!this.placesGroup.hasLayer(marker)) marker.addTo(this.placesGroup);
+        if (!this.placesGroup.hasLayer(hitMarker)) hitMarker.addTo(this.placesGroup);
         if (labelMarker) {
           const showLabel = zoom >= 6 || (zoom >= 4 && (CARDINAL_LABELS.has(place.slug) || place.slug === this.activePlaceSlug));
           if (showLabel) {
@@ -1251,6 +1305,7 @@ class AncientIndiaMapEngine {
         }
       } else {
         if (this.placesGroup.hasLayer(marker)) this.placesGroup.removeLayer(marker);
+        if (this.placesGroup.hasLayer(hitMarker)) this.placesGroup.removeLayer(hitMarker);
         if (labelMarker && this.placesGroup.hasLayer(labelMarker)) this.placesGroup.removeLayer(labelMarker);
       }
     }

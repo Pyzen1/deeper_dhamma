@@ -110,6 +110,7 @@ body {
 }
 
 .mobile-only { display: none !important; }
+.show-sm { display: none; }
 
 /* Loading Overlay */
 .map-loading-overlay {
@@ -420,6 +421,7 @@ body {
 
 .list-card-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
@@ -650,6 +652,17 @@ body.manuscript-theme .city-label {
 
 .city-label::before {
   display: none;
+}
+
+.leaflet-marker-icon.leaflet-interactive .city-label {
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.leaflet-dragging .leaflet-marker-icon.leaflet-interactive .city-label {
+  cursor: grabbing;
 }
 
 .polity-label {
@@ -887,6 +900,10 @@ body.manuscript-theme .tl-play-btn { color: #faf5e9; }
   padding: 0.25rem 0.5rem;
   font-size: 0.76rem;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.place-tooltip .badge {
+  vertical-align: middle;
 }
 
 .leaflet-tooltip-top:before { border-top-color: var(--bg-panel-solid); }
@@ -1178,6 +1195,7 @@ body.manuscript-theme .tl-play-btn { color: #faf5e9; }
   }
 
   .mobile-only { display: inline-flex !important; }
+  .show-sm { display: inline; }
   .hide-sm { display: none; }
 
   .sidebar-backdrop {
@@ -1194,11 +1212,12 @@ body.manuscript-theme .tl-play-btn { color: #faf5e9; }
     top: 0;
     left: 0;
     bottom: 0;
-    width: min(350px, 88vw);
+    width: 100%;
+    border-right: none;
     z-index: 1000;
-    transform: translateX(-105%);
+    transform: translateX(-100%);
     transition: transform 0.22s ease;
-    box-shadow: 16px 0 40px rgba(0, 0, 0, 0.7);
+    box-shadow: none;
   }
 
   .map-sidebar.open { transform: translateX(0); }

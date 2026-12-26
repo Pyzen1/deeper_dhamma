@@ -198,7 +198,7 @@
         <button type="button" class="list-card" data-place-slug="${escHtml(p.slug)}">
           <div class="list-card-top">
             <span>${escHtml(p.polity || p.category.replace(/_/g, ' '))}</span>
-            <span>${p.sutta_count > 0 ? `${p.sutta_count} suttas` : p.coord_confidence}</span>
+            <span>${p.sutta_count > 0 ? `${p.sutta_count} suttas` : window.renderLocationConfidenceBadge(p.coord_confidence)}</span>
           </div>
           <div class="list-card-title">${escHtml(p.pali_name)}</div>
           ${p.modern_name ? `<div class="list-card-sub">${escHtml(p.modern_name)}</div>` : ''}
