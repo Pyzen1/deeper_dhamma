@@ -21,6 +21,7 @@
     phaseFilter: 'all',
     searchQuery: '',
     searchMatches: null,
+    activeRouteSlug: null,
     hasSelectedInitialStop: false,
   };
 
@@ -199,7 +200,7 @@
       });
     } else if (state.activeTab === 'routes') {
       elList.innerHTML = state.bundle.routes.map((rt) => `
-        <button type="button" class="list-card" data-route-slug="${escHtml(rt.slug)}">
+        <button type="button" class="list-card ${state.activeRouteSlug === rt.slug ? 'active' : ''}" data-route-slug="${escHtml(rt.slug)}">
           <div class="list-card-top">
             <span class="phase-chip"><span class="phase-dot" style="background:${escHtml(rt.color)}"></span>${rt.is_buddha_journey ? 'Buddha Path' : 'Reference'}</span>
             <span>${rt.total_km ? `~${rt.total_km} km` : 'Radial'}</span>
@@ -219,6 +220,7 @@
   }
 
   function selectStop(index, stop, options = {}) {
+    state.activeRouteSlug = null;
     const place = state.placesBySlug.get(stop.place_slug);
     const stopsUpTo = state.bundle.stops.slice(0, index + 1);
 
@@ -234,7 +236,7 @@
     const walkOpts = isInitialLoad ? { ...options, instant: true } : options;
 
     detailPanel.showStop(stop, place);
-    const walkInfo = mapEngine.highlightStopTrail(stopsUpTo, walkOpts) || { walkDurationMs: 0, didAnimate: false };
+    const walkInfo = mapEngine.highlightStopTrail(stopsUpTo, walkOpts) || { walkDurationMs: 0, didAnimate: false, didFollowCamera: false };
     mapEngine.focusLocation(
       stop.lat,
       stop.lng,
@@ -244,6 +246,7 @@
       stop.place_slug,
       {
         smoothPan: !walkOpts.instant && state.hasSelectedInitialStop && !isInitialLoad,
+        followWalk: Boolean(walkInfo.didFollowCamera),
         panDurationSec: Math.max(0.55, (walkInfo.walkDurationMs || 700) / 1000),
       }
     );
@@ -281,9 +284,11 @@
   function selectRoute(rt) {
     if (timelinePlayer) timelinePlayer.pause();
     elPhaseNotice.hidden = true;
+    state.activeRouteSlug = rt.slug;
     mapEngine.highlightRoute(rt.slug);
     detailPanel.showRoute(rt);
     location.hash = `route=${encodeURIComponent(rt.slug)}`;
+    if (state.activeTab === 'routes') renderSidebar();
   }
 
   function bindUIEvents() {
@@ -296,7 +301,10 @@
           b.setAttribute('aria-selected', String(active));
         });
         if (state.activeTab !== 'places') mapEngine.filterPlaceMarkers(null);
-        if (state.activeTab !== 'routes') mapEngine.resetRouteHighlight(state.bundle.routes);
+        if (state.activeTab !== 'routes') {
+          state.activeRouteSlug = null;
+          mapEngine.resetRouteHighlight(state.bundle.routes);
+        }
         renderSidebar();
       });
     });
@@ -343,6 +351,10 @@
         const next = !btn.classList.contains('active');
         btn.classList.toggle('active', next);
         mapEngine.setLayerVisibility(btn.dataset.layer, next);
+        if (btn.dataset.layer === 'routes' && !next && state.activeRouteSlug) {
+          state.activeRouteSlug = null;
+          if (state.activeTab === 'routes') renderSidebar();
+        }
       });
     });
 

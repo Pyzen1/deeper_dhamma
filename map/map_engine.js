@@ -66,6 +66,7 @@ const ATLAS_PALETTES = {
 };
 
 const EMPTY_TILE_URI = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const WORLD_WRAP_OFFSETS = [-720, -360, 0, 360, 720];
 
 const ANCIENT_REGION_LABELS = [
   { text: 'Himavā · Himalayas', lat: 30.8, lng: 82.0, minZ: 4, maxZ: 8, isSea: false },
@@ -102,6 +103,12 @@ class AncientIndiaMapEngine {
 
     this.placeMarkers = new Map();
     this.routeLayers = new Map();
+    this.routeMeta = new Map();
+    this._corridorCount = new Map();
+    this._timelineLegs = [];
+    this._walkedLegCount = 0;
+    this._highlightedRouteSlug = null;
+    this._unwalkedTimelineLayer = null;
     this.polityLayers = new Map();
     this.zoomMarkers = []; // { marker, minZ, maxZ, group }
     this.allPlacesBounds = null;
@@ -109,6 +116,8 @@ class AncientIndiaMapEngine {
     this.activePlaceSlug = null;
     this.forcedVisibleSlugs = null;
     this.walkAnimFrame = null;
+    this._walkFollowActive = false;
+    this._walkDidStartMove = false;
     this._wheel = {
       rafId: null,
       moved: false,
@@ -165,15 +174,15 @@ class AncientIndiaMapEngine {
     }
 
     // Explicit per-pane Canvas renderers draw 40k+ vertices in GPU-scaled bitmaps (60 FPS zoom);
-    // routesPane stays on padded SVG so animated circular dotted trails remain razor sharp.
-    this.bathymetryRenderer = L.canvas({ pane: 'bathymetryPane', padding: 0.25 });
-    this.landmassRenderer = L.canvas({ pane: 'landmassPane', padding: 0.25 });
-    this.elevationRenderer = L.canvas({ pane: 'elevationPane', padding: 0.25 });
-    this.atlasCanvasRenderer = L.canvas({ pane: 'atlasOverlayPane', padding: 0.25 });
-    this.politiesRenderer = L.canvas({ pane: 'politiesPane', padding: 0.25 });
-    this.riversRenderer = L.canvas({ pane: 'riversPane', padding: 0.25 });
+    // 0.65 padding matches routesPane so walk transitions stay smooth without mid-leg canvas clears.
+    this.bathymetryRenderer = L.canvas({ pane: 'bathymetryPane', padding: 0.65 });
+    this.landmassRenderer = L.canvas({ pane: 'landmassPane', padding: 0.65 });
+    this.elevationRenderer = L.canvas({ pane: 'elevationPane', padding: 0.65 });
+    this.atlasCanvasRenderer = L.canvas({ pane: 'atlasOverlayPane', padding: 0.65 });
+    this.politiesRenderer = L.canvas({ pane: 'politiesPane', padding: 0.65 });
+    this.riversRenderer = L.canvas({ pane: 'riversPane', padding: 0.65 });
     this.routesRenderer = L.svg({ pane: 'routesPane', padding: 0.65 });
-    this.placesRenderer = L.canvas({ pane: 'placesPane', padding: 0.25 });
+    this.placesRenderer = L.canvas({ pane: 'placesPane', padding: 0.65 });
     this.mountainRidgeLayer = null;
 
     this.terrainLayer = L.layerGroup([
@@ -215,10 +224,90 @@ class AncientIndiaMapEngine {
     if (this.layerState.places) this.placesGroup.addTo(this.map);
     this.activeGroup.addTo(this.map);
 
-    this.map.on('zoomend', () => this._refreshZoomVisibility());
-    this.map.on('dragstart mousedown touchstart', () => this._cancelSmoothWheel());
+    this.map.on('zoomend', () => {
+      this._refreshZoomVisibility();
+      this._clampVerticalView();
+    });
+    this.map.on('move', () => {
+      if (!this.map.dragging?._draggable?._moving) {
+        this._clampVerticalView();
+      }
+    });
+    this.map.on('moveend resize', () => this._clampVerticalView());
+    this.map.on('dragstart mousedown touchstart zoomstart', () => {
+      this._cancelSmoothWheel();
+      this._stopWalkFollow();
+    });
+    this._initVerticalDragLimit();
     this._initSmoothWheelZoom();
     return this;
+  }
+
+  _verticalCenterBoundsPx(zoom = this.map.getZoom()) {
+    const mapSize = this.map.getSize();
+    const worldSize = 256 * Math.pow(2, zoom);
+    const halfH = mapSize.y * 0.5;
+    const margin = mapSize.y * 0.10;
+    const minY = halfH - margin;
+    const maxY = worldSize - halfH + margin;
+    if (minY > maxY) {
+      const mid = worldSize * 0.5;
+      return { minY: mid, maxY: mid };
+    }
+    return { minY, maxY };
+  }
+
+  _clampLatLngVertically(latlng, zoom) {
+    const px = this.map.project(latlng, zoom);
+    const { minY, maxY } = this._verticalCenterBoundsPx(zoom);
+    if (px.y < minY) px.y = minY;
+    else if (px.y > maxY) px.y = maxY;
+    return this.map.unproject(px, zoom);
+  }
+
+  _clampVerticalView() {
+    if (!this.map || !this.map._loaded || this._clampingVertical) return;
+    this._clampingVertical = true;
+    try {
+      const zoom = this.map.getZoom();
+      const centerPx = this.map.project(this.map.getCenter(), zoom);
+      const { minY, maxY } = this._verticalCenterBoundsPx(zoom);
+      let clampedY = centerPx.y;
+      if (clampedY < minY) clampedY = minY;
+      else if (clampedY > maxY) clampedY = maxY;
+      const dy = clampedY - centerPx.y;
+      if (Math.abs(dy) > 0.5) {
+        this.map._rawPanBy(L.point(0, dy));
+      }
+    } finally {
+      this._clampingVertical = false;
+    }
+  }
+
+  _initVerticalDragLimit() {
+    const draggable = this.map.dragging && this.map.dragging._draggable;
+    if (!draggable) return;
+    draggable.on('predrag', () => {
+      const zoom = this.map.getZoom();
+      const halfH = this.map.getSize().y * 0.5;
+      const originY = this.map.getPixelOrigin().y;
+      const { minY, maxY } = this._verticalCenterBoundsPx(zoom);
+      const proposedCenterY = originY + halfH - draggable._newPos.y;
+      if (proposedCenterY < minY) {
+        draggable._newPos.y = originY + halfH - minY;
+      } else if (proposedCenterY > maxY) {
+        draggable._newPos.y = originY + halfH - maxY;
+      }
+    });
+  }
+
+  _stopWalkFollow() {
+    this._walkFollowActive = false;
+    if (this._walkDidStartMove) {
+      this._walkDidStartMove = false;
+      L.DomUtil.removeClass(this.map._mapPane, 'leaflet-pan-anim');
+      this.map.fire('moveend');
+    }
   }
 
   _cancelSmoothWheel() {
@@ -241,6 +330,7 @@ class AncientIndiaMapEngine {
 
       const w = this._wheel;
       const map = this.map;
+      this._stopWalkFollow();
       map._stop();
 
       const rawDelta = L.DomEvent.getWheelDelta(ev);
@@ -279,9 +369,10 @@ class AncientIndiaMapEngine {
 
       if (Math.abs(diff) < 0.0015) {
         w.currentZoom = w.targetZoom;
-        const finalCenter = w.anchorLatLng
+        const rawFinal = w.anchorLatLng
           ? map.unproject(map.project(w.anchorLatLng, w.currentZoom).subtract(w.centerOffset), w.currentZoom)
           : map.getCenter();
+        const finalCenter = this._clampLatLngVertically(rawFinal, w.currentZoom);
         if (!w.moved) {
           map._moveStart(true, false);
           w.moved = true;
@@ -294,9 +385,10 @@ class AncientIndiaMapEngine {
       }
 
       w.currentZoom += diff * alpha;
-      const nextCenter = w.anchorLatLng
+      const rawNext = w.anchorLatLng
         ? map.unproject(map.project(w.anchorLatLng, w.currentZoom).subtract(w.centerOffset), w.currentZoom)
         : map.getCenter();
+      const nextCenter = this._clampLatLngVertically(rawNext, w.currentZoom);
 
       if (!w.moved) {
         map._moveStart(true, false);
@@ -333,7 +425,8 @@ class AncientIndiaMapEngine {
   renderBaseVectorData(bundle) {
     this._baseData = bundle;
     this.zoomMarkers = [];
-    const { landmasses, polities, rivers, routes, places, physicalFeatures = [] } = bundle;
+    const { landmasses, polities, rivers, routes, places, stops = [], physicalFeatures = [] } = bundle;
+    this._buildTimelineLegs(stops);
     this._renderBathymetry(physicalFeatures);
     this._renderLandmasses(landmasses);
     this._renderElevationAndWater(physicalFeatures);
@@ -362,6 +455,15 @@ class AncientIndiaMapEngine {
     };
   }
 
+  _addWrappedGeoJson(geojson, geoOptions, targetGroup, offsets = WORLD_WRAP_OFFSETS) {
+    for (const lngOffset of offsets) {
+      L.geoJSON(geojson, {
+        ...geoOptions,
+        coordsToLatLng: (coords) => L.latLng(coords[1], coords[0] + lngOffset),
+      }).addTo(targetGroup);
+    }
+  }
+
   _renderBathymetry(physicalFeatures) {
     this.bathymetryGroup.clearLayers();
     const pal = this._palette();
@@ -375,7 +477,7 @@ class AncientIndiaMapEngine {
 
     for (const [depth, geoms] of byDepth.entries()) {
       if (!geoms.length) continue;
-      L.geoJSON(this._asFeatureCollection(geoms), {
+      this._addWrappedGeoJson(this._asFeatureCollection(geoms), {
         pane: 'bathymetryPane',
         renderer: this.bathymetryRenderer,
         smoothFactor: 2.2,
@@ -386,7 +488,7 @@ class AncientIndiaMapEngine {
           fillColor: pal.bathymetry[depth] || pal.bathymetry[200],
           fillOpacity: 0.85,
         },
-      }).addTo(this.bathymetryGroup);
+      }, this.bathymetryGroup);
     }
   }
 
@@ -410,7 +512,7 @@ class AncientIndiaMapEngine {
       if (!geoms.length) continue;
       const fc = this._asFeatureCollection(geoms);
       // Soft engraved shoreline halo beneath main landmass polygon
-      L.geoJSON(fc, {
+      this._addWrappedGeoJson(fc, {
         pane: 'landmassPane',
         renderer: this.landmassRenderer,
         smoothFactor: isWorld ? 1.8 : 1.4,
@@ -421,9 +523,9 @@ class AncientIndiaMapEngine {
           opacity: isWorld ? 0.16 : 0.22,
           fill: false,
         },
-      }).addTo(target);
+      }, target);
 
-      L.geoJSON(fc, {
+      this._addWrappedGeoJson(fc, {
         pane: 'landmassPane',
         renderer: this.landmassRenderer,
         smoothFactor: isWorld ? 1.8 : 1.4,
@@ -434,7 +536,7 @@ class AncientIndiaMapEngine {
           fillColor: pal.landFill,
           fillOpacity: 1,
         },
-      }).addTo(target);
+      }, target);
     }
   }
 
@@ -448,7 +550,7 @@ class AncientIndiaMapEngine {
 
     for (const b of bands) {
       const m = Number(this._parsedProps(b).elevation_m || 200);
-      L.geoJSON({ type: 'Feature', geometry: this._parsedGeom(b), properties: {} }, {
+      this._addWrappedGeoJson({ type: 'Feature', geometry: this._parsedGeom(b), properties: {} }, {
         pane: 'elevationPane',
         renderer: this.elevationRenderer,
         smoothFactor: 2.2,
@@ -460,12 +562,12 @@ class AncientIndiaMapEngine {
           fillColor: pal.elevColors[m] || pal.landFill,
           fillOpacity: 0.92,
         },
-      }).addTo(this.elevationGroup);
+      }, this.elevationGroup);
     }
 
     const glacierGeoms = physicalFeatures.filter((f) => f.layer === 'glacier').map((f) => this._parsedGeom(f));
     if (glacierGeoms.length) {
-      L.geoJSON(this._asFeatureCollection(glacierGeoms), {
+      this._addWrappedGeoJson(this._asFeatureCollection(glacierGeoms), {
         pane: 'elevationPane',
         renderer: this.elevationRenderer,
         smoothFactor: 1.8,
@@ -476,12 +578,12 @@ class AncientIndiaMapEngine {
           fillColor: pal.glacierFill,
           fillOpacity: 0.92,
         },
-      }).addTo(this.elevationGroup);
+      }, this.elevationGroup);
     }
 
     const lakeGeoms = physicalFeatures.filter((f) => f.layer === 'lake').map((f) => this._parsedGeom(f));
     if (lakeGeoms.length) {
-      L.geoJSON(this._asFeatureCollection(lakeGeoms), {
+      this._addWrappedGeoJson(this._asFeatureCollection(lakeGeoms), {
         pane: 'elevationPane',
         renderer: this.elevationRenderer,
         smoothFactor: 1.6,
@@ -492,7 +594,7 @@ class AncientIndiaMapEngine {
           fillColor: pal.lakeFill,
           fillOpacity: 0.9,
         },
-      }).addTo(this.elevationGroup);
+      }, this.elevationGroup);
     }
   }
 
@@ -504,9 +606,9 @@ class AncientIndiaMapEngine {
     // 1. Batched 10-degree cartographic graticule + coordinate degree markers
     const gratLines = [];
     for (let lat = -60; lat <= 70; lat += 10) {
-      if (lat !== 0) gratLines.push([[lat, -180], [lat, 180]]);
+      if (lat !== 0) gratLines.push([[lat, -900], [lat, 900]]);
     }
-    for (let lng = -180; lng <= 180; lng += 10) {
+    for (let lng = -900; lng <= 900; lng += 10) {
       gratLines.push([[-75, lng], [80, lng]]);
     }
     L.polyline(gratLines, {
@@ -518,7 +620,7 @@ class AncientIndiaMapEngine {
       dashArray: '2 6',
       interactive: false,
     }).addTo(this.atlasOverlayGroup);
-    L.polyline([[0, -180], [0, 180]], {
+    L.polyline([[0, -900], [0, 900]], {
       pane: 'atlasOverlayPane',
       renderer: this.atlasCanvasRenderer,
       smoothFactor: 0,
@@ -808,33 +910,181 @@ class AncientIndiaMapEngine {
     }
   }
 
+  _corridorKey(a, b) {
+    const kA = `${Number(a.lat).toFixed(2)},${Number(a.lng).toFixed(2)}`;
+    const kB = `${Number(b.lat).toFixed(2)},${Number(b.lng).toFixed(2)}`;
+    return kA < kB ? `${kA}|${kB}` : `${kB}|${kA}`;
+  }
+
+  _nextCorridorBend(a, b, corridorCount) {
+    const pairKey = this._corridorKey(a, b);
+    const seen = corridorCount.get(pairKey) || 0;
+    corridorCount.set(pairKey, seen + 1);
+    return seen === 0 ? 0.04 : ((seen % 2 === 1 ? -1 : 1) * (0.06 + Math.ceil(seen / 2) * 0.055));
+  }
+
+  _curvePointSequence(points, corridorCount, steps = 24) {
+    const coords = [];
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1];
+      const b = points[i];
+      const bendScale = this._nextCorridorBend(a, b, corridorCount);
+      const segPts = this._sampleCurvedLeg(a, b, bendScale, steps);
+      if (coords.length) coords.push(...segPts.slice(1));
+      else coords.push(...segPts);
+    }
+    return coords;
+  }
+
+  _buildTimelineLegs(stops) {
+    this._corridorCount = new Map();
+    this._timelineLegs = [];
+    const validStops = (stops || []).filter((s) => s.lat != null && s.lng != null);
+    for (let i = 1; i < validStops.length; i++) {
+      const a = validStops[i - 1];
+      const b = validStops[i];
+      const bendScale = this._nextCorridorBend(a, b, this._corridorCount);
+      this._timelineLegs.push({
+        fromStop: a,
+        toStop: b,
+        phaseSlug: b.phase_slug,
+        bendScale,
+        pts: this._sampleCurvedLeg(a, b, bendScale, 24),
+      });
+    }
+  }
+
+  _trailStyle() {
+    const pal = this._palette();
+    return {
+      pane: 'routesPane',
+      renderer: this.routesRenderer,
+      color: pal.pastTrail,
+      weight: 2.6,
+      opacity: 0.46,
+      dashArray: '1 7',
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false,
+    };
+  }
+
+  _routeDefaultStyle(rt) {
+    const isBuddha = Boolean(rt.is_buddha_journey);
+    return {
+      pane: 'routesPane',
+      renderer: this.routesRenderer,
+      color: isBuddha ? this._palette().pastTrail : (rt.color || '#b45309'),
+      weight: isBuddha ? 2.6 : 2.2,
+      opacity: isBuddha ? 0.46 : 0.48,
+      dashArray: isBuddha ? '1 7' : '1 8',
+      lineCap: 'round',
+      lineJoin: 'round',
+    };
+  }
+
+  _joinLegCoords(legs) {
+    const coords = [];
+    for (const leg of legs) {
+      if (coords.length) coords.push(...leg.pts.slice(1));
+      else coords.push(...leg.pts);
+    }
+    return coords;
+  }
+
+  _buddhaRouteCoordsFromTimeline(rt) {
+    if (!this._timelineLegs.length) return null;
+    let matching = [];
+    if (rt.slug === 'veranja_to_vesali_return_route') {
+      const veranjaSlugs = new Set(['veranja', 'soreyya', 'sankassa', 'kannakujja', 'payagapatitthana']);
+      matching = this._timelineLegs.filter(
+        (l) => l.phaseSlug === 'wandering_ministry'
+          && veranjaSlugs.has(l.fromStop.place_slug)
+          && veranjaSlugs.has(l.toStop.place_slug)
+      );
+    } else if (rt.phase_slug) {
+      matching = this._timelineLegs.filter((l) => l.phaseSlug === rt.phase_slug);
+    }
+    if (!matching.length) return null;
+    return this._joinLegCoords(matching);
+  }
+
+  _curvedGeoJsonLatLngs(geom) {
+    const toPts = (ring) => ring.map(([lng, lat]) => ({ lat: Number(lat), lng: Number(lng) }));
+    if (geom.type === 'LineString') {
+      return this._curvePointSequence(toPts(geom.coordinates || []), this._corridorCount, 24);
+    }
+    if (geom.type === 'MultiLineString') {
+      return (geom.coordinates || [])
+        .map((line) => this._curvePointSequence(toPts(line), this._corridorCount, 24))
+        .filter((seg) => seg.length >= 2);
+    }
+    return [];
+  }
+
+  _syncRoutesGroup() {
+    this.routesGroup.clearLayers();
+    this._unwalkedTimelineLayer = null;
+
+    if (this._highlightedRouteSlug) {
+      if (this.map.hasLayer(this.trailGroup)) {
+        this.map.removeLayer(this.trailGroup);
+      }
+      for (const [slug, lyr] of this.routeLayers.entries()) {
+        if (slug !== this._highlightedRouteSlug) continue;
+        const rt = this.routeMeta.get(slug);
+        lyr.setStyle({
+          color: rt?.color || this._palette().pastTrail,
+          weight: 4.4,
+          opacity: 0.96,
+          lineCap: 'round',
+          lineJoin: 'round',
+        });
+        lyr.addTo(this.routesGroup);
+      }
+      return;
+    }
+
+    if (!this.map.hasLayer(this.trailGroup)) {
+      this.trailGroup.addTo(this.map);
+    }
+
+    const remainingLegs = this._timelineLegs.slice(this._walkedLegCount);
+    const remainingCoords = this._joinLegCoords(remainingLegs);
+    if (remainingCoords.length >= 2) {
+      this._unwalkedTimelineLayer = L.polyline(remainingCoords, this._trailStyle()).addTo(this.routesGroup);
+    }
+
+    for (const [slug, lyr] of this.routeLayers.entries()) {
+      const rt = this.routeMeta.get(slug);
+      if (rt && !rt.is_buddha_journey) {
+        lyr.setStyle(this._routeDefaultStyle(rt));
+        lyr.addTo(this.routesGroup);
+      }
+    }
+  }
+
   _renderRoutes(routes) {
     this.routesGroup.clearLayers();
     this.routeLayers.clear();
+    this.routeMeta.clear();
     for (const rt of routes) {
-      const geom = JSON.parse(rt.geometry_json);
       const isBuddha = Boolean(rt.is_buddha_journey);
-      const layer = L.geoJSON({ type: 'Feature', geometry: geom, properties: rt }, {
-        pane: 'routesPane',
-        renderer: this.routesRenderer,
-        style: {
-          color: rt.color || '#b45309',
-          weight: isBuddha ? 2.8 : 2.1,
-          opacity: isBuddha ? 0.65 : 0.44,
-          dashArray: isBuddha ? '1 7' : '1 9',
-          lineCap: 'round',
-          lineJoin: 'round',
-        },
-        onEachFeature: (_feat, lyr) => {
-          lyr.bindTooltip(rt.name, { sticky: true, className: 'place-tooltip' });
-          lyr.on('click', (ev) => {
-            L.DomEvent.stopPropagation(ev);
-            if (this.callbacks.onSelectRoute) this.callbacks.onSelectRoute(rt);
-          });
-        },
-      }).addTo(this.routesGroup);
+      const latLngs = isBuddha
+        ? (this._buddhaRouteCoordsFromTimeline(rt) || this._curvedGeoJsonLatLngs(JSON.parse(rt.geometry_json)))
+        : this._curvedGeoJsonLatLngs(JSON.parse(rt.geometry_json));
+      if (!latLngs || !latLngs.length) continue;
+
+      const layer = L.polyline(latLngs, this._routeDefaultStyle(rt));
+      layer.bindTooltip(rt.name, { sticky: true, className: 'place-tooltip' });
+      layer.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        if (this.callbacks.onSelectRoute) this.callbacks.onSelectRoute(rt);
+      });
       this.routeLayers.set(rt.slug, layer);
+      this.routeMeta.set(rt.slug, rt);
     }
+    this._syncRoutesGroup();
   }
 
   _markerStyle(place, zoom = 6) {
@@ -973,6 +1223,10 @@ class AncientIndiaMapEngine {
     if (!grp) return;
     if (visible && !this.map.hasLayer(grp)) grp.addTo(this.map);
     else if (!visible && this.map.hasLayer(grp)) this.map.removeLayer(grp);
+    if (layerKey === 'routes' && !visible && this._highlightedRouteSlug) {
+      this._highlightedRouteSlug = null;
+      this._syncRoutesGroup();
+    }
   }
 
   filterPlaceMarkers(visibleSlugsSet) {
@@ -1017,26 +1271,30 @@ class AncientIndiaMapEngine {
       window.cancelAnimationFrame(this.walkAnimFrame);
       this.walkAnimFrame = null;
     }
+    this._stopWalkFollow();
   }
 
   highlightStopTrail(stopsUpToCurrent, options = {}) {
     this._lastStopsTrail = stopsUpToCurrent;
     this._cancelWalkAnimation();
+    this._highlightedRouteSlug = null;
     this.trailGroup.clearLayers();
     if (!stopsUpToCurrent || stopsUpToCurrent.length < 2) {
-      return { walkDurationMs: 0, didAnimate: false };
+      this._walkedLegCount = 0;
+      this._syncRoutesGroup();
+      return { walkDurationMs: 0, didAnimate: false, didFollowCamera: false };
     }
 
     const validStops = stopsUpToCurrent.filter((s) => s.lat != null && s.lng != null);
     if (validStops.length < 2) {
-      return { walkDurationMs: 0, didAnimate: false };
+      this._walkedLegCount = 0;
+      this._syncRoutesGroup();
+      return { walkDurationMs: 0, didAnimate: false, didFollowCamera: false };
     }
 
     const pal = this._palette();
     const current = validStops[validStops.length - 1];
     const fromStop = validStops[validStops.length - 2];
-    const isUncertain = current.sequence_certainty === 'uncertain_dry_season_order';
-    const currentDash = isUncertain ? '1 9' : '1 7';
     const phaseColor = current.phase_color || pal.activePulseFallback;
 
     const distDeg = Math.hypot(current.lat - fromStop.lat, current.lng - fromStop.lng);
@@ -1044,81 +1302,49 @@ class AncientIndiaMapEngine {
     const speed = Number(options.speed || 1);
     const shouldAnimate = !options.instant && hasMovement;
     const walkDurationMs = shouldAnimate
-      ? Math.round(Math.min(1650, Math.max(850, 760 + distDeg * 240)) / speed)
+      ? Math.round(Math.min(2200, Math.max(850, 760 + distDeg * 240)) / speed)
       : (options.animateWalk ? Math.round(350 / speed) : 0);
 
-    // Precompute curved geometry for each leg, separating overlapping repeat corridors
-    const corridorCount = new Map();
-    const legs = [];
-    for (let i = 1; i < validStops.length; i++) {
-      const a = validStops[i - 1];
-      const b = validStops[i];
-      const keyA = a.place_slug || `${a.lat.toFixed(2)},${a.lng.toFixed(2)}`;
-      const keyB = b.place_slug || `${b.lat.toFixed(2)},${b.lng.toFixed(2)}`;
-      const pairKey = keyA < keyB ? `${keyA}|${keyB}` : `${keyB}|${keyA}`;
-      const seen = corridorCount.get(pairKey) || 0;
-      corridorCount.set(pairKey, seen + 1);
-      const bendScale = seen === 0 ? 0.04 : ((seen % 2 === 1 ? -1 : 1) * (0.06 + Math.ceil(seen / 2) * 0.055));
-      legs.push({
-        phaseSlug: b.phase_slug,
-        pts: this._sampleCurvedLeg(a, b, bendScale, 24),
-      });
-    }
+    const legCount = validStops.length - 1;
+    const matchesPrecomputed =
+      legCount <= this._timelineLegs.length &&
+      this._timelineLegs[legCount - 1]?.toStop?.slug === current.slug;
 
-    const staticLegLimit = shouldAnimate ? legs.length - 1 : legs.length;
-    const priorCoords = [];
-    const currentPhaseStaticCoords = [];
-    for (let i = 0; i < staticLegLimit; i++) {
-      const leg = legs[i];
-      const target = leg.phaseSlug !== current.phase_slug ? priorCoords : currentPhaseStaticCoords;
-      if (target.length) {
-        target.push(...leg.pts.slice(1));
-      } else {
-        target.push(...leg.pts);
+    let legs;
+    if (matchesPrecomputed) {
+      legs = this._timelineLegs.slice(0, legCount);
+      this._walkedLegCount = legCount;
+    } else {
+      const localCount = new Map();
+      legs = [];
+      for (let i = 1; i < validStops.length; i++) {
+        const a = validStops[i - 1];
+        const b = validStops[i];
+        const bendScale = this._nextCorridorBend(a, b, localCount);
+        legs.push({
+          fromStop: a,
+          toStop: b,
+          bendScale,
+          pts: this._sampleCurvedLeg(a, b, bendScale, 24),
+        });
       }
+      this._walkedLegCount = 0;
+    }
+    this._syncRoutesGroup();
+
+    const trailStyle = this._trailStyle();
+    const staticLegLimit = shouldAnimate ? legs.length - 1 : legs.length;
+    const trailCoords = this._joinLegCoords(legs.slice(0, staticLegLimit));
+
+    if (trailCoords.length >= 2) {
+      L.polyline(trailCoords, trailStyle).addTo(this.trailGroup);
     }
 
-    if (priorCoords.length >= 2) {
-      L.polyline(priorCoords, {
-        pane: 'routesPane',
-        renderer: this.routesRenderer,
-        color: pal.pastTrail,
-        weight: 2.6,
-        opacity: 0.46,
-        dashArray: '1 7',
-        lineCap: 'round',
-        lineJoin: 'round',
-        interactive: false,
-      }).addTo(this.trailGroup);
-    }
-
-    if (currentPhaseStaticCoords.length >= 2) {
-      L.polyline(currentPhaseStaticCoords, {
-        pane: 'routesPane',
-        renderer: this.routesRenderer,
-        color: phaseColor,
-        weight: 3.6,
-        opacity: 0.92,
-        dashArray: currentDash,
-        lineCap: 'round',
-        lineJoin: 'round',
-        interactive: false,
-      }).addTo(this.trailGroup);
-    }
-
+    let didFollowCamera = false;
     if (shouldAnimate) {
-      const legPts = legs[legs.length - 1].pts;
-      const legLine = L.polyline([legPts[0], legPts[0]], {
-        pane: 'routesPane',
-        renderer: this.routesRenderer,
-        color: phaseColor,
-        weight: 3.8,
-        opacity: 0.96,
-        dashArray: currentDash,
-        lineCap: 'round',
-        lineJoin: 'round',
-        interactive: false,
-      }).addTo(this.trailGroup);
+      const activeLeg = legs[legs.length - 1];
+      const legPts = this._sampleCurvedLeg(activeLeg.fromStop, activeLeg.toStop, activeLeg.bendScale, 40);
+      const legLine = L.polyline([legPts[0], legPts[0]], trailStyle).addTo(this.trailGroup);
 
       const travelerMarker = L.marker(legPts[0], {
         pane: 'placesPane',
@@ -1130,6 +1356,25 @@ class AncientIndiaMapEngine {
           iconAnchor: [11, 11],
         }),
       }).addTo(this.trailGroup);
+
+      didFollowCamera = options.followWalk !== false && this.map.getZoom() >= 4;
+      this._walkFollowActive = didFollowCamera;
+      let followZoom = null;
+      let initialOffsetPx = null;
+      let initialOffsetDist = 0;
+      let lastRedrawCenterPx = null;
+
+      if (didFollowCamera) {
+        this._cancelSmoothWheel();
+        this.map._stop();
+        followZoom = this.map.getZoom();
+        const startCenterPx = this.map.project(this.map.getCenter(), followZoom);
+        const legStartTarget = this._viewportOffsetLatLng(legPts[0][0], legPts[0][1], followZoom);
+        const legStartTargetPx = this.map.project(legStartTarget, followZoom);
+        initialOffsetPx = startCenterPx.subtract(legStartTargetPx);
+        initialOffsetDist = Math.hypot(initialOffsetPx.x, initialOffsetPx.y);
+        lastRedrawCenterPx = startCenterPx;
+      }
 
       const startTime = performance.now();
       const maxSeg = legPts.length - 1;
@@ -1151,10 +1396,47 @@ class AncientIndiaMapEngine {
         legLine.setLatLngs(partial);
         travelerMarker.setLatLng([curLat, curLng]);
 
+        if (this._walkFollowActive) {
+          const dotTarget = this._viewportOffsetLatLng(curLat, curLng, followZoom);
+          const dotTargetPx = this.map.project(dotTarget, followZoom);
+          const catchUpRaw = initialOffsetDist > 220 ? rawT : Math.min(1, rawT / 0.55);
+          const catchUpEase = 0.5 - 0.5 * Math.cos(Math.PI * catchUpRaw);
+          const desiredCenterPx = dotTargetPx.add(initialOffsetPx.multiplyBy(1 - catchUpEase));
+          const currentCenterPx = this.map.project(this.map.getCenter(), followZoom);
+          const deltaPx = desiredCenterPx.subtract(currentCenterPx);
+
+          if (!this._walkDidStartMove) {
+            L.DomUtil.addClass(this.map._mapPane, 'leaflet-pan-anim');
+            this.map.fire('movestart');
+            this._walkDidStartMove = true;
+          }
+          if (Math.abs(deltaPx.x) > 0.01 || Math.abs(deltaPx.y) > 0.01) {
+            this.map._rawPanBy(deltaPx);
+            this.map.fire('move');
+          }
+
+          const mapSize = this.map.getSize();
+          const shiftSinceRedraw = desiredCenterPx.subtract(lastRedrawCenterPx);
+          if (
+            Math.abs(shiftSinceRedraw.x) >= mapSize.x * 0.55 ||
+            Math.abs(shiftSinceRedraw.y) >= mapSize.y * 0.55
+          ) {
+            this.map.fire('moveend');
+            lastRedrawCenterPx = desiredCenterPx;
+            if (rawT < 1) {
+              this.map.fire('movestart');
+            } else {
+              L.DomUtil.removeClass(this.map._mapPane, 'leaflet-pan-anim');
+              this._walkDidStartMove = false;
+            }
+          }
+        }
+
         if (rawT < 1) {
           this.walkAnimFrame = window.requestAnimationFrame(tick);
         } else {
           this.walkAnimFrame = null;
+          this._stopWalkFollow();
           if (this.trailGroup.hasLayer(travelerMarker)) {
             this.trailGroup.removeLayer(travelerMarker);
           }
@@ -1166,7 +1448,7 @@ class AncientIndiaMapEngine {
       this.walkAnimFrame = window.requestAnimationFrame(tick);
     }
 
-    return { walkDurationMs, didAnimate: shouldAnimate };
+    return { walkDurationMs, didAnimate: shouldAnimate, didFollowCamera };
   }
 
   _viewportOffsetLatLng(lat, lng, zoom) {
@@ -1180,13 +1462,13 @@ class AncientIndiaMapEngine {
 
   focusLocation(lat, lng, label, color = '#b45309', zoom = null, slug = null, motion = {}) {
     this._cancelSmoothWheel();
-    if (!motion.smoothPan) this._cancelWalkAnimation();
+    if (!motion.smoothPan && !motion.followWalk) this._cancelWalkAnimation();
     this.activePlaceSlug = slug;
     this._refreshZoomVisibility();
     this.activeGroup.clearLayers();
     if (lat == null || lng == null) return;
 
-    const approachingClass = motion.smoothPan ? ' is-approaching' : '';
+    const approachingClass = (motion.smoothPan || motion.followWalk) ? ' is-approaching' : '';
     const pulseIcon = L.divIcon({
       className: '',
       html: `<div class="active-pulse-marker${approachingClass}" style="width:18px;height:18px;background:${color};border:2.5px solid #fff;"></div>`,
@@ -1196,6 +1478,10 @@ class AncientIndiaMapEngine {
     const m = L.marker([lat, lng], { pane: 'placesPane', icon: pulseIcon, interactive: false }).addTo(this.activeGroup);
     if (label) {
       m.bindTooltip(label, { permanent: false, direction: 'top', className: 'place-tooltip' });
+    }
+
+    if (motion.followWalk && this._walkFollowActive && zoom == null) {
+      return;
     }
 
     const currentZoom = this.map.getZoom();
@@ -1216,45 +1502,32 @@ class AncientIndiaMapEngine {
   highlightRoute(routeSlug) {
     this._cancelSmoothWheel();
     this._cancelWalkAnimation();
+    this._highlightedRouteSlug = routeSlug;
     this.setLayerVisibility('routes', true);
     const btn = document.getElementById('toggle-routes');
     if (btn) btn.classList.add('active');
-    for (const [slug, lyr] of this.routeLayers.entries()) {
-      const active = slug === routeSlug;
-      lyr.setStyle({
-        weight: active ? 4.4 : 1.8,
-        opacity: active ? 0.96 : 0.24,
-        lineCap: 'round',
-        lineJoin: 'round',
-      });
-      if (active) {
-        this.map.fitBounds(lyr.getBounds(), { paddingTopLeft: [30, 50], paddingBottomRight: [380, 40], maxZoom: 8 });
-      }
+    this._syncRoutesGroup();
+    const activeLayer = this.routeLayers.get(routeSlug);
+    if (activeLayer) {
+      this.map.fitBounds(activeLayer.getBounds(), { paddingTopLeft: [30, 50], paddingBottomRight: [380, 40], maxZoom: 8 });
     }
   }
 
-  resetRouteHighlight(routes) {
-    for (const rt of routes) {
-      const lyr = this.routeLayers.get(rt.slug);
-      if (!lyr) continue;
-      const isBuddha = Boolean(rt.is_buddha_journey);
-      lyr.setStyle({
-        weight: isBuddha ? 2.8 : 2.1,
-        opacity: isBuddha ? 0.65 : 0.44,
-        dashArray: isBuddha ? '1 7' : '1 9',
-        lineCap: 'round',
-        lineJoin: 'round',
-      });
-    }
+  resetRouteHighlight(_routes) {
+    if (!this._highlightedRouteSlug) return;
+    this._highlightedRouteSlug = null;
+    this._syncRoutesGroup();
   }
 
   fitMiddleCountry() {
     this._cancelSmoothWheel();
+    this._stopWalkFollow();
     this.map.fitBounds(this.middleBounds, { paddingTopLeft: [30, 50], paddingBottomRight: [370, 30] });
   }
 
   fitAllIndia() {
     this._cancelSmoothWheel();
+    this._stopWalkFollow();
     if (this.allPlacesBounds) {
       this.map.fitBounds(this.allPlacesBounds, { paddingTopLeft: [30, 50], paddingBottomRight: [370, 30] });
     }
@@ -1262,6 +1535,7 @@ class AncientIndiaMapEngine {
 
   fitWorld() {
     this._cancelSmoothWheel();
+    this._stopWalkFollow();
     this.map.setView([20, 45], 2);
   }
 }

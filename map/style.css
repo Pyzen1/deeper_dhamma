@@ -622,6 +622,7 @@ body.manuscript-theme #map-canvas {
 .leaflet-terrain-pane {
   filter: brightness(0.68) contrast(1.16) saturate(0.95);
   transition: filter 0.25s ease;
+  will-change: transform;
 }
 
 body.manuscript-theme .leaflet-terrain-pane {
