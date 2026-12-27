@@ -137,11 +137,14 @@ class DetailPanel {
   }
 
   _ddSearchUrl(query) {
+    const rt = (typeof window !== 'undefined' && window.__OFFLINE_RUNTIME__) || null;
     const cfg = window.__SITE_CONFIG__ || {};
     const isLocal = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
-    const base = (isLocal && cfg.localDdPort)
-      ? `${location.protocol}//${location.hostname}:${cfg.localDdPort}/`
-      : (cfg.ddUrl || 'https://dd.deeperdhamma.com/');
+    const base = (rt && rt.ddUrl)
+      ? rt.ddUrl
+      : (isLocal && cfg.localDdPort)
+        ? `${location.protocol}//${location.hostname}:${cfg.localDdPort}/`
+        : (cfg.ddUrl || 'https://dd.deeperdhamma.com/');
     return `${base}#search?q=${encodeURIComponent(query)}`;
   }
 

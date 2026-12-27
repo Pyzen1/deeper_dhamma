@@ -127,7 +127,12 @@ class WasmDatabaseClient {
           this._handleWorkerFailure('Database worker communication failed. Tap Retry or Reset Cache.');
         };
 
-        this.send('init', { manifestUrl: './db_manifest.json', dbUrl: './dhamma_web.db' })
+        const offlineLocal = Boolean(
+          typeof window !== 'undefined' &&
+          window.__OFFLINE_RUNTIME__ &&
+          window.__OFFLINE_RUNTIME__.offlineLocal
+        );
+        this.send('init', { manifestUrl: './db_manifest.json', dbUrl: './dhamma_web.db', offlineLocal })
           .then((res) => {
             console.log('[WASM Client] SQLite WASM Worker initialized successfully:', res);
             resolve(true);

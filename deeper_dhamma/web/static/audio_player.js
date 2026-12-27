@@ -20,6 +20,7 @@
     updateActiveCompanionTerm,
   } = DD;
   const updateHeaderPlayButton = (...args) => DD.updateHeaderPlayButton(...args);
+  const showToast = (...args) => (typeof DD.showToast === 'function' ? DD.showToast(...args) : undefined);
 
   // ==========================================================================
   // Audio Player Engine (Cross-Browser VBR Neutralized & Podbean CDN Streaming)
@@ -231,6 +232,14 @@
         window.WordSync._awaitingInitialSeek = false;
         window.WordSync._pendingProgrammaticSeek = false;
         window.WordSync._syncPhase = 'idle';
+        const isOfflineLocal = Boolean(
+          typeof window !== 'undefined' &&
+          window.__OFFLINE_RUNTIME__ &&
+          window.__OFFLINE_RUNTIME__.offlineLocal
+        );
+        if (isOfflineLocal || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+          showToast('Audio streaming requires an internet connection. Transcripts, search, lexicon, and map work 100% offline.');
+        }
       }
     });
 
@@ -693,6 +702,10 @@
   function playAudioSegment({ episode_id, media_url, title, teacher, start_sec, word_id = null, companion_idx = -1 }) {
     if (!media_url) {
       alert('Podbean CDN streaming URL is not available for this talk.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      showToast('Audio streaming requires an internet connection. Transcripts, search, lexicon, and map work 100% offline.');
       return;
     }
 

@@ -60,23 +60,41 @@
     if (metaTheme) metaTheme.setAttribute('content', isLight ? '#f4ecda' : '#0b1120');
   }
 
-  // Wire Portal link in local multi-site preview
+  // Wire Portal link in offline local or local multi-site preview
   (function wirePortalLink() {
+    const rt = (typeof window !== 'undefined' && window.__OFFLINE_RUNTIME__) || null;
     const cfg = window.__SITE_CONFIG__ || {};
     const portalLink = document.getElementById('portal-nav-link');
     const isLocal = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
-    if (portalLink && isLocal && cfg.localPortalPort) {
+    if (portalLink && rt && rt.portalUrl) {
+      portalLink.href = rt.portalUrl;
+    } else if (portalLink && isLocal && cfg.localPortalPort) {
       portalLink.href = `${location.protocol}//${location.hostname}:${cfg.localPortalPort}/`;
     } else if (portalLink && cfg.portalUrl) {
       portalLink.href = cfg.portalUrl;
     }
   })();
 
-  // Register offline Service Worker
+  // Register offline Service Worker (skip when running from local offline bundle)
+  const isOfflineLocal = Boolean(
+    typeof window !== 'undefined' &&
+    window.__OFFLINE_RUNTIME__ &&
+    window.__OFFLINE_RUNTIME__.offlineLocal
+  );
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./svc_worker.js').catch((err) => {
-      console.warn('[Map SW] Registration failed:', err);
-    });
+    if (isOfflineLocal) {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((reg) => { reg.unregister(); });
+      }).catch(() => {});
+    } else {
+      navigator.serviceWorker.register('./svc_worker.js').catch((err) => {
+        console.warn('[Map SW] Registration failed:', err);
+      });
+    }
+  }
+  if (isOfflineLocal) {
+    const offlineBadge = document.getElementById('offline-badge');
+    if (offlineBadge) offlineBadge.textContent = 'Offline Local App';
   }
 
   const dbClient = new MapDatabaseClient();
@@ -444,6 +462,8 @@
         onSelectPolity: (po) => detailPanel.showPolity(po),
         onSelectRoute: (rt) => selectRoute(rt),
       }).init();
+      const terrainBtn = document.getElementById('toggle-terrain');
+      if (terrainBtn) terrainBtn.classList.toggle('active', Boolean(mapEngine.layerState.terrain));
 
       let savedStyle = 'manuscript';
       try {

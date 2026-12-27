@@ -684,17 +684,31 @@ def test_cli_web_site_routing_and_deploy_guard(tmp_path):
     """Verifies --site dd|bp|map|portal|all routing and refuses --site all --deploy --remote."""
     with patch("deeper_dhamma.export_web.export_static_site") as mock_export, \
          patch("deeper_dhamma.export_web.export_map_site") as mock_map, \
-         patch("deeper_dhamma.export_web.export_portal_site") as mock_portal:
+         patch("deeper_dhamma.export_web.export_portal_site") as mock_portal, \
+         patch("deeper_dhamma.offline_bundle.build_offline_bundle") as mock_offline_build:
         main(["web", "--site", "all", "--build", "--output-dir", str(tmp_path)])
         assert mock_export.call_count == 2
         mock_export.assert_any_call(output_dir=tmp_path / "dd", site="dd")
         mock_export.assert_any_call(output_dir=tmp_path / "bp", site="bp")
         mock_map.assert_called_once_with(output_dir=tmp_path / "map")
-        mock_portal.assert_called_once_with(
+        assert mock_portal.call_count == 2
+        mock_portal.assert_any_call(
             output_dir=tmp_path / "portal",
             dd_dir=tmp_path / "dd",
             bp_dir=tmp_path / "bp",
             map_dir=tmp_path / "map",
+        )
+        mock_offline_build.assert_called_once_with(
+            dist_sites_dir=tmp_path,
+            output_dir=tmp_path / "_offline",
+            skip_site_build=True,
+        )
+        mock_portal.assert_called_with(
+            output_dir=tmp_path / "portal",
+            dd_dir=tmp_path / "dd",
+            bp_dir=tmp_path / "bp",
+            map_dir=tmp_path / "map",
+            offline_manifest_path=tmp_path / "_offline" / "offline_manifest.json",
         )
 
     with patch("deeper_dhamma.export_web.run_multi_site_preview") as mock_multi:
@@ -717,22 +731,39 @@ def test_cli_web_site_routing_and_deploy_guard(tmp_path):
             site="portal",
         )
 
+    deploy_order = []
     with patch("deeper_dhamma.export_web.export_static_site") as mock_export, \
          patch("deeper_dhamma.export_web.export_map_site") as mock_map, \
          patch("deeper_dhamma.export_web.export_portal_site") as mock_portal, \
-         patch("deeper_dhamma.export_web.deploy_to_github_pages") as mock_deploy:
+         patch("deeper_dhamma.offline_bundle.build_offline_bundle") as mock_offline_build, \
+         patch(
+             "deeper_dhamma.offline_bundle.deploy_offline_release",
+             side_effect=lambda **kw: deploy_order.append(("offline", kw["output_dir"])),
+         ) as mock_offline_deploy, \
+         patch(
+             "deeper_dhamma.export_web.deploy_to_github_pages",
+             side_effect=lambda **kw: deploy_order.append((kw["site"], kw["dist_dir"])),
+         ) as mock_deploy:
         main(["web", "--site", "all", "--deploy", "--output-dir", str(tmp_path)])
         assert mock_export.call_count == 2
         mock_export.assert_any_call(output_dir=tmp_path / "dd", site="dd")
         mock_export.assert_any_call(output_dir=tmp_path / "bp", site="bp")
         mock_map.assert_called_once_with(output_dir=tmp_path / "map")
-        mock_portal.assert_called_once_with(
-            output_dir=tmp_path / "portal",
-            dd_dir=tmp_path / "dd",
-            bp_dir=tmp_path / "bp",
-            map_dir=tmp_path / "map",
+        assert mock_portal.call_count == 2
+        mock_offline_build.assert_called_once_with(
+            dist_sites_dir=tmp_path,
+            output_dir=tmp_path / "_offline",
+            skip_site_build=True,
         )
+        mock_offline_deploy.assert_called_once_with(output_dir=tmp_path / "_offline")
         assert mock_deploy.call_count == 4
+        assert deploy_order == [
+            ("dd", tmp_path / "dd"),
+            ("bp", tmp_path / "bp"),
+            ("map", tmp_path / "map"),
+            ("offline", tmp_path / "_offline"),
+            ("portal", tmp_path / "portal"),
+        ]
         mock_deploy.assert_any_call(
             dist_dir=tmp_path / "dd",
             remote="dd-pages",
@@ -947,3 +978,70 @@ def test_cli_voiceprints_list_unknowns_and_identify(capsys):
         )
         out2 = capsys.readouterr().out
         assert "Renamed speaker 'unknown_1' -> 'ajahn_example'" in out2
+
+
+def test_cli_offline_help_and_dispatch(tmp_path, capsys):
+    """Verifies offline subcommand prints targeted help without flags and dispatches --build/--run."""
+    from deeper_dhamma.cli import main
+
+    with pytest.raises(SystemExit) as exc_info:
+        main(["offline"])
+    assert exc_info.value.code == 0
+    help_out = capsys.readouterr().out
+    assert "--build" in help_out
+    assert "--deploy" in help_out
+    assert "--run" in help_out
+
+    off_dir = tmp_path / "off"
+    with patch("deeper_dhamma.offline_bundle.build_offline_bundle") as mock_build, \
+         patch("deeper_dhamma.offline_bundle.deploy_offline_release") as mock_deploy, \
+         patch("deeper_dhamma.offline_bundle.run_offline_bundle") as mock_run:
+        main([
+            "offline",
+            "--build",
+            "--skip-site-build",
+            "--dist-sites-dir", str(tmp_path / "sites"),
+            "--output-dir", str(off_dir),
+        ])
+        mock_build.assert_called_once_with(
+            dist_sites_dir=tmp_path / "sites",
+            output_dir=off_dir,
+            skip_site_build=True,
+        )
+        mock_deploy.assert_not_called()
+        mock_run.assert_not_called()
+
+        # --deploy builds first when manifest is missing
+        main([
+            "offline",
+            "--deploy",
+            "--skip-site-build",
+            "--dist-sites-dir", str(tmp_path / "sites"),
+            "--output-dir", str(off_dir),
+        ])
+        assert mock_build.call_count == 2
+        mock_deploy.assert_called_once_with(output_dir=off_dir)
+
+        # --deploy skips build when manifest already exists
+        off_dir.mkdir(parents=True, exist_ok=True)
+        (off_dir / "offline_manifest.json").write_text("{}", encoding="utf-8")
+        main([
+            "offline",
+            "--deploy",
+            "--output-dir", str(off_dir),
+        ])
+        assert mock_build.call_count == 2
+        assert mock_deploy.call_count == 2
+
+        main([
+            "offline",
+            "--run",
+            "--no-browser",
+            "--port", "35000",
+            "--output-dir", str(off_dir),
+        ])
+        mock_run.assert_called_once_with(
+            output_dir=off_dir,
+            port=35000,
+            no_browser=True,
+        )

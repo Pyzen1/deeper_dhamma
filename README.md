@@ -90,6 +90,11 @@ In accordance with the monastic Vinaya and the living Buddhist tradition of gene
   - Generates Markdown (`.md`), Plain Text (`.txt`), SubRip (`.srt`), WebVTT (`.vtt`), or JSON (`.json`) on the fly directly from SQLite.
   - Tracks per-episode `transcript_version` (`v1`, `v2`, …), `transcript_updated_at`, and `content_sha256` across normalized segment content—incrementing only when a talk's transcript text or timings actually change.
   - Stamps `Episode ID` and `Transcript Version` metadata into exported headers, writes version-tagged filenames (`<id>_v<N>.<ext>` via CLI; `<yyyy-mm-dd>_<slug>_transcript_v<N>.<ext>` via Web UI), displays a version badge (`#drawer-version-tag`) in the transcript viewer, and includes a `manifest.json` inventory inside bulk `.zip` archive downloads.
+- **Portable Universal Offline App (`offline`, GitHub Releases)**:
+  - **Single Portable ZIP (`deeper_dhamma_offline_v<N>.zip`, ~459 MB)**: Packages Portal, Deeper Dhamma (`dd`), BSWA Podcast (`bp`), Ancient India Map (`map`), and all `words_*.db.gz` shards with deduplicated `app/shared/` assets (`fonts/`, `icons/`, `sources/`, `sqlite3.js`/`.wasm`) so users unzip once and run completely offline in their own browser.
+  - **Zero-Dependency Cross-Platform Go Launchers (`launcher/`)**: Cross-compiles `start_deeper_dhamma_windows.exe` (`amd64`), universal Fat Mach-O `start_deeper_dhamma_macos.app` (`arm64` + `amd64`, 16384-byte aligned), and `start_deeper_dhamma_linux` (`amd64`) plus a stdlib Python fallback (`start_deeper_dhamma.py`). Serves 4 isolated loopback ports (`127.0.0.1:34266–34269`) with RFC 7233 `Range` (`206`), transparent `app/shared/` fallback, unextracted-ZIP guard, `/__offline_runtime.js`, `/__health`, and tokenized `POST /__shutdown` (**Stop Offline Server** button).
+  - **Offline-Local UI & Self-Hosted Fonts**: When `window.__OFFLINE_RUNTIME__.offlineLocal === true`, hides the portal download card, skips Service Worker registration and redundant ~1.1 GB OPFS/IDB background mirroring, self-hosts `Plus Jakarta Sans` and `Cinzel` WOFF2 subsets alongside Material Symbols (stripping Google Fonts links from offline HTML), defaults online ArcGIS map terrain tiles off, and shows a friendly toast when audio streaming is attempted offline.
+  - **Content-Driven Incrementing Versioning & Evergreen Download URL**: Tracks the canonical release version and normalized `content_sha256` in Git via `deeper_dhamma/offline_version.json` — versions (`v1`, `v2`, …) only increment when packaged site files, DB content, or launcher code actually change. Publishes each version to GitHub Releases (`offline-v<N>`) with its exact unique filename and exposes an evergreen redirect page at [deeperdhamma.com/download/](https://deeperdhamma.com/download/).
 
 ## Unified CLI Commands
 
@@ -169,12 +174,19 @@ python main.py status --completed       # List already transcribed talks in data
 # 11. Static Web Application, Map & Multi-Site Pipeline (Zero-Backend Serverless)
 python main.py web --build              # Compiles sharded core/talks/words SQLite WASM bundle & static site into dist/
 python main.py web --build --site map   # Compiles buddha_map.db, buddha_map.db.gz & map/ static bundle into dist_sites/map/
-python main.py web --build --site all   # Compiles Portal, Deeper Dhamma, BSWA Podcast & Ancient India Map into dist_sites/
+python main.py web --build --site all   # Compiles Portal, DD, BP, Map & updates versioned offline ZIP + synced portal checksum
+python main.py web --build-static --site all # Refreshes static assets across all 4 sites & updates offline ZIP if changed
 python main.py web --run                # Preview static site with native HTTP Range support
 python main.py web --run --site all     # Preview all 4 sites locally (portal :34266, dd :34267, bp :34268, map :34269)
 python main.py web --build --run        # Compile and immediately preview
 python main.py web --deploy             # Compiles & deploys dist/ directly to GitHub Pages (deeperdhamma.com)
+python main.py web --deploy --site all  # Deploys dd, bp, map -> offline-v<N> GitHub Release -> portal last
 python main.py web -r --port 8080       # Custom port or output directory
+
+# 11b. Portable Universal Offline App (ZIP + Go Launchers)
+python main.py offline --build          # Cross-compiles launchers & builds deeper_dhamma_offline_v<N>.zip into dist_offline/
+python main.py offline --run            # Extracts latest built offline ZIP & launches it in your default browser
+python main.py offline --deploy         # Publishes offline-v<N> ZIP + .sha256 to GitHub Releases via 'gh'
 
 # 12. Local Static Preview Server (Stdlib HTTP with RFC 7233 Range Support)
 python main.py serve --run              # Serve static bundle on http://127.0.0.1:34266
@@ -229,9 +241,17 @@ deeper_dhamma/
 │   ├── curation.py             # Reference transcript curation & audit review
 │   ├── benchmark.py            # Gold-standard accuracy benchmarks
 │   ├── export_web.py           # Static site, Portal, Map & SQLite WASM bundle compiler
+│   ├── offline_bundle.py       # Portable universal offline ZIP builder, Go cross-compiler & gh release publisher
+│   ├── offline_version.json    # Git-tracked content-driven offline release version & content_sha256
 │   └── web/                    # Frontend assets, views & Web Worker
 │       ├── static/             # CSS, app.js, word_sync.js, db_client.js, db_worker.js, sqlite3.wasm
 │       └── views/              # Static HTML templates (index.html, portal.html)
+├── launcher/                   # Zero-dependency offline local micro-server launchers
+│   ├── go.mod                  # Go stdlib module (no external dependencies)
+│   ├── main.go                 # 4-port loopback server, Range/206, shared fallback & tokenized shutdown
+│   ├── platform_windows.go     # Windows browser launch & Win32 unextracted-ZIP MessageBox guard
+│   ├── platform_other.go       # macOS/Linux browser launch & fatal alert helper
+│   └── start_deeper_dhamma.py  # Zero-dependency Python 3 fallback launcher
 ├── map/                        # Offline-first Ancient India Interactive Map frontend (Leaflet + SQLite WASM)
 │   ├── index.html              # Non-overlay docked Atlas shell (header, stage, detail aside & timeline footer)
 │   ├── style.css               # Light/Dark CSS variables, docked grid layout & icon-compact mobile UI
@@ -266,6 +286,7 @@ deeper_dhamma/
 │   ├── test_refine.py          # Surgical archive refine dry-run, in-place commit & provenance tests
 │   ├── test_diff_audit.py      # Snapshot resolution, progress/regression scoring & CLI diff tests
 │   ├── test_map_site.py        # Buddha map DB compiler, static export & portal integration tests
+│   ├── test_offline_bundle.py  # Go cross-compile, universal Mach-O, dedup ZIP, launcher E2E & release tests
 │   └── test_browser_e2e.py     # Consolidated Chrome & Firefox E2E tests (opt-in via `pytest -m browser`)
 ├── docs/
 │   ├── design/                 # Pipeline architecture & ASR benchmark specifications

@@ -609,6 +609,14 @@
   // ==========================================================================
 
   function registerServiceWorker() {
+    if (typeof window !== 'undefined' && window.__OFFLINE_RUNTIME__ && window.__OFFLINE_RUNTIME__.offlineLocal) {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          regs.forEach((reg) => { reg.unregister(); });
+        }).catch(() => {});
+      }
+      return;
+    }
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
       window.addEventListener('load', () => {
         const swVer = (typeof window !== 'undefined' && window.__DEEPER_DHAMMA_VERSION__)
@@ -773,7 +781,13 @@
 
   async function init() {
     const siteCfg = (typeof window !== 'undefined' && window.__SITE_CONFIG__) || {};
-    if (siteCfg.portalUrl) {
+    const offlineRt = (typeof window !== 'undefined' && window.__OFFLINE_RUNTIME__) || null;
+    if (offlineRt && offlineRt.portalUrl) {
+      for (const id of ['portal-home-link', 'portal-nav-link']) {
+        const el = document.getElementById(id);
+        if (el) el.href = offlineRt.portalUrl;
+      }
+    } else if (siteCfg.portalUrl) {
       const isLocal = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
       const resolvedPortalUrl = (isLocal && siteCfg.localPortalPort)
         ? `${window.location.protocol}//${window.location.hostname}:${siteCfg.localPortalPort}/`
@@ -810,25 +824,34 @@
         const syncEl = document.getElementById('stat-offline-sync');
         if (syncEl) {
           syncEl.style.display = 'block';
-          const mbDone = (p.loadedBytes / (1024 * 1024)).toFixed(0);
-          const mbTotal = Math.max(1, Math.round(p.totalBytes / (1024 * 1024)));
-          if (p.fullOfflineReady) {
-            syncEl.textContent = `Offline PWA ready (${mbTotal} MB cached)`;
-          } else if (p.phase === 'quota_limited') {
-            syncEl.textContent = `Offline cache partial (${p.talksReady}/${p.talksTotal} talks, storage limit)`;
-          } else if (p.phase === 'retrying') {
-            syncEl.textContent = `Offline sync paused — retrying (${mbDone}/${mbTotal} MB)...`;
-          } else if (p.textSearchReady) {
-            syncEl.textContent = `Offline search ready • syncing word-sync (${mbDone}/${mbTotal} MB)`;
+          const isOfflineLocal = Boolean(
+            p.offlineLocal ||
+            (typeof window !== 'undefined' && window.__OFFLINE_RUNTIME__ && window.__OFFLINE_RUNTIME__.offlineLocal)
+          );
+          if (isOfflineLocal) {
+            syncEl.textContent = 'Offline Local App • Ready';
+            if (els.statOfflineSyncTrack) els.statOfflineSyncTrack.hidden = true;
           } else {
-            syncEl.textContent = `Syncing offline search (${p.talksReady}/${p.talksTotal}, ${mbDone}/${mbTotal} MB)...`;
-          }
-          if (els.statOfflineSyncTrack && els.statOfflineSyncFill && p.totalBytes > 0) {
-            const pct = p.fullOfflineReady
-              ? 100
-              : Math.min(100, Math.round((p.loadedBytes / p.totalBytes) * 100));
-            els.statOfflineSyncTrack.hidden = false;
-            els.statOfflineSyncFill.style.width = `${pct}%`;
+            const mbDone = (p.loadedBytes / (1024 * 1024)).toFixed(0);
+            const mbTotal = Math.max(1, Math.round(p.totalBytes / (1024 * 1024)));
+            if (p.fullOfflineReady) {
+              syncEl.textContent = `Offline PWA ready (${mbTotal} MB cached)`;
+            } else if (p.phase === 'quota_limited') {
+              syncEl.textContent = `Offline cache partial (${p.talksReady}/${p.talksTotal} talks, storage limit)`;
+            } else if (p.phase === 'retrying') {
+              syncEl.textContent = `Offline sync paused — retrying (${mbDone}/${mbTotal} MB)...`;
+            } else if (p.textSearchReady) {
+              syncEl.textContent = `Offline search ready • syncing word-sync (${mbDone}/${mbTotal} MB)`;
+            } else {
+              syncEl.textContent = `Syncing offline search (${p.talksReady}/${p.talksTotal}, ${mbDone}/${mbTotal} MB)...`;
+            }
+            if (els.statOfflineSyncTrack && els.statOfflineSyncFill && p.totalBytes > 0) {
+              const pct = p.fullOfflineReady
+                ? 100
+                : Math.min(100, Math.round((p.loadedBytes / p.totalBytes) * 100));
+              els.statOfflineSyncTrack.hidden = false;
+              els.statOfflineSyncFill.style.width = `${pct}%`;
+            }
           }
         }
         const pending = state._pendingTranscriptShard;

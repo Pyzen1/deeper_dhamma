@@ -56,7 +56,8 @@ Measurements captured from the local archives and `databases/dhamma_transcripts.
         | Theme: Saffron (#f59e0b)|   | Theme: Sage (#10b981)   |
         | Podbean: deeperdhamma.  |   | Podbean: podcast.bswa.  |
         |          podbean.com    |   |          org            |
-        | Repo: Pyzen1/dd_pages   |   | Repo: Pyzen1/bp_pages   |
+        | Repo: Pyzen1/           |   | Repo: Pyzen1/           |
+        |       deeperdhamma_dd   |   |       deeperdhamma_bp   |
         | Own 1 GB Pages quota    |   | Own 1 GB Pages quota    |
         | Own 1 GB Pages quota    |   | Own 1 GB Pages quota    |
         | Own OPFS / IDB / SW     |   | Own OPFS / IDB / SW     |
@@ -144,16 +145,18 @@ http://127.0.0.1:34268/  -->  dist_sites/bp/      (BSWA Podcast SPA)
 
 Deployments and DNS changes are strictly manual user operations after local verification:
 
-1. **Release `deeperdhamma.com` from `Pyzen1/deeper_dhamma` (if migrating):** In `Pyzen1/deeper_dhamma` **Settings -> Pages**, clear the custom domain / disable Pages so `Pyzen1/deeper_dhamma` remains code-only and `deeperdhamma.com` can be claimed by `Pyzen1/portal_pages`.
-2. **Create deploy-only GitHub repositories:** Create `Pyzen1/portal_pages` (`portal`), `Pyzen1/dd_pages` (`dd`), and `Pyzen1/bp_pages` (`bp`), and enable GitHub Pages on each repo's `gh-pages` branch with HTTPS enforced. *(Future: `Pyzen1/all_pages` for `all`.)*
+1. **Release `deeperdhamma.com` from `Pyzen1/deeper_dhamma` (if migrating):** In `Pyzen1/deeper_dhamma` **Settings -> Pages**, clear the custom domain / disable Pages so `Pyzen1/deeper_dhamma` remains code-only and `deeperdhamma.com` can be claimed by `Pyzen1/deeperdhamma_portal`.
+2. **Create deploy-only GitHub repositories:** Create `Pyzen1/deeperdhamma_portal` (`portal`), `Pyzen1/deeperdhamma_dd` (`dd`), `Pyzen1/deeperdhamma_bp` (`bp`), and `Pyzen1/deeperdhamma_map` (`map`), and enable GitHub Pages on each repo's `gh-pages` branch with HTTPS enforced. *(Future: `Pyzen1/deeperdhamma_all` for `all`.)*
 3. **Add Git remotes locally:**
-   - `git remote add portal-pages git@github.com:Pyzen1/portal_pages.git`
-   - `git remote add dd-pages git@github.com:Pyzen1/dd_pages.git`
-   - `git remote add bp-pages git@github.com:Pyzen1/bp_pages.git`
+   - `git remote add portal-pages git@github.com:Pyzen1/deeperdhamma_portal.git`
+   - `git remote add dd-pages git@github.com:Pyzen1/deeperdhamma_dd.git`
+   - `git remote add bp-pages git@github.com:Pyzen1/deeperdhamma_bp.git`
+   - `git remote add map-pages git@github.com:Pyzen1/deeperdhamma_map.git`
 4. **Configure DNS records at your registrar:**
    - Apex (`deeperdhamma.com`): standard GitHub Pages `A` / `AAAA` records (`185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`).
    - `dd` (`dd.deeperdhamma.com`): `CNAME` -> `pyzen1.github.io.`
    - `bp` (`bp.deeperdhamma.com`): `CNAME` -> `pyzen1.github.io.`
+   - `map` (`map.deeperdhamma.com`): `CNAME` -> `pyzen1.github.io.`
    - *(Future)* `all` (`all.deeperdhamma.com`): `CNAME` -> `pyzen1.github.io.`
 5. **Build locally and inspect before deploying:**
    - `python main.py web --site all --build`
@@ -161,4 +164,58 @@ Deployments and DNS changes are strictly manual user operations after local veri
 6. **Deploy each site explicitly when satisfied:**
    - `python main.py web --site dd --deploy --remote dd-pages`
    - `python main.py web --site bp --deploy --remote bp-pages`
+   - `python main.py web --site map --deploy --remote map-pages`
    - `python main.py web --site portal --deploy --remote portal-pages`
+
+---
+
+## 7. Portable Universal Offline App & GitHub Releases
+
+To let users download the entire suite once and run it fully offline in their own browser (avoiding `file://` origin blocks on Web Workers, WASM, OPFS, and HTTP `Range`), Deeper Dhamma packages all four sites into a single portable ZIP distributed via **GitHub Releases** on `Pyzen1/deeper_dhamma` (2 GB/asset limit, CDN bandwidth, zero Git repo bloat).
+
+```text
+  [ User clicks "Download Offline App" or visits deeperdhamma.com/download/ ]
+                                      |
+                                      v
+  +-------------------------------------------------------------------------+
+  | GitHub Releases (Pyzen1/deeper_dhamma, tag: offline-v<N>)               |
+  |   - deeper_dhamma_offline_v<N>.zip (~459 MB, unique versioned filename) |
+  |   - deeper_dhamma_offline_v<N>.zip.sha256                               |
+  +-------------------------------------------------------------------------+
+                                      |
+                                      | User unzips anywhere & runs launcher
+                                      v
+  +-------------------------------------------------------------------------+
+  | deeper_dhamma_offline_v<N>/                                             |
+  |   |-- start_deeper_dhamma_windows.exe  (Go amd64, unextracted-ZIP guard)|
+  |   |-- start_deeper_dhamma_macos.app    (Go universal arm64 + amd64)     |
+  |   |-- start_deeper_dhamma_linux        (Go static amd64)                |
+  |   |-- start_deeper_dhamma.py           (Zero-dep Python 3 fallback)     |
+  |   +-- app/                                                              |
+  |       |-- shared/  (deduped fonts, icons, sources, sqlite3.js/.wasm)    |
+  |       |-- portal/  (offline status bar + Stop button; download hidden)  |
+  |       |-- dd/      (core + talks_1..4 + words_1..4 + UI)                |
+  |       |-- bp/      (core + talks_1..4 + words_1..4 + UI)                |
+  |       +-- map/     (buddha_map.db.gz + Leaflet + UI)                    |
+  +-------------------------------------------------------------------------+
+                                      |
+                                      v
+  [ Go 4-Port Loopback Server: 127.0.0.1:34266–34269 (fallback: free port) ]
+    - Preserves origin isolation (bookmarks/storage) across dd, bp, map
+    - Serves /__offline_runtime.js, /__health, tokenized POST /__shutdown
+    - Serves HTTP 206 Range & falls back to app/shared/ transparently
+```
+
+### Content-Driven Versioning & Evergreen Links
+- **Git-Tracked Version State (`deeper_dhamma/offline_version.json`):** Stores `release_version`, `release_tag`, normalized `content_sha256`, and `build_date` in Git while keeping `dist_offline/` gitignored.
+- **No Spurious Bumps:** `_compute_offline_content_sha256()` normalizes ephemeral build timestamps (`?v=<ts>`, `window.__DEEPER_DHAMMA_VERSION__`, `window.__MAP_VERSION__`, `id="about-app-version"`, `db_manifest.json` `version`/`built_at`) and strips online-only `#portal-offline-download` / `offlineDownloadUrl` from the offline portal copy. Unchanged rebuilds reuse `deeper_dhamma_offline_v<N>.zip` immediately; missing local ZIPs rebuild the same `v<N>`. Only real file, database, or launcher code changes increment `v<N>` -> `v<N+1>` (and prune superseded local ZIPs).
+- **Unique Filenames + Evergreen URL:** Each release uploads `deeper_dhamma_offline_v<N>.zip` directly so users downloading multiple versions never overwrite prior archives. `export_portal_site()` updates both the Portal button and a static redirect page at `https://deeperdhamma.com/download/` (`portal/download/index.html`).
+
+### Unified Build & Deploy Commands
+```powershell
+python main.py web --site all --build         # Builds dd, bp, map, portal + offline ZIP + synced portal checksum
+python main.py web --site all --build-static  # Same flow using static_only=True for dd/bp/map
+python main.py offline --run                  # Extracts & launches latest local offline ZIP for preview
+python main.py web --site all --deploy        # Deploys dd, bp, map -> offline-v<N> release -> portal LAST
+python main.py offline --deploy               # Publishes/updates only the offline-v<N> GitHub Release
+```

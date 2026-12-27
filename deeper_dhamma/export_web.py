@@ -38,8 +38,10 @@ from deeper_dhamma.config import (
     DEFAULT_WEB_HOST,
     DEFAULT_WEB_PORT,
     DIST_DIR,
+    DIST_OFFLINE_DIR,
     DIST_SITES_DIR,
     MAP_UI_SRC_DIR,
+    OFFLINE_RELEASE_DOWNLOAD_URL,
     PIPELINE_DB_PATH,
     PROJECT_ROOT,
     SITE_DATA_ARCHIVE_DIR,
@@ -2197,12 +2199,93 @@ def export_map_site(
     return out_path
 
 
+def _load_offline_manifest_metadata(manifest_path: Optional[Path | str] = None) -> Dict[str, str]:
+    """Loads offline release metadata from offline_manifest.json with safe defaults."""
+    defaults = {
+        "download_url": OFFLINE_RELEASE_DOWNLOAD_URL,
+        "size_badge": "~465 MB ZIP",
+        "build_date": "",
+        "filename": "deeper_dhamma_offline.zip",
+        "sha256": "Verified on GitHub Releases",
+    }
+    path = Path(manifest_path) if manifest_path is not None else (DIST_OFFLINE_DIR / "offline_manifest.json")
+    if not path.exists():
+        return defaults
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return defaults
+        size_bytes = int(data.get("size_bytes") or 0)
+        size_text = f"{size_bytes / (1024 * 1024):.0f} MB ZIP" if size_bytes > 0 else defaults["size_badge"]
+        raw_ver = data.get("release_version")
+        if raw_ver is not None:
+            defaults["size_badge"] = f"v{int(raw_ver)} • {size_text}"
+        elif size_bytes > 0:
+            defaults["size_badge"] = size_text
+        build_date = str(data.get("build_date") or "").strip()
+        if build_date:
+            defaults["build_date"] = f" • {build_date}"
+        filename = str(data.get("filename") or "").strip()
+        if filename:
+            defaults["filename"] = filename
+        dl_url = str(data.get("download_url") or "").strip()
+        if dl_url:
+            defaults["download_url"] = dl_url
+        sha256 = str(data.get("sha256") or "").strip()
+        if sha256:
+            defaults["sha256"] = sha256
+    except Exception as exc:
+        logger.warning("Could not read offline manifest %s: %s", path, exc)
+    return defaults
+
+
+def _render_evergreen_download_redirect_html(offline_meta: Dict[str, str]) -> str:
+    """Renders a lightweight static HTML redirect page for https://deeperdhamma.com/download/."""
+    import html as _html
+
+    safe_url_attr = _html.escape(offline_meta["download_url"], quote=True)
+    safe_url_js = json.dumps(offline_meta["download_url"]).replace("</", "<\\/")
+    safe_filename = _html.escape(offline_meta["filename"])
+    safe_sha = _html.escape(offline_meta["sha256"])
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="en">\n'
+        "<head>\n"
+        '  <meta charset="UTF-8">\n'
+        '  <meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
+        "  <title>Downloading Deeper Dhamma Offline App...</title>\n"
+        f'  <meta http-equiv="refresh" content="0; url={safe_url_attr}">\n'
+        '  <meta name="robots" content="noindex">\n'
+        "  <style>\n"
+        "    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #090d16; color: #f8fafc; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 1.5rem; text-align: center; }\n"
+        "    .card { max-width: 520px; padding: 2rem; border-radius: 16px; background: #141d30; border: 1px solid rgba(255,255,255,0.14); }\n"
+        "    h1 { font-size: 1.25rem; margin: 0 0 0.75rem; }\n"
+        "    p { color: #94a3b8; font-size: 0.92rem; line-height: 1.5; margin: 0.5rem 0; }\n"
+        "    a.btn { display: inline-block; margin-top: 1rem; padding: 0.6rem 1.2rem; border-radius: 8px; background: #f59e0b; color: #090d16; font-weight: 700; text-decoration: none; }\n"
+        "    .sha { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.75rem; word-break: break-all; color: #64748b; margin-top: 1rem; }\n"
+        "  </style>\n"
+        f"  <script>window.location.replace({safe_url_js});</script>\n"
+        "</head>\n"
+        "<body>\n"
+        '  <main class="card">\n'
+        "    <h1>Downloading Deeper Dhamma Offline App</h1>\n"
+        f"    <p>Redirecting to <strong>{safe_filename}</strong>&hellip;</p>\n"
+        f'    <a class="btn" href="{safe_url_attr}">Start Download</a>\n'
+        f'    <p class="sha">SHA-256: {safe_sha}</p>\n'
+        '    <p><a href="../" style="color:#94a3b8;">&larr; Back to Portal</a></p>\n'
+        "  </main>\n"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
 def export_portal_site(
     output_dir: Path | str | None = None,
     dd_dir: Optional[Path | str] = None,
     bp_dir: Optional[Path | str] = None,
     map_dir: Optional[Path | str] = None,
     local_ports: Optional[Dict[str, int]] = None,
+    offline_manifest_path: Optional[Path | str] = None,
 ) -> Path:
     """
     Compiles the lightweight apex portal (deeperdhamma.com) with links opening
@@ -2227,11 +2310,14 @@ def export_portal_site(
     if not portal_template.exists():
         raise FileNotFoundError(f"Template not found: {portal_template}")
 
+    offline_meta = _load_offline_manifest_metadata(offline_manifest_path)
+
     version_int = int(time.time())
     portal_config_payload: Dict[str, object] = {
         "ddUrl": str(dd_cfg["canonical_url"]),
         "bpUrl": str(bp_cfg["canonical_url"]),
         "mapUrl": str(map_cfg["canonical_url"]),
+        "offlineDownloadUrl": offline_meta["download_url"],
     }
     if local_ports:
         if "dd" in local_ports:
@@ -2248,13 +2334,24 @@ def export_portal_site(
         .replace("{{dd_stats_badge}}", _format_portal_stats_badge(dd_manifest_dir))
         .replace("{{bp_stats_badge}}", _format_portal_stats_badge(bp_manifest_dir))
         .replace("{{map_stats_badge}}", _format_map_stats_badge(map_manifest_dir))
+        .replace("{{offline_download_url}}", offline_meta["download_url"])
+        .replace("{{offline_size_badge}}", offline_meta["size_badge"])
+        .replace("{{offline_build_date}}", offline_meta["build_date"])
+        .replace("{{offline_sha256}}", offline_meta["sha256"])
         .replace("{{portal_config_json}}", portal_config_json)
     )
 
-    expected_entries = {"index.html", "404.html", "CNAME", ".nojekyll", "icons", "svc_worker.js"}
+    expected_entries = {"index.html", "404.html", "CNAME", ".nojekyll", "icons", "fonts", "download", "svc_worker.js"}
     (out_path / "index.html").write_text(rendered, encoding="utf-8", newline="\n")
     (out_path / "404.html").write_text(rendered, encoding="utf-8", newline="\n")
     (out_path / "CNAME").write_text(f"{portal_cfg['domain']}\n", encoding="utf-8", newline="\n")
+    download_dir = out_path / "download"
+    download_dir.mkdir(parents=True, exist_ok=True)
+    (download_dir / "index.html").write_text(
+        _render_evergreen_download_redirect_html(offline_meta),
+        encoding="utf-8",
+        newline="\n",
+    )
     cleanup_sw = (
         "// Self-unregistering cleanup worker for legacy deeperdhamma.com PWA visitors\n"
         "self.addEventListener('install', function () { self.skipWaiting(); });\n"
@@ -2281,6 +2378,17 @@ def export_portal_site(
         if icons_dst.exists():
             shutil.rmtree(icons_dst)
         shutil.copytree(icons_src, icons_dst)
+
+    fonts_src = STATIC_SRC_DIR / "fonts"
+    if fonts_src.exists() and fonts_src.is_dir():
+        fonts_dst = out_path / "fonts"
+        if fonts_dst.exists():
+            shutil.rmtree(fonts_dst)
+        fonts_dst.mkdir(parents=True, exist_ok=True)
+        for font_name in ("plus_jakarta_sans_latin.woff2", "cinzel_latin.woff2"):
+            src_font = fonts_src / font_name
+            if src_font.is_file():
+                shutil.copy2(src_font, fonts_dst / font_name)
 
     for entry in list(out_path.iterdir()):
         if entry.name in expected_entries:

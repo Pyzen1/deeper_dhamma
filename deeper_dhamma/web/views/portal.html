@@ -44,6 +44,22 @@
     })();
   </script>
   <style>
+    @font-face {
+      font-family: 'Plus Jakarta Sans Fallback';
+      font-style: normal;
+      font-weight: 400 700;
+      font-display: swap;
+      src: url('./fonts/plus_jakarta_sans_latin.woff2') format('woff2');
+    }
+
+    @font-face {
+      font-family: 'Cinzel Fallback';
+      font-style: normal;
+      font-weight: 600 700;
+      font-display: swap;
+      src: url('./fonts/cinzel_latin.woff2') format('woff2');
+    }
+
     :root {
       --bg-canvas: #090d16;
       --bg-surface: #0f1626;
@@ -63,8 +79,8 @@
       --text-primary: #f8fafc;
       --text-secondary: #94a3b8;
       --text-muted: #64748b;
-      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      --font-serif: 'Cinzel', Georgia, serif;
+      --font-sans: 'Plus Jakarta Sans', 'Plus Jakarta Sans Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-serif: 'Cinzel', 'Cinzel Fallback', Georgia, serif;
     }
 
     *, *::before, *::after {
@@ -340,6 +356,198 @@
       font-weight: 600;
     }
 
+    .offline-local-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      padding: 0.75rem 1.1rem;
+      border-radius: 12px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: var(--text-primary);
+      font-size: 0.88rem;
+    }
+
+    .offline-local-bar[hidden] {
+      display: none !important;
+    }
+
+    .offline-local-meta {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+    }
+
+    .offline-local-pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent-sage-light);
+      background: rgba(16, 185, 129, 0.18);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      padding: 0.18rem 0.55rem;
+      border-radius: 999px;
+    }
+
+    .btn-stop-server {
+      appearance: none;
+      border: 1px solid rgba(248, 113, 113, 0.5);
+      background: rgba(239, 68, 68, 0.18);
+      color: #fecaca;
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 0.42rem 0.85rem;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-stop-server:hover,
+    .btn-stop-server:focus-visible {
+      background: rgba(239, 68, 68, 0.3);
+      border-color: rgba(248, 113, 113, 0.8);
+      outline: none;
+    }
+
+    .offline-download-card {
+      padding: 1.35rem 1.5rem;
+      border-radius: 16px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-medium);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .offline-download-card[hidden] {
+      display: none !important;
+    }
+
+    .offline-download-main {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.25rem;
+      flex-wrap: wrap;
+    }
+
+    .offline-download-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      max-width: 680px;
+    }
+
+    .offline-download-title-row {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+    }
+
+    .offline-download-title {
+      font-family: var(--font-serif);
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .offline-download-meta {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--accent-saffron-light);
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      padding: 0.14rem 0.55rem;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .offline-download-desc {
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    .offline-download-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 700;
+      padding: 0.62rem 1.2rem;
+      border-radius: 10px;
+      background: var(--bg-card-hover);
+      color: var(--text-primary);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .offline-download-btn:hover,
+    .offline-download-btn:focus-visible {
+      transform: translateY(-1px);
+      border-color: var(--accent-saffron-light);
+      box-shadow: 0 0 20px var(--accent-saffron-glow);
+      outline: none;
+    }
+
+    .offline-mobile-note {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      padding: 0.6rem 0.85rem;
+      border-radius: 10px;
+      background: rgba(99, 102, 241, 0.1);
+      border: 1px solid rgba(99, 102, 241, 0.28);
+    }
+
+    .offline-details {
+      font-size: 0.83rem;
+      color: var(--text-secondary);
+      border-top: 1px solid var(--border-subtle);
+      padding-top: 0.7rem;
+    }
+
+    .offline-details summary {
+      cursor: pointer;
+      color: var(--text-primary);
+      font-weight: 600;
+      list-style: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .offline-details summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .offline-details-body {
+      margin-top: 0.65rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      line-height: 1.55;
+    }
+
+    .offline-details-body ol {
+      margin-left: 1.25rem;
+    }
+
+    .offline-sha-row {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      word-break: break-all;
+    }
+
     @media (max-width: 960px) {
       .portal-grid {
         grid-template-columns: 1fr;
@@ -352,6 +560,14 @@
 </head>
 <body>
   <main class="portal-shell">
+    <div class="offline-local-bar" id="portal-offline-local-bar" role="status" hidden>
+      <div class="offline-local-meta">
+        <span class="offline-local-pill">Offline Local App</span>
+        <span id="portal-offline-local-status">Running locally from your device</span>
+      </div>
+      <button type="button" class="btn-stop-server" id="btn-stop-offline-server">Stop Offline Server</button>
+    </div>
+
     <header class="portal-header">
       <img src="./icons/app_icon.svg?v={{db_version}}" alt="" class="portal-logo" aria-hidden="true">
       <h1 class="portal-title">Deeper Dhamma</h1>
@@ -410,6 +626,38 @@
       </a>
     </section>
 
+    <section class="offline-download-card" id="portal-offline-download" aria-label="Download offline desktop app">
+      <div class="offline-download-main">
+        <div class="offline-download-copy">
+          <div class="offline-download-title-row">
+            <h2 class="offline-download-title">Download Offline App</h2>
+            <span class="offline-download-meta" id="portal-offline-meta">{{offline_size_badge}}{{offline_build_date}}</span>
+          </div>
+          <p class="offline-download-desc" id="portal-offline-desktop">
+            One portable ZIP with the full Deeper Dhamma archive, BSWA Podcast archive, Pali Lexicon, and Ancient India Map. Runs locally in your browser with no internet required for transcripts, search, lexicon, or the map.
+          </p>
+        </div>
+        <a class="offline-download-btn" id="portal-offline-download-btn" href="{{offline_download_url}}" rel="noopener">
+          Download Offline App &darr;
+        </a>
+      </div>
+      <p class="offline-mobile-note" id="portal-offline-mobile" hidden>
+        On phones and tablets, use the built-in installable PWA instead: open any archive above and choose <strong>Add to Home Screen</strong>. You can still download the desktop ZIP below to copy to a computer.
+      </p>
+      <details class="offline-details">
+        <summary>How to run &amp; verify checksum &#9662;</summary>
+        <div class="offline-details-body">
+          <ol>
+            <li>Extract (unzip) the entire downloaded ZIP into a normal folder (or USB drive).</li>
+            <li>Open the launcher for your system: <code>start_deeper_dhamma_windows.exe</code> (Windows), <code>start_deeper_dhamma_macos.app</code> (macOS), or <code>start_deeper_dhamma_linux</code> (Linux). A Python fallback (<code>start_deeper_dhamma.py</code>) is also included.</li>
+            <li>Your default browser opens this Portal automatically. Audio streaming still uses an internet connection when online.</li>
+          </ol>
+          <p><strong>First-run notice:</strong> Launchers are currently unsigned. On Windows SmartScreen, click <em>More info &rarr; Run anyway</em>. On macOS Gatekeeper, right-click the app and choose <em>Open</em>.</p>
+          <p class="offline-sha-row">SHA-256: <span id="portal-offline-sha256">{{offline_sha256}}</span></p>
+        </div>
+      </details>
+    </section>
+
     <footer class="portal-footer">
       <div><strong>Coming Later:</strong> Cross-podcast search across both archives at <code>all.deeperdhamma.com</code>.</div>
       <div>&copy; 2026 Deeper Dhamma &bull; Audio &copy; BSWA</div>
@@ -418,36 +666,92 @@
 
   <script>
     (function () {
+      var rt = (typeof window !== 'undefined' && window.__OFFLINE_RUNTIME__) || null;
+      var isOfflineLocal = Boolean(rt && rt.offlineLocal);
+      var downloadSection = document.getElementById('portal-offline-download');
+      var localBar = document.getElementById('portal-offline-local-bar');
+      var localStatus = document.getElementById('portal-offline-local-status');
+      var stopBtn = document.getElementById('btn-stop-offline-server');
+
+      function applySiteLink(linkId, domId, urlStr) {
+        if (!urlStr) return;
+        var linkEl = document.getElementById(linkId);
+        var domEl = document.getElementById(domId);
+        if (linkEl) linkEl.href = urlStr;
+        if (domEl) {
+          try {
+            var u = new URL(urlStr);
+            domEl.textContent = u.host;
+          } catch (_) {
+            domEl.textContent = urlStr;
+          }
+        }
+      }
+
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.getRegistrations().then(function (regs) {
           regs.forEach(function (reg) { reg.unregister(); });
         }).catch(function () {});
       }
+
+      if (isOfflineLocal) {
+        if (downloadSection) {
+          downloadSection.hidden = true;
+          downloadSection.style.display = 'none';
+        }
+        if (localBar) localBar.hidden = false;
+        applySiteLink('portal-link-dd', 'portal-domain-dd', rt.ddUrl);
+        applySiteLink('portal-link-bp', 'portal-domain-bp', rt.bpUrl);
+        applySiteLink('portal-link-map', 'portal-domain-map', rt.mapUrl);
+
+        if (stopBtn && rt.shutdownUrl) {
+          stopBtn.addEventListener('click', function () {
+            stopBtn.disabled = true;
+            stopBtn.textContent = 'Stopping...';
+            fetch(rt.shutdownUrl, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Offline-Token': rt.shutdownToken || ''
+              },
+              body: JSON.stringify({ token: rt.shutdownToken || '' })
+            }).then(function (res) {
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              if (localStatus) {
+                localStatus.textContent = 'Offline Server Stopped — You may close this browser tab.';
+              }
+              stopBtn.style.display = 'none';
+            }).catch(function () {
+              stopBtn.disabled = false;
+              stopBtn.textContent = 'Stop Offline Server';
+              if (localStatus) {
+                localStatus.textContent = 'Could not stop automatically — close the launcher window to stop.';
+              }
+            });
+          });
+        }
+        return;
+      }
+
+      // Show mobile PWA guidance on phones/tablets while keeping desktop ZIP link accessible
+      var mobileNote = document.getElementById('portal-offline-mobile');
+      if (mobileNote && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')) {
+        mobileNote.hidden = false;
+      }
+
       var cfg = window.__PORTAL_CONFIG__ || {};
       var loc = window.location;
       var isLocal = loc.hostname === '127.0.0.1' || loc.hostname === 'localhost';
       if (!isLocal) return;
 
       if (cfg.localDdPort) {
-        var ddUrl = loc.protocol + '//' + loc.hostname + ':' + cfg.localDdPort + '/';
-        var ddLink = document.getElementById('portal-link-dd');
-        var ddDom = document.getElementById('portal-domain-dd');
-        if (ddLink) ddLink.href = ddUrl;
-        if (ddDom) ddDom.textContent = loc.hostname + ':' + cfg.localDdPort;
+        applySiteLink('portal-link-dd', 'portal-domain-dd', loc.protocol + '//' + loc.hostname + ':' + cfg.localDdPort + '/');
       }
       if (cfg.localBpPort) {
-        var bpUrl = loc.protocol + '//' + loc.hostname + ':' + cfg.localBpPort + '/';
-        var bpLink = document.getElementById('portal-link-bp');
-        var bpDom = document.getElementById('portal-domain-bp');
-        if (bpLink) bpLink.href = bpUrl;
-        if (bpDom) bpDom.textContent = loc.hostname + ':' + cfg.localBpPort;
+        applySiteLink('portal-link-bp', 'portal-domain-bp', loc.protocol + '//' + loc.hostname + ':' + cfg.localBpPort + '/');
       }
       if (cfg.localMapPort) {
-        var mapUrl = loc.protocol + '//' + loc.hostname + ':' + cfg.localMapPort + '/';
-        var mapLink = document.getElementById('portal-link-map');
-        var mapDom = document.getElementById('portal-domain-map');
-        if (mapLink) mapLink.href = mapUrl;
-        if (mapDom) mapDom.textContent = loc.hostname + ':' + cfg.localMapPort;
+        applySiteLink('portal-link-map', 'portal-domain-map', loc.protocol + '//' + loc.hostname + ':' + cfg.localMapPort + '/');
       }
     })();
   </script>

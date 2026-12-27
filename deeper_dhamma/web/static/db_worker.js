@@ -15,6 +15,7 @@ let currentDbVersion = 0;
 let activeManifest = null;
 let activeManifestUrl = './db_manifest.json';
 let isShardedMode = false;
+let isOfflineLocalMode = false;
 let opfsPool = null;
 let opfsInitAttempted = false;
 
@@ -1116,8 +1117,9 @@ function emitSyncProgress(manifest, phase = 'syncing', currentShard = null, { fo
       wordsTotal,
       loadedBytes: loadedGzBytes,
       totalBytes: totalGzBytes,
-      textSearchReady: talksTotal > 0 && talksReady === talksTotal,
-      fullOfflineReady: talksReady === talksTotal && wordsReady === wordsTotal,
+      offlineLocal: isOfflineLocalMode,
+      textSearchReady: isOfflineLocalMode || (talksTotal > 0 && talksReady === talksTotal),
+      fullOfflineReady: isOfflineLocalMode || (talksReady === talksTotal && wordsReady === wordsTotal),
     },
   });
 }
@@ -1211,6 +1213,10 @@ async function installShardFromBuffer(shardMeta, rawBuffer, { skipOpfs = false, 
   closeShardHandle(shardMeta.id);
   shardHandles.set(shardMeta.id, validatedHandle);
   shardHandleShas.set(shardMeta.id, shardMeta.sha256);
+
+  if (isOfflineLocalMode) {
+    return;
+  }
 
   const saved = await setCachedDatabase('shard_' + shardMeta.id, activeManifest.version, rawBuffer, {
     sha256: shardMeta.sha256,
@@ -1586,6 +1592,10 @@ function wakeBackgroundSync() {
 
 async function syncRemainingShardsInBackground(manifest) {
   if (!manifest || isSyncingShardsInBackground) return;
+  if (isOfflineLocalMode) {
+    emitSyncProgress(manifest, 'complete', null, { force: true });
+    return;
+  }
   const saveData = typeof navigator !== 'undefined' && navigator.connection && navigator.connection.saveData;
   if (saveData) {
     emitSyncProgress(manifest, 'cached', null, { force: true });
@@ -1791,6 +1801,7 @@ async function initDatabase(initArg = { manifestUrl: './db_manifest.json' }) {
     } else if (initArg) {
       if (initArg.manifestUrl) manifestUrl = initArg.manifestUrl;
       if (initArg.dbUrl) legacyDbUrl = initArg.dbUrl;
+      isOfflineLocalMode = Boolean(initArg.offlineLocal);
     }
     activeManifestUrl = manifestUrl;
 

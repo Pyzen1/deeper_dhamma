@@ -19,6 +19,7 @@ Subcommands:
   audit       Inspect, audit integrity, and clean/scrub archive audio files
   serve       Launch static web preview server (UI runs 100% in-browser via SQLite WASM)
   web         Compile static distribution (dist/) or run local preview server
+  offline     Build or preview portable universal offline app bundle (dist_offline/)
 """
 
 import argparse
@@ -45,6 +46,7 @@ from deeper_dhamma.config import (
     DEFAULT_WEB_HOST,
     DEFAULT_WEB_PORT,
     DIST_DIR,
+    DIST_OFFLINE_DIR,
     DIST_SITES_DIR,
     PODCAST_FEEDS,
     SITE_DATA_ARCHIVE_DIR,
@@ -1776,6 +1778,52 @@ def cmd_serve(args):
     run_web_preview(host=args.host, port=args.port, dist_dir=DIST_DIR)
 
 
+def cmd_offline(args):
+    """Builds, publishes, or locally runs the portable universal offline app bundle."""
+    has_build = getattr(args, "build", False)
+    has_deploy = getattr(args, "deploy", False)
+    has_run = getattr(args, "run", False)
+
+    if not any([has_build, has_deploy, has_run]):
+        if hasattr(args, "subparser"):
+            args.subparser.print_help()
+        else:
+            print("Specify an action: --build (-b), --deploy, or --run (-r).")
+        return
+
+    from deeper_dhamma.offline_bundle import (
+        build_offline_bundle,
+        deploy_offline_release,
+        run_offline_bundle,
+    )
+
+    output_dir = Path(args.output_dir) if getattr(args, "output_dir", None) else DIST_OFFLINE_DIR
+    dist_sites_dir = Path(args.dist_sites_dir) if getattr(args, "dist_sites_dir", None) else DIST_SITES_DIR
+
+    if has_build:
+        build_offline_bundle(
+            dist_sites_dir=dist_sites_dir,
+            output_dir=output_dir,
+            skip_site_build=bool(getattr(args, "skip_site_build", False)),
+        )
+
+    if has_deploy:
+        if not has_build and not (output_dir / "offline_manifest.json").is_file():
+            build_offline_bundle(
+                dist_sites_dir=dist_sites_dir,
+                output_dir=output_dir,
+                skip_site_build=bool(getattr(args, "skip_site_build", False)),
+            )
+        deploy_offline_release(output_dir=output_dir)
+
+    if has_run:
+        run_offline_bundle(
+            output_dir=output_dir,
+            port=int(getattr(args, "port", DEFAULT_WEB_PORT)),
+            no_browser=bool(getattr(args, "no_browser", False)),
+        )
+
+
 def cmd_web(args):
     """Manages the static web application: compilation, bundling, local preview, and deployment."""
     has_build = getattr(args, "build", False)
@@ -1825,6 +1873,7 @@ def cmd_web(args):
             sys.exit(2)
 
         root_dir = Path(args.output_dir) if getattr(args, "output_dir", None) else DIST_SITES_DIR
+        offline_dir = (root_dir / "_offline") if getattr(args, "output_dir", None) else DIST_OFFLINE_DIR
         from deeper_dhamma.export_web import (
             deploy_to_github_pages,
             export_map_site,
@@ -1832,6 +1881,7 @@ def cmd_web(args):
             export_static_site,
             run_multi_site_preview,
         )
+        from deeper_dhamma.offline_bundle import build_offline_bundle, deploy_offline_release
 
         if has_build or (has_deploy and not has_build_static):
             export_static_site(output_dir=root_dir / "dd", site="dd")
@@ -1843,6 +1893,18 @@ def cmd_web(args):
                 bp_dir=root_dir / "bp",
                 map_dir=root_dir / "map",
             )
+            build_offline_bundle(
+                dist_sites_dir=root_dir,
+                output_dir=offline_dir,
+                skip_site_build=True,
+            )
+            export_portal_site(
+                output_dir=root_dir / "portal",
+                dd_dir=root_dir / "dd",
+                bp_dir=root_dir / "bp",
+                map_dir=root_dir / "map",
+                offline_manifest_path=offline_dir / "offline_manifest.json",
+            )
         elif has_build_static:
             export_static_site(output_dir=root_dir / "dd", static_only=True, site="dd")
             export_static_site(output_dir=root_dir / "bp", static_only=True, site="bp")
@@ -1853,9 +1915,21 @@ def cmd_web(args):
                 bp_dir=root_dir / "bp",
                 map_dir=root_dir / "map",
             )
+            build_offline_bundle(
+                dist_sites_dir=root_dir,
+                output_dir=offline_dir,
+                skip_site_build=True,
+            )
+            export_portal_site(
+                output_dir=root_dir / "portal",
+                dd_dir=root_dir / "dd",
+                bp_dir=root_dir / "bp",
+                map_dir=root_dir / "map",
+                offline_manifest_path=offline_dir / "offline_manifest.json",
+            )
 
         if has_deploy:
-            for sub_site in ("dd", "bp", "map", "portal"):
+            for sub_site in ("dd", "bp", "map"):
                 sub_cfg = get_site_config(sub_site)
                 sub_remote = str(sub_cfg.get("default_remote", "origin"))
                 sub_branch = getattr(args, "branch", None) or str(sub_cfg.get("default_branch", "gh-pages"))
@@ -1865,6 +1939,16 @@ def cmd_web(args):
                     branch=sub_branch,
                     site=sub_site,
                 )
+            deploy_offline_release(output_dir=offline_dir)
+            portal_cfg = get_site_config("portal")
+            portal_remote = str(portal_cfg.get("default_remote", "origin"))
+            portal_branch = getattr(args, "branch", None) or str(portal_cfg.get("default_branch", "gh-pages"))
+            deploy_to_github_pages(
+                dist_dir=root_dir / "portal",
+                remote=portal_remote,
+                branch=portal_branch,
+                site="portal",
+            )
 
         if has_run:
             run_multi_site_preview(
@@ -2377,6 +2461,54 @@ def main(argv=None):
         help=f"Target distribution directory for build (default: {DIST_DIR}, or {DIST_SITES_DIR}/<site> with --site)",
     )
     p_web.set_defaults(func=cmd_web, subparser=p_web)
+
+    # 16. Portable Offline Bundle
+    p_offline = subparsers.add_parser(
+        "offline",
+        help="Build or preview the portable universal offline app bundle (ZIP + Go launchers)",
+    )
+    p_offline.add_argument(
+        "--build", "-b",
+        action="store_true",
+        help="Compile cross-platform launchers and package universal offline ZIP into dist_offline/",
+    )
+    p_offline.add_argument(
+        "--deploy",
+        action="store_true",
+        help="Publish built offline ZIP and checksum to GitHub Releases via 'gh'",
+    )
+    p_offline.add_argument(
+        "--run", "-r",
+        action="store_true",
+        help="Extract and launch the latest built offline bundle locally",
+    )
+    p_offline.add_argument(
+        "--output-dir", "-o",
+        default=None,
+        help=f"Target directory for offline bundle artifacts (default: {DIST_OFFLINE_DIR})",
+    )
+    p_offline.add_argument(
+        "--dist-sites-dir",
+        default=None,
+        help=f"Source directory containing built portal/dd/bp/map sites (default: {DIST_SITES_DIR})",
+    )
+    p_offline.add_argument(
+        "--port", "-p",
+        type=int,
+        default=DEFAULT_WEB_PORT,
+        help=f"Preferred base port for Portal during --run (default: {DEFAULT_WEB_PORT})",
+    )
+    p_offline.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not automatically open the default browser during --run",
+    )
+    p_offline.add_argument(
+        "--skip-site-build",
+        action="store_true",
+        help="Package existing dist_sites/ as-is without rebuilding missing sites",
+    )
+    p_offline.set_defaults(func=cmd_offline, subparser=p_offline)
 
     # If no arguments provided to CLI at all, print top-level help
     if not argv:

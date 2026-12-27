@@ -55,7 +55,9 @@ const CORE_ASSETS = [
   './icons/view_documents.svg',
   './icons/view_about.svg',
   './icons/view_notes.svg',
-  './fonts/material_symbols_outlined.woff2'
+  './fonts/material_symbols_outlined.woff2',
+  './fonts/plus_jakarta_sans_latin.woff2',
+  './fonts/cinzel_latin.woff2'
 ];
 
 // ============================================================================

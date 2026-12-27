@@ -54,6 +54,8 @@ databases/sources/dpd.db.tar.xz
 # Static web build distribution
 dist/
 dist_sites/
+dist_offline/
+launcher/bin/
 
 # Local monastic photo staging (includes assets awaiting permission)
 monastic_photos/

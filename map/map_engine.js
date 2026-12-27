@@ -129,8 +129,14 @@ class AncientIndiaMapEngine {
       centerOffset: null,
     };
 
+    const isOfflineLocal = Boolean(
+      typeof window !== 'undefined' &&
+      window.__OFFLINE_RUNTIME__ &&
+      window.__OFFLINE_RUNTIME__.offlineLocal
+    );
+    const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     this.layerState = {
-      terrain: true,
+      terrain: !(isOfflineLocal || isBrowserOffline),
       polities: false,
       rivers: true,
       routes: false,
