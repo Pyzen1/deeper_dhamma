@@ -700,9 +700,13 @@
           downloadSection.style.display = 'none';
         }
         if (localBar) localBar.hidden = false;
-        applySiteLink('portal-link-dd', 'portal-domain-dd', rt.ddUrl);
-        applySiteLink('portal-link-bp', 'portal-domain-bp', rt.bpUrl);
-        applySiteLink('portal-link-map', 'portal-domain-map', rt.mapUrl);
+        document.querySelectorAll('a[id^="portal-link-"]').forEach(function (linkEl) {
+          var code = linkEl.id.slice('portal-link-'.length);
+          var urlStr = (rt.urls && rt.urls[code]) || rt[code + 'Url'];
+          if (urlStr) {
+            applySiteLink(linkEl.id, 'portal-domain-' + code, urlStr);
+          }
+        });
 
         if (stopBtn && rt.shutdownUrl) {
           stopBtn.addEventListener('click', function () {

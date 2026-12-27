@@ -187,24 +187,31 @@ To let users download the entire suite once and run it fully offline in their ow
                                       v
   +-------------------------------------------------------------------------+
   | deeper_dhamma_offline_v<N>/                                             |
-  |   |-- start_deeper_dhamma_windows.exe  (Go amd64, unextracted-ZIP guard)|
-  |   |-- start_deeper_dhamma_macos.app    (Go universal arm64 + amd64)     |
-  |   |-- start_deeper_dhamma_linux        (Go static amd64)                |
-  |   |-- start_deeper_dhamma.py           (Zero-dep Python 3 fallback)     |
-  |   +-- app/                                                              |
-  |       |-- shared/  (deduped fonts, icons, sources, sqlite3.js/.wasm)    |
-  |       |-- portal/  (offline status bar + Stop button; download hidden)  |
-  |       |-- dd/      (core + talks_1..4 + words_1..4 + UI)                |
-  |       |-- bp/      (core + talks_1..4 + words_1..4 + UI)                |
-  |       +-- map/     (buddha_map.db.gz + Leaflet + UI)                    |
-  +-------------------------------------------------------------------------+
+  |   |-- start_deeper_dhamma_windows.exe  (Go amd64, -H=windowsgui tray icon, auto light/dark tint, unextracted-ZIP guard)|
+  |   |-- start_deeper_dhamma_macos.app    (Go universal arm64 + amd64)                                                     |
+  |   |-- start_deeper_dhamma_linux        (Go static amd64)                                                                |
+  |   |-- start_deeper_dhamma.py           (Zero-dep Python 3 fallback)                                                     |
+  |   +-- app/                                                                                                              |
+  |       |-- sites.json (dynamic subsite manifest for launcher & tray menu)                                                |
+  |       |-- shared/    (deduped fonts, icons, sources, sqlite3.js/.wasm)                                                  |
+  |       |-- portal/    (offline status bar + Stop button; download hidden)                                                |
+  |       |-- dd/        (core + talks_1..4 + words_1..4 + UI)                                                              |
+  |       |-- bp/        (core + talks_1..4 + words_1..4 + UI)                                                              |
+  |       +-- map/       (buddha_map.db.gz + Leaflet + UI)                                                                  |
+  +-------------------------------------------------------------------------------------------------------------------------+
                                       |
                                       v
-  [ Go 4-Port Loopback Server: 127.0.0.1:34266–34269 (fallback: free port) ]
-    - Preserves origin isolation (bookmarks/storage) across dd, bp, map
+  [ Go Dynamic Multi-Port Loopback Server: 127.0.0.1:34266+ (fallback: free port) ]
+    - Reads app/sites.json dynamically (+ directory auto-discovery fallback)
+    - Preserves origin isolation (bookmarks/storage) across all subsites
     - Serves /__offline_runtime.js, /__health, tokenized POST /__shutdown
     - Serves HTTP 206 Range & falls back to app/shared/ transparently
 ```
+
+### Dynamic Subsite Discovery & Windows System Tray
+- **Dynamic Subsite Manifest (`app/sites.json`):** `offline_bundle.py` discovers built sites dynamically and emits `app/sites.json` (with subdirectory auto-discovery fallback in both `launcher/main.go` and `launcher/start_deeper_dhamma.py`). Adding future subsites (e.g., `all`) requires zero launcher code changes or recompilation, and `portal.html` dynamically rewrites `a[id^="portal-link-"]` URLs in offline-local mode.
+- **Native Windows System Tray Icon (Zero-CGO):** `start_deeper_dhamma_windows.exe` builds with `-H=windowsgui` for console-free execution and registers a pure Win32 `Shell_NotifyIconW` tray icon (`launcher/tray_windows.go`). Left-click opens the Portal; right-click opens a dynamic `Open <Site>` menu plus **Quit Deeper Dhamma**. It enables Per-Monitor DPI v2 before selecting embedded 16/20/24/28/32/64 px monochrome icons rasterized from `deeper_dhamma/web/static/icons/app_icon_black.svg`, and reads `SystemUsesLightTheme` (with live `WM_SETTINGCHANGE` refresh) to tint the icon white on dark taskbars and keep it black on light taskbars.
+- **Cached Preview Extraction:** `python main.py offline --run` records `.extracted_sha256` inside `_preview_extracted/` to skip redundant ~459 MB re-extractions on repeat launches and reports a clear message if an older tray process holds a file lock.
 
 ### Content-Driven Versioning & Evergreen Links
 - **Git-Tracked Version State (`deeper_dhamma/offline_version.json`):** Stores `release_version`, `release_tag`, normalized `content_sha256`, and `build_date` in Git while keeping `dist_offline/` gitignored.

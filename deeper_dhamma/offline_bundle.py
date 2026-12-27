@@ -138,7 +138,7 @@ def build_macho_universal_binary(arm64_bytes: bytes, amd64_bytes: bytes) -> byte
 def _latest_source_mtime(launcher_dir: Path) -> float:
     latest = 0.0
     for p in launcher_dir.iterdir():
-        if p.is_file() and (p.suffix == ".go" or p.name == "go.mod"):
+        if p.is_file() and (p.suffix in (".go", ".png") or p.name == "go.mod"):
             latest = max(latest, p.stat().st_mtime)
     return latest
 
@@ -184,7 +184,8 @@ def compile_go_launchers(
         env["GOOS"] = goos
         env["GOARCH"] = goarch
         env["CGO_ENABLED"] = "0"
-        cmd = [go_exe, "build", "-trimpath", "-ldflags=-s -w", "-o", str(dest), "."]
+        ldflags = "-s -w -H=windowsgui" if goos == "windows" else "-s -w"
+        cmd = [go_exe, "build", "-trimpath", f"-ldflags={ldflags}", "-o", str(dest), "."]
         proc = subprocess.run(cmd, cwd=str(src_dir), env=env, capture_output=True, text=True)
         if proc.returncode != 0:
             raise RuntimeError(
@@ -282,19 +283,58 @@ def _normalize_manifest_json_for_hash(raw_text: str) -> bytes:
     return raw_text.encode("utf-8")
 
 
+def _discover_package_sites(sites_root: Path) -> list[str]:
+    """Discovers built site directories dynamically (portal first, core order, then any extra subsites)."""
+    preferred = list(SITES)
+    found: list[str] = [s for s in preferred if (sites_root / s / "index.html").is_file()]
+    extras = sorted(
+        p.name
+        for p in sites_root.iterdir()
+        if p.is_dir()
+        and p.name not in found
+        and not p.name.startswith((".", "_"))
+        and (p / "index.html").is_file()
+    )
+    return found + extras
+
+
+def _build_sites_manifest_bytes(sites_root: Path, site_codes: list[str]) -> bytes:
+    """Builds the deterministic app/sites.json manifest read by the Go and Python launchers."""
+    from deeper_dhamma.config import SITE_CONFIGS
+
+    entries = []
+    for code in site_codes:
+        cfg = SITE_CONFIGS.get(code)
+        if code == "portal":
+            label = "Portal"
+        elif cfg and cfg.get("title"):
+            label = str(cfg["title"])
+        else:
+            label = code.replace("_", " ").replace("-", " ").title()
+        entries.append({"code": code, "label": label})
+    primary = "portal" if "portal" in site_codes else (site_codes[0] if site_codes else "portal")
+    payload = {
+        "primary": primary,
+        "shared_dir": "shared",
+        "sites": entries,
+    }
+    return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+
+
 def _compute_offline_content_sha256(sites_root: Path, launcher_dir: Path) -> str:
     """
     Computes a deterministic SHA-256 fingerprint over all packaged site files
-    (with ephemeral build timestamps normalized away) and launcher source files.
+    (with ephemeral build timestamps normalized away), app/sites.json, and launcher sources.
     """
     h = hashlib.sha256()
 
-    # 1. Launcher sources + macOS bundle plist
+    # 1. Launcher sources, embedded PNG icon + macOS bundle plist
     h.update(b"SECTION:launcher\n")
     launcher_files = []
     if (launcher_dir / "go.mod").is_file():
         launcher_files.append(launcher_dir / "go.mod")
     launcher_files.extend(sorted(p for p in launcher_dir.glob("*.go") if p.is_file()))
+    launcher_files.extend(sorted(p for p in launcher_dir.glob("*.png") if p.is_file()))
     if (launcher_dir / "start_deeper_dhamma.py").is_file():
         launcher_files.append(launcher_dir / "start_deeper_dhamma.py")
     for lp in launcher_files:
@@ -305,9 +345,16 @@ def _compute_offline_content_sha256(sites_root: Path, launcher_dir: Path) -> str
     h.update(hashlib.sha256(_MACOS_INFO_PLIST.encode("utf-8")).hexdigest().encode("ascii"))
     h.update(b"\n")
 
-    # 2. Packaged site files (deduplicated identically to the ZIP layout)
+    # 2. Dynamic app/sites.json manifest
+    package_sites = _discover_package_sites(sites_root)
+    sites_manifest_bytes = _build_sites_manifest_bytes(sites_root, package_sites)
+    h.update(b"SECTION:sites_json\n")
+    h.update(hashlib.sha256(sites_manifest_bytes).hexdigest().encode("ascii"))
+    h.update(b"\n")
+
+    # 3. Packaged site files (deduplicated identically to the ZIP layout)
     file_hash_cache: Dict[Path, str] = {}
-    for site in SITES:
+    for site in package_sites:
         site_dir = sites_root / site
         h.update(f"SECTION:site:{site}\n".encode("utf-8"))
         if not site_dir.is_dir():
@@ -592,8 +639,11 @@ def _build_readme_text(version: int, build_date: str) -> str:
         "   - Fallback: python3 start_deeper_dhamma.py (ARM Linux / Raspberry Pi)\n\n"
         "3. Your default web browser will open the Deeper Dhamma Portal automatically.\n"
         "   Choose Deeper Dhamma, BSWA Podcast, or Ancient India Map.\n\n"
-        "4. To stop the local server, click 'Stop Offline Server' on the Portal page\n"
-        "   or close the launcher window (Ctrl+C in terminal).\n\n"
+        "4. To stop the local server:\n"
+        "   - Click 'Stop Offline Server' on the Portal page, OR\n"
+        "   - Windows: Right-click the lotus icon in the system tray -> 'Quit Deeper Dhamma'\n"
+        "     (left-click the tray icon anytime to re-open the Portal).\n"
+        "   - macOS/Linux: Close the launcher window (Ctrl+C in terminal).\n\n"
         "FIRST-RUN SECURITY NOTES (UNSIGNED LAUNCHERS)\n"
         "---------------------------------------------\n"
         "- Windows SmartScreen: Click 'More info' -> 'Run anyway'.\n"
@@ -773,8 +823,19 @@ def build_offline_bundle(
             )
             file_count += 6
 
-            # 2. Sites & deduplicated shared assets
-            for site in SITES:
+            # 2. Dynamic app/sites.json manifest
+            package_sites = _discover_package_sites(sites_root)
+            _write_zip_bytes(
+                zf,
+                f"{root_folder}/app/sites.json",
+                _build_sites_manifest_bytes(sites_root, package_sites),
+                executable=False,
+                compress_type=zipfile.ZIP_DEFLATED,
+            )
+            file_count += 1
+
+            # 3. Sites & deduplicated shared assets
+            for site in package_sites:
                 site_dir = sites_root / site
                 for src_path in sorted(p for p in site_dir.rglob("*") if p.is_file()):
                     rel_posix = src_path.relative_to(site_dir).as_posix()
@@ -1009,6 +1070,18 @@ def _find_latest_offline_zip(output_dir: Path) -> Path:
     return candidates[0]
 
 
+def _resolve_zip_sha256(out_root: Path, zip_path: Path) -> str:
+    manifest_path = out_root / "offline_manifest.json"
+    if manifest_path.is_file():
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("filename") == zip_path.name and data.get("sha256"):
+                return str(data["sha256"]).strip()
+        except Exception:
+            pass
+    return _sha256_file(zip_path)
+
+
 def run_offline_bundle(
     output_dir: Path | str = DIST_OFFLINE_DIR,
     port: int = DEFAULT_WEB_PORT,
@@ -1016,23 +1089,42 @@ def run_offline_bundle(
 ) -> None:
     """
     Extracts the newest built offline ZIP into <output_dir>/_preview_extracted
-    and starts the native launcher for the current OS (or Python fallback).
+    (reusing an already-extracted copy when its SHA-256 matches) and starts the
+    native launcher for the current OS (or Python fallback).
     """
     out_root = Path(output_dir).resolve()
     zip_path = _find_latest_offline_zip(out_root)
     extract_root = out_root / "_preview_extracted"
-    if extract_root.exists():
-        shutil.rmtree(extract_root)
-    extract_root.mkdir(parents=True, exist_ok=True)
+    stamp_path = extract_root / ".extracted_sha256"
+    zip_sha = _resolve_zip_sha256(out_root, zip_path)
 
-    print(f"[*] Extracting {zip_path.name} -> {extract_root} ...")
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall(extract_root)
+    existing_dirs = [p for p in extract_root.iterdir() if p.is_dir()] if extract_root.is_dir() else []
+    cached_sha = stamp_path.read_text(encoding="utf-8").strip() if stamp_path.is_file() else ""
 
-    bundle_dirs = [p for p in extract_root.iterdir() if p.is_dir()]
-    if not bundle_dirs:
-        raise RuntimeError(f"Extracted archive {zip_path} is empty.")
-    bundle_dir = bundle_dirs[0]
+    if cached_sha and cached_sha == zip_sha and existing_dirs:
+        bundle_dir = existing_dirs[0]
+        print(f"[*] Reusing extracted preview in {extract_root}", flush=True)
+    else:
+        if extract_root.exists():
+            try:
+                shutil.rmtree(extract_root)
+            except (PermissionError, OSError) as exc:
+                raise RuntimeError(
+                    "A previous offline preview launcher is still running in the system tray. "
+                    "Right-click its tray icon -> 'Quit Deeper Dhamma', then re-run."
+                ) from exc
+        extract_root.mkdir(parents=True, exist_ok=True)
+
+        print(f"[*] Extracting {zip_path.name} -> {extract_root} ...", flush=True)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(extract_root)
+
+        bundle_dirs = [p for p in extract_root.iterdir() if p.is_dir()]
+        if not bundle_dirs:
+            raise RuntimeError(f"Extracted archive {zip_path} is empty.")
+        bundle_dir = bundle_dirs[0]
+        stamp_path.write_text(f"{zip_sha}\n", encoding="utf-8", newline="\n")
+        print(f"[✓] Extracted -> {bundle_dir}", flush=True)
 
     if sys.platform == "win32":
         launcher_cmd = [str(bundle_dir / "start_deeper_dhamma_windows.exe")]
@@ -1051,7 +1143,13 @@ def run_offline_bundle(
     if no_browser:
         launcher_cmd.append("--no-browser")
 
+    launcher_name = Path(launcher_cmd[0]).name
+    print(f"[*] Launching {launcher_name} (running in system tray / browser)...", flush=True)
+    print(
+        "[*] Stop via tray icon -> 'Quit Deeper Dhamma', Portal -> 'Stop Offline Server', or Ctrl+C.",
+        flush=True,
+    )
     try:
         subprocess.run(launcher_cmd, cwd=str(bundle_dir), check=False)
     except KeyboardInterrupt:
-        print("\nStopped offline bundle preview.")
+        print("\nStopped offline bundle preview.", flush=True)

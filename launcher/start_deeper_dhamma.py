@@ -4,7 +4,8 @@ Deeper Dhamma — Zero-Dependency Python Offline Local App Launcher
 
 Fallback launcher for platforms without a prebuilt native binary (e.g., ARM Linux,
 Raspberry Pi, or users who prefer to inspect and run source code directly).
-Serves portal, dd, bp, and map on 4 isolated localhost ports with RFC 7233 Range
+Dynamically discovers sites from app/sites.json (or subdirectory scan fallback)
+and serves each site on its own isolated localhost port with RFC 7233 Range
 support, transparent app/shared/ fallback, and tokenized shutdown.
 """
 
@@ -15,7 +16,6 @@ import hmac
 import http.server
 import json
 import mimetypes
-import os
 import posixpath
 import secrets
 import signal
@@ -26,13 +26,6 @@ import time
 import urllib.parse
 import webbrowser
 from pathlib import Path
-
-REQUIRED_SITE_INDEXES = (
-    ("portal", "index.html"),
-    ("dd", "index.html"),
-    ("bp", "index.html"),
-    ("map", "index.html"),
-)
 
 CONTENT_TYPES = {
     ".db.gz": "application/octet-stream",
@@ -56,27 +49,94 @@ CONTENT_TYPES = {
     ".txt": "text/plain; charset=utf-8",
 }
 
+_LABELS = {
+    "portal": "Portal",
+    "dd": "Deeper Dhamma",
+    "bp": "BSWA Podcast",
+    "map": "Ancient India Map",
+    "all": "Cross-Archive Search",
+}
 
-def has_all_site_indexes(app_dir: Path) -> bool:
-    return all((app_dir / site / idx).is_file() for site, idx in REQUIRED_SITE_INDEXES)
+
+def _is_valid_site_code(code: str) -> bool:
+    return bool(code) and "/" not in code and "\\" not in code and not code.startswith(".") and code != ".."
 
 
-def find_app_dir(override: str | None = None) -> Path | None:
+def _humanize_label(code: str) -> str:
+    low = code.lower()
+    if low in _LABELS:
+        return _LABELS[low]
+    return code.replace("_", " ").replace("-", " ").title()
+
+
+def discover_sites(app_dir: Path) -> tuple[str, str, list[dict[str, str]]] | None:
+    """Reads app/sites.json or auto-discovers subdirectories containing index.html."""
+    if not app_dir.is_dir():
+        return None
+
+    shared_subdir = "shared"
+    manifest_path = app_dir / "sites.json"
+    if manifest_path.is_file():
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                raw_shared = str(data.get("shared_dir") or "").strip()
+                if _is_valid_site_code(raw_shared):
+                    shared_subdir = raw_shared
+                seen: set[str] = set()
+                sites: list[dict[str, str]] = []
+                for item in data.get("sites") or []:
+                    if not isinstance(item, dict):
+                        continue
+                    code = str(item.get("code") or "").strip()
+                    if not _is_valid_site_code(code) or code in seen:
+                        continue
+                    if not (app_dir / code / "index.html").is_file():
+                        continue
+                    seen.add(code)
+                    label = str(item.get("label") or "").strip() or _humanize_label(code)
+                    sites.append({"code": code, "label": label})
+                if sites:
+                    raw_primary = str(data.get("primary") or "").strip()
+                    if raw_primary in seen:
+                        primary = raw_primary
+                    elif "portal" in seen:
+                        primary = "portal"
+                    else:
+                        primary = sites[0]["code"]
+                    return primary, shared_subdir, sites
+        except Exception:
+            pass
+
+    # Fallback: scan subdirectories with index.html
+    codes = sorted(
+        p.name
+        for p in app_dir.iterdir()
+        if p.is_dir()
+        and p.name != shared_subdir
+        and not p.name.startswith((".", "_"))
+        and (p / "index.html").is_file()
+    )
+    if not codes:
+        return None
+    if "portal" in codes:
+        codes = ["portal"] + [c for c in codes if c != "portal"]
+    sites = [{"code": c, "label": _humanize_label(c)} for c in codes]
+    return sites[0]["code"], shared_subdir, sites
+
+
+def find_app_dir(override: str | None = None) -> tuple[Path, str, str, list[dict[str, str]]] | None:
     if override:
         p = Path(override).resolve()
-        return p if has_all_site_indexes(p) else None
+        found = discover_sites(p)
+        return (p, *found) if found else None
 
     script_dir = Path(__file__).resolve().parent
     for candidate in (script_dir / "app", Path.cwd() / "app"):
-        if has_all_site_indexes(candidate):
-            return candidate.resolve()
+        found = discover_sites(candidate)
+        if found:
+            return (candidate.resolve(), *found)
     return None
-
-
-def is_shared_asset_path(rel: str) -> bool:
-    if rel in ("sqlite3.js", "sqlite3.wasm"):
-        return True
-    return rel.startswith(("fonts/", "icons/", "sources/"))
 
 
 def guess_content_type(file_path: Path) -> str:
@@ -137,6 +197,8 @@ def bind_port(host: str, preferred_port: int) -> int:
 
 def make_handler(
     site_name: str,
+    primary_code: str,
+    site_codes: list[str],
     site_dir: Path,
     shared_dir: Path,
     runtime_js: bytes,
@@ -160,14 +222,14 @@ def make_handler(
 
         def _extract_token(self, parsed_url: urllib.parse.SplitResult) -> str:
             hdr = (self.headers.get("X-Offline-Token") or "").strip()
+            length = int(self.headers.get("Content-Length") or "0")
+            raw = self.rfile.read(min(length, 4096)) if length > 0 else b""
             if hdr:
                 return hdr
             qs = urllib.parse.parse_qs(parsed_url.query)
             if qs.get("token"):
                 return qs["token"][0].strip()
-            length = int(self.headers.get("Content-Length") or "0")
-            if 0 < length <= 4096:
-                raw = self.rfile.read(length)
+            if raw:
                 try:
                     data = json.loads(raw.decode("utf-8"))
                     if isinstance(data, dict) and data.get("token"):
@@ -189,8 +251,10 @@ def make_handler(
                     {
                         "status": "ok",
                         "site": site_name,
+                        "primary": primary_code,
                         "offlineLocal": True,
                         "ports": ports,
+                        "sites": site_codes,
                     }
                 ).encode("utf-8")
                 self._send_bytes(200, payload, "application/json; charset=utf-8", head_only)
@@ -212,7 +276,7 @@ def make_handler(
                 idx = target / "index.html"
                 target = idx if idx.is_file() else Path("/nonexistent")
 
-            if not target.is_file() and is_shared_asset_path(rel):
+            if not target.is_file():
                 shared_target = safe_resolve(shared_dir, rel)
                 if shared_target is not None and shared_target.is_file():
                     target = shared_target
@@ -322,12 +386,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Deeper Dhamma Offline Local App Launcher (Python fallback)")
     parser.add_argument("--app-dir", default=None, help="Optional path to the offline app/ directory")
     parser.add_argument("--host", default="127.0.0.1", help="Loopback host to bind (default 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=34266, help="Preferred base port for Portal (0 for ephemeral)")
+    parser.add_argument("--port", type=int, default=34266, help="Preferred base port for primary site (0 for ephemeral)")
     parser.add_argument("--no-browser", action="store_true", help="Do not automatically open the default browser")
+    parser.add_argument("--no-tray", action="store_true", help="Ignored on Python fallback (CLI parity with native launcher)")
     args = parser.parse_args()
 
-    app_dir = find_app_dir(args.app_dir)
-    if app_dir is None:
+    located = find_app_dir(args.app_dir)
+    if located is None:
         sys.stderr.write(
             "\n[ERROR] Deeper Dhamma Offline\n"
             "Could not find the 'app' folder next to this launcher.\n\n"
@@ -336,54 +401,73 @@ def main() -> int:
         )
         return 1
 
+    app_dir, primary_code, shared_subdir, sites = located
     host = args.host.strip() or "127.0.0.1"
-    site_order = ("portal", "dd", "bp", "map")
+
+    ordered_sites = [s for s in sites if s["code"] == primary_code] + [
+        s for s in sites if s["code"] != primary_code
+    ]
     used_ports: set[int] = set()
     ports: dict[str, int] = {}
-    for idx, name in enumerate(site_order):
+    urls: dict[str, str] = {}
+    site_codes: list[str] = []
+    for idx, s in enumerate(ordered_sites):
+        code = s["code"]
         pref = (args.port + idx) if args.port > 0 else 0
         p = bind_port(host, pref)
         while p in used_ports:
             p = bind_port(host, 0)
         used_ports.add(p)
-        ports[name] = p
+        ports[code] = p
+        urls[code] = f"http://{host}:{p}/"
+        site_codes.append(code)
 
+    primary_url = urls[primary_code]
     shutdown_token = secrets.token_hex(16)
-    rt_cfg = {
+    rt_cfg: dict[str, object] = {
         "offlineLocal": True,
-        "portalPort": ports["portal"],
-        "ddPort": ports["dd"],
-        "bpPort": ports["bp"],
-        "mapPort": ports["map"],
-        "portalUrl": f"http://{host}:{ports['portal']}/",
-        "ddUrl": f"http://{host}:{ports['dd']}/",
-        "bpUrl": f"http://{host}:{ports['bp']}/",
-        "mapUrl": f"http://{host}:{ports['map']}/",
-        "shutdownUrl": f"http://{host}:{ports['portal']}/__shutdown",
+        "primary": primary_code,
+        "ports": ports,
+        "urls": urls,
+        "shutdownUrl": f"{primary_url}__shutdown",
         "shutdownToken": shutdown_token,
+        "sites": {
+            s["code"]: {
+                "code": s["code"],
+                "label": s["label"],
+                "port": ports[s["code"]],
+                "url": urls[s["code"]],
+            }
+            for s in ordered_sites
+        },
     }
+    for s in ordered_sites:
+        c = s["code"]
+        rt_cfg[f"{c}Port"] = ports[c]
+        rt_cfg[f"{c}Url"] = urls[c]
+
     runtime_js = f"window.__OFFLINE_RUNTIME__ = {json.dumps(rt_cfg)};\n".encode("utf-8")
-    shared_dir = app_dir / "shared"
+    shared_dir = app_dir / shared_subdir
     shutdown_event = threading.Event()
 
     servers: list[OfflineHTTPServer] = []
-    threads: list[threading.Thread] = []
-    for name in site_order:
+    for s in ordered_sites:
+        code = s["code"]
         handler_cls = make_handler(
-            site_name=name,
-            site_dir=app_dir / name,
+            site_name=code,
+            primary_code=primary_code,
+            site_codes=site_codes,
+            site_dir=app_dir / code,
             shared_dir=shared_dir,
             runtime_js=runtime_js,
             ports=ports,
             shutdown_token=shutdown_token,
-            allow_shutdown=(name == "portal"),
+            allow_shutdown=(code == primary_code),
             shutdown_event=shutdown_event,
         )
-        srv = OfflineHTTPServer((host, ports[name]), handler_cls)
+        srv = OfflineHTTPServer((host, ports[code]), handler_cls)
         servers.append(srv)
-        t = threading.Thread(target=srv.serve_forever, daemon=True)
-        t.start()
-        threads.append(t)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     def _on_signal(_sig, _frame):
         shutdown_event.set()
@@ -395,10 +479,8 @@ def main() -> int:
     print("================================================================")
     print("  Deeper Dhamma — Offline Local App (Python Fallback)")
     print("================================================================")
-    print(f"  Portal:        {rt_cfg['portalUrl']}")
-    print(f"  Deeper Dhamma: {rt_cfg['ddUrl']}")
-    print(f"  BSWA Podcast:  {rt_cfg['bpUrl']}")
-    print(f"  Ancient India: {rt_cfg['mapUrl']}")
+    for s in ordered_sites:
+        print(f"  {s['label'] + ':':<14} {urls[s['code']]}")
     print("----------------------------------------------------------------")
     print('  Close this window or click "Stop Offline Server" on the')
     print("  Portal page to stop.")
@@ -406,7 +488,7 @@ def main() -> int:
 
     if not args.no_browser:
         try:
-            webbrowser.open(rt_cfg["portalUrl"])
+            webbrowser.open(primary_url)
         except Exception as exc:
             sys.stderr.write(f"[!] Could not auto-open browser: {exc}\n")
 

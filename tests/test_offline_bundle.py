@@ -124,19 +124,17 @@ def _wait_for_ports_from_proc(proc: subprocess.Popen, timeout: float = 10.0) -> 
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _verify_running_launcher(proc: subprocess.Popen) -> None:
+def _verify_running_launcher(proc: subprocess.Popen, expected_sites: tuple[str, ...] = ("portal", "dd", "bp", "map")) -> None:
     health = _wait_for_ports_from_proc(proc)
     assert health["status"] == "ok"
     assert health["offlineLocal"] is True
+    assert health["primary"] == "portal"
     ports = health["ports"]
-    assert set(ports.keys()) == {"portal", "dd", "bp", "map"}
+    assert set(ports.keys()) == set(expected_sites)
 
     portal_base = f"http://127.0.0.1:{ports['portal']}"
-    dd_base = f"http://127.0.0.1:{ports['dd']}"
-    bp_base = f"http://127.0.0.1:{ports['bp']}"
-    map_base = f"http://127.0.0.1:{ports['map']}"
 
-    # Runtime JS contract
+    # Runtime JS contract (flat + structured dynamic site maps)
     with urllib.request.urlopen(f"{portal_base}/__offline_runtime.js", timeout=5) as resp:
         assert resp.status == 200
         assert "javascript" in resp.headers.get("Content-Type", "")
@@ -144,24 +142,26 @@ def _verify_running_launcher(proc: subprocess.Popen) -> None:
     assert body.startswith("window.__OFFLINE_RUNTIME__ = ")
     rt = json.loads(body[len("window.__OFFLINE_RUNTIME__ = ") :].rstrip(";\n "))
     assert rt["offlineLocal"] is True
-    assert rt["ddUrl"] == f"{dd_base}/"
-    assert rt["bpUrl"] == f"{bp_base}/"
-    assert rt["mapUrl"] == f"{map_base}/"
+    assert rt["primary"] == "portal"
+    for code in expected_sites:
+        expected_url = f"http://127.0.0.1:{ports[code]}/"
+        assert rt[f"{code}Url"] == expected_url
+        assert rt["urls"][code] == expected_url
+        assert rt["ports"][code] == ports[code]
+        assert rt["sites"][code]["url"] == expected_url
     token = rt["shutdownToken"]
     assert len(token) == 32
 
-    # Site indexes reachable
-    for base, expected_text in (
-        (portal_base, "Site portal"),
-        (dd_base, "Site dd"),
-        (bp_base, "Site bp"),
-        (map_base, "Site map"),
-    ):
+    # All discovered site indexes reachable
+    for code in expected_sites:
+        base = f"http://127.0.0.1:{ports[code]}"
         with urllib.request.urlopen(f"{base}/", timeout=5) as resp:
             assert resp.status == 200
             html = resp.read().decode("utf-8")
-        assert expected_text in html
+        assert f"Site {code}" in html
         assert "./__offline_runtime.js" in html
+
+    dd_base = f"http://127.0.0.1:{ports['dd']}"
 
     # Shared-asset fallback + MIME + HTTP 206 Range support
     req_wasm = urllib.request.Request(f"{dd_base}/sqlite3.wasm")
@@ -277,6 +277,10 @@ def test_build_offline_bundle_layout_dedup_and_permissions(
         assert f"{prefix}start_deeper_dhamma_linux" in names
         assert f"{prefix}start_deeper_dhamma.py" in names
         assert f"{prefix}readme_offline.txt" in names
+        assert f"{prefix}app/sites.json" in names
+        sites_meta = json.loads(zf.read(f"{prefix}app/sites.json").decode("utf-8"))
+        assert sites_meta["primary"] == "portal"
+        assert [s["code"] for s in sites_meta["sites"]] == ["portal", "dd", "bp", "map"]
 
         # Evergreen /download/ redirect page and online download card are online-portal-only
         assert f"{prefix}app/portal/download/index.html" not in names
@@ -375,6 +379,10 @@ def test_compiled_windows_launcher_end_to_end(
     compiled_launchers: dict[str, Path],
 ):
     sites = _make_synthetic_sites(tmp_path)
+    # Add an extra dynamic subsite ('all') to prove zero-recompilation extensibility
+    extra = sites / "all"
+    extra.mkdir()
+    (extra / "index.html").write_text("<html><head></head><body><h1>Site all</h1></body></html>\n", encoding="utf-8")
     out_dir = tmp_path / "dist_offline"
     build_offline_bundle(
         dist_sites_dir=sites,
@@ -389,6 +397,7 @@ def test_compiled_windows_launcher_end_to_end(
     bundle_dir = extract_dir / "deeper_dhamma_offline_v1"
     exe_path = bundle_dir / "start_deeper_dhamma_windows.exe"
 
+    # Intentionally omit --no-tray to verify Win32 system tray icon initializes & cleans up cleanly
     proc = subprocess.Popen(
         [str(exe_path), "--no-browser", "--port", "0"],
         cwd=str(bundle_dir),
@@ -397,7 +406,7 @@ def test_compiled_windows_launcher_end_to_end(
         text=True,
     )
     try:
-        _verify_running_launcher(proc)
+        _verify_running_launcher(proc, expected_sites=("portal", "dd", "bp", "map", "all"))
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -431,6 +440,9 @@ def test_python_fallback_launcher_end_to_end(
     compiled_launchers: dict[str, Path],
 ):
     sites = _make_synthetic_sites(tmp_path)
+    extra = sites / "all"
+    extra.mkdir()
+    (extra / "index.html").write_text("<html><head></head><body><h1>Site all</h1></body></html>\n", encoding="utf-8")
     out_dir = tmp_path / "dist_offline"
     build_offline_bundle(
         dist_sites_dir=sites,
@@ -446,14 +458,14 @@ def test_python_fallback_launcher_end_to_end(
     py_path = bundle_dir / "start_deeper_dhamma.py"
 
     proc = subprocess.Popen(
-        [sys.executable, "-u", str(py_path), "--no-browser", "--port", "0"],
+        [sys.executable, "-u", str(py_path), "--no-browser", "--no-tray", "--port", "0"],
         cwd=str(bundle_dir),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
     try:
-        _verify_running_launcher(proc)
+        _verify_running_launcher(proc, expected_sites=("portal", "dd", "bp", "map", "all"))
     finally:
         if proc.poll() is None:
             proc.kill()

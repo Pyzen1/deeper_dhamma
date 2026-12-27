@@ -16,31 +16,22 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
-type sitePorts struct {
-	Portal int `json:"portal"`
-	DD     int `json:"dd"`
-	BP     int `json:"bp"`
-	Map    int `json:"map"`
+type siteSpec struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
 }
 
-type runtimeConfig struct {
-	OfflineLocal  bool   `json:"offlineLocal"`
-	PortalPort    int    `json:"portalPort"`
-	DDPort        int    `json:"ddPort"`
-	BPPort        int    `json:"bpPort"`
-	MapPort       int    `json:"mapPort"`
-	PortalURL     string `json:"portalUrl"`
-	DDURL         string `json:"ddUrl"`
-	BPURL         string `json:"bpUrl"`
-	MapURL        string `json:"mapUrl"`
-	ShutdownURL   string `json:"shutdownUrl"`
-	ShutdownToken string `json:"shutdownToken"`
+type sitesManifest struct {
+	Primary   string     `json:"primary"`
+	SharedDir string     `json:"shared_dir"`
+	Sites     []siteSpec `json:"sites"`
 }
 
 func init() {
@@ -58,34 +49,140 @@ func init() {
 	_ = mime.AddExtensionType(".html", "text/html; charset=utf-8")
 }
 
-func hasAllSiteIndexes(appDir string) bool {
-	required := []string{
-		filepath.Join(appDir, "portal", "index.html"),
-		filepath.Join(appDir, "dd", "index.html"),
-		filepath.Join(appDir, "bp", "index.html"),
-		filepath.Join(appDir, "map", "index.html"),
-	}
-	for _, p := range required {
-		info, err := os.Stat(p)
-		if err != nil || info.IsDir() {
-			return false
-		}
+func isValidSiteCode(code string) bool {
+	if code == "" || strings.ContainsAny(code, `/\`) || strings.HasPrefix(code, ".") || code == ".." {
+		return false
 	}
 	return true
 }
 
-func findAppDir(override string) (string, bool) {
+func hasSiteIndex(appDir, code string) bool {
+	if !isValidSiteCode(code) {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(appDir, code, "index.html"))
+	return err == nil && !info.IsDir()
+}
+
+func humanizeSiteLabel(code string) string {
+	switch strings.ToLower(code) {
+	case "portal":
+		return "Portal"
+	case "dd":
+		return "Deeper Dhamma"
+	case "bp":
+		return "BSWA Podcast"
+	case "map":
+		return "Ancient India Map"
+	case "all":
+		return "Cross-Archive Search"
+	}
+	parts := strings.FieldsFunc(code, func(r rune) bool { return r == '_' || r == '-' })
+	for i, p := range parts {
+		if len(p) > 0 {
+			parts[i] = strings.ToUpper(p[:1]) + p[1:]
+		}
+	}
+	if len(parts) == 0 {
+		return code
+	}
+	return strings.Join(parts, " ")
+}
+
+func discoverSites(appDir string) (primary string, sharedSubdir string, sites []siteSpec, ok bool) {
+	sharedSubdir = "shared"
+	manifestPath := filepath.Join(appDir, "sites.json")
+	if raw, err := os.ReadFile(manifestPath); err == nil {
+		var m sitesManifest
+		if jErr := json.Unmarshal(raw, &m); jErr == nil {
+			if strings.TrimSpace(m.SharedDir) != "" && isValidSiteCode(strings.TrimSpace(m.SharedDir)) {
+				sharedSubdir = strings.TrimSpace(m.SharedDir)
+			}
+			seen := make(map[string]bool)
+			for _, s := range m.Sites {
+				code := strings.TrimSpace(s.Code)
+				if !hasSiteIndex(appDir, code) || seen[code] {
+					continue
+				}
+				seen[code] = true
+				label := strings.TrimSpace(s.Label)
+				if label == "" {
+					label = humanizeSiteLabel(code)
+				}
+				sites = append(sites, siteSpec{Code: code, Label: label})
+			}
+			if len(sites) > 0 {
+				p := strings.TrimSpace(m.Primary)
+				if p != "" && seen[p] {
+					primary = p
+				} else if seen["portal"] {
+					primary = "portal"
+				} else {
+					primary = sites[0].Code
+				}
+				return primary, sharedSubdir, sites, true
+			}
+		}
+	}
+
+	// Fallback directory auto-discovery (supports bundles without sites.json)
+	entries, err := os.ReadDir(appDir)
+	if err != nil {
+		return "", sharedSubdir, nil, false
+	}
+	var codes []string
+	for _, ent := range entries {
+		if !ent.IsDir() {
+			continue
+		}
+		name := ent.Name()
+		if name == sharedSubdir || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		if hasSiteIndex(appDir, name) {
+			codes = append(codes, name)
+		}
+	}
+	if len(codes) == 0 {
+		return "", sharedSubdir, nil, false
+	}
+	sort.Strings(codes)
+	hasPortal := false
+	for _, c := range codes {
+		if c == "portal" {
+			hasPortal = true
+			break
+		}
+	}
+	if hasPortal {
+		ordered := []string{"portal"}
+		for _, c := range codes {
+			if c != "portal" {
+				ordered = append(ordered, c)
+			}
+		}
+		codes = ordered
+	}
+	for _, c := range codes {
+		sites = append(sites, siteSpec{Code: c, Label: humanizeSiteLabel(c)})
+	}
+	return sites[0].Code, sharedSubdir, sites, true
+}
+
+func findAppDir(override string) (string, string, string, []siteSpec, bool) {
 	if override != "" {
 		abs, err := filepath.Abs(override)
-		if err == nil && hasAllSiteIndexes(abs) {
-			return abs, true
+		if err == nil {
+			if primary, sharedSub, sites, ok := discoverSites(abs); ok {
+				return abs, primary, sharedSub, sites, true
+			}
 		}
-		return abs, false
+		return abs, "", "shared", nil, false
 	}
 
 	exePath, err := os.Executable()
 	if err != nil {
-		return "", false
+		return "", "", "shared", nil, false
 	}
 	if resolved, rErr := filepath.EvalSymlinks(exePath); rErr == nil {
 		exePath = resolved
@@ -96,18 +193,15 @@ func findAppDir(override string) (string, bool) {
 		filepath.Join(exeDir, "app"),
 		filepath.Clean(filepath.Join(exeDir, "..", "..", "..", "app")),
 	}
-	for _, c := range candidates {
-		if hasAllSiteIndexes(c) {
-			return c, true
-		}
-	}
 	if cwd, cErr := os.Getwd(); cErr == nil {
-		c := filepath.Join(cwd, "app")
-		if hasAllSiteIndexes(c) {
-			return c, true
+		candidates = append(candidates, filepath.Join(cwd, "app"))
+	}
+	for _, c := range candidates {
+		if primary, sharedSub, sites, ok := discoverSites(c); ok {
+			return c, primary, sharedSub, sites, true
 		}
 	}
-	return candidates[0], false
+	return candidates[0], "", "shared", nil, false
 }
 
 func generateToken() (string, error) {
@@ -130,18 +224,6 @@ func bindListener(host string, preferredPort int) (net.Listener, int, error) {
 		return nil, 0, err
 	}
 	return ln, ln.Addr().(*net.TCPAddr).Port, nil
-}
-
-func isSharedAssetPath(rel string) bool {
-	if rel == "sqlite3.js" || rel == "sqlite3.wasm" {
-		return true
-	}
-	for _, prefix := range []string{"fonts/", "icons/", "sources/"} {
-		if strings.HasPrefix(rel, prefix) {
-			return true
-		}
-	}
-	return false
 }
 
 func contentTypeForPath(filePath string) string {
@@ -218,11 +300,13 @@ func extractShutdownToken(r *http.Request) string {
 
 func makeSiteHandler(
 	siteName string,
+	primaryCode string,
+	siteCodes []string,
 	siteDir string,
 	sharedDir string,
-	rtCfg runtimeConfig,
+	shutdownToken string,
 	rtJS []byte,
-	ports sitePorts,
+	ports map[string]int,
 	allowShutdown bool,
 	triggerShutdown func(),
 ) http.Handler {
@@ -244,8 +328,10 @@ func makeSiteHandler(
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"status":       "ok",
 				"site":         siteName,
+				"primary":      primaryCode,
 				"offlineLocal": true,
 				"ports":        ports,
+				"sites":        siteCodes,
 			})
 			return
 		}
@@ -259,8 +345,8 @@ func makeSiteHandler(
 			if r.Body != nil {
 				_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 4096))
 			}
-			if len(provided) != len(rtCfg.ShutdownToken) ||
-				subtle.ConstantTimeCompare([]byte(provided), []byte(rtCfg.ShutdownToken)) != 1 {
+			if len(provided) != len(shutdownToken) ||
+				subtle.ConstantTimeCompare([]byte(provided), []byte(shutdownToken)) != 1 {
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				w.WriteHeader(http.StatusForbidden)
 				_, _ = w.Write([]byte(`{"error":"invalid shutdown token"}`))
@@ -282,7 +368,6 @@ func makeSiteHandler(
 			return
 		}
 
-		// Clean and normalize request path
 		clean := path.Clean("/" + urlPath)
 		if strings.HasPrefix(clean, "/static/") {
 			clean = "/" + strings.TrimPrefix(clean, "/static/")
@@ -309,7 +394,8 @@ func makeSiteHandler(
 			}
 		}
 
-		if err != nil && isSharedAssetPath(rel) {
+		// Transparent fallback to app/shared/ for any missing relative asset
+		if err != nil {
 			if sharedTarget, sOk := safeJoin(sharedDir, rel); sOk {
 				if sInfo, sErr := os.Stat(sharedTarget); sErr == nil && !sInfo.IsDir() {
 					target = sharedTarget
@@ -345,8 +431,9 @@ func makeSiteHandler(
 func main() {
 	appDirFlag := flag.String("app-dir", "", "Optional path to the offline app/ directory")
 	hostFlag := flag.String("host", "127.0.0.1", "Loopback host to bind (default 127.0.0.1)")
-	portFlag := flag.Int("port", 34266, "Preferred base port for Portal (0 for OS-assigned ephemeral ports)")
+	portFlag := flag.Int("port", 34266, "Preferred base port for primary site (0 for OS-assigned ephemeral ports)")
 	noBrowser := flag.Bool("no-browser", false, "Do not automatically open the default web browser")
+	noTray := flag.Bool("no-tray", false, "Disable the Windows system tray icon")
 	flag.Parse()
 
 	host := strings.TrimSpace(*hostFlag)
@@ -354,7 +441,7 @@ func main() {
 		host = "127.0.0.1"
 	}
 
-	appDir, ok := findAppDir(*appDirFlag)
+	appDir, primaryCode, sharedSubdir, sites, ok := findAppDir(*appDirFlag)
 	if !ok {
 		msg := "Could not find the 'app' folder next to this launcher.\n\n" +
 			"Please extract (unzip) the entire ZIP archive to a normal folder first, " +
@@ -364,11 +451,26 @@ func main() {
 	}
 
 	basePort := *portFlag
-	siteOrder := []string{"portal", "dd", "bp", "map"}
-	listeners := make(map[string]net.Listener, 4)
-	bound := make(map[string]int, 4)
+	listeners := make(map[string]net.Listener, len(sites))
+	ports := make(map[string]int, len(sites))
+	urls := make(map[string]string, len(sites))
+	siteCodes := make([]string, 0, len(sites))
 
-	for i, name := range siteOrder {
+	// Put primary site first when assigning basePort + offset
+	orderedSites := make([]siteSpec, 0, len(sites))
+	for _, s := range sites {
+		if s.Code == primaryCode {
+			orderedSites = append(orderedSites, s)
+			break
+		}
+	}
+	for _, s := range sites {
+		if s.Code != primaryCode {
+			orderedSites = append(orderedSites, s)
+		}
+	}
+
+	for i, s := range orderedSites {
 		pref := 0
 		if basePort > 0 {
 			pref = basePort + i
@@ -378,11 +480,13 @@ func main() {
 			for _, prev := range listeners {
 				_ = prev.Close()
 			}
-			showFatalNotice("Deeper Dhamma Offline", fmt.Sprintf("Failed to start local server for '%s': %v", name, err), !*noBrowser)
+			showFatalNotice("Deeper Dhamma Offline", fmt.Sprintf("Failed to start local server for '%s': %v", s.Code, err), !*noBrowser)
 			os.Exit(1)
 		}
-		listeners[name] = ln
-		bound[name] = actualPort
+		listeners[s.Code] = ln
+		ports[s.Code] = actualPort
+		urls[s.Code] = fmt.Sprintf("http://%s:%d/", host, actualPort)
+		siteCodes = append(siteCodes, s.Code)
 	}
 
 	token, err := generateToken()
@@ -394,33 +498,47 @@ func main() {
 		os.Exit(1)
 	}
 
-	ports := sitePorts{
-		Portal: bound["portal"],
-		DD:     bound["dd"],
-		BP:     bound["bp"],
-		Map:    bound["map"],
+	primaryURL := urls[primaryCode]
+	shutdownURL := primaryURL + "__shutdown"
+
+	rtMap := map[string]any{
+		"offlineLocal":  true,
+		"primary":       primaryCode,
+		"ports":         ports,
+		"urls":          urls,
+		"shutdownUrl":   shutdownURL,
+		"shutdownToken": token,
 	}
-	rtCfg := runtimeConfig{
-		OfflineLocal:  true,
-		PortalPort:    ports.Portal,
-		DDPort:        ports.DD,
-		BPPort:        ports.BP,
-		MapPort:       ports.Map,
-		PortalURL:     fmt.Sprintf("http://%s:%d/", host, ports.Portal),
-		DDURL:         fmt.Sprintf("http://%s:%d/", host, ports.DD),
-		BPURL:         fmt.Sprintf("http://%s:%d/", host, ports.BP),
-		MapURL:        fmt.Sprintf("http://%s:%d/", host, ports.Map),
-		ShutdownURL:   fmt.Sprintf("http://%s:%d/__shutdown", host, ports.Portal),
-		ShutdownToken: token,
+	siteInfoMap := make(map[string]map[string]any, len(orderedSites))
+	trayItems := make([]traySiteItem, 0, len(orderedSites))
+	for _, s := range orderedSites {
+		rtMap[s.Code+"Port"] = ports[s.Code]
+		rtMap[s.Code+"Url"] = urls[s.Code]
+		siteInfoMap[s.Code] = map[string]any{
+			"code":  s.Code,
+			"label": s.Label,
+			"port":  ports[s.Code],
+			"url":   urls[s.Code],
+		}
+		trayItems = append(trayItems, traySiteItem{
+			Code:  s.Code,
+			Label: s.Label,
+			URL:   urls[s.Code],
+		})
 	}
-	rtJSON, _ := json.Marshal(rtCfg)
+	rtMap["sites"] = siteInfoMap
+
+	rtJSON, _ := json.Marshal(rtMap)
 	rtJS := []byte("window.__OFFLINE_RUNTIME__ = " + string(rtJSON) + ";\n")
 
-	sharedDir := filepath.Join(appDir, "shared")
-	servers := make([]*http.Server, 0, 4)
+	sharedDir := filepath.Join(appDir, sharedSubdir)
+	servers := make([]*http.Server, 0, len(orderedSites))
 
 	shutdownDone := make(chan struct{})
 	var shutdownOnce sync.Once
+	var stopTrayFn func() = func() {}
+	var stopTrayMu sync.Mutex
+
 	triggerShutdown := func() {
 		shutdownOnce.Do(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -434,49 +552,65 @@ func main() {
 				}(srv)
 			}
 			wg.Wait()
+			stopTrayMu.Lock()
+			fn := stopTrayFn
+			stopTrayMu.Unlock()
+			fn()
 			close(shutdownDone)
 		})
 	}
 
-	for _, name := range siteOrder {
-		siteDir := filepath.Join(appDir, name)
+	for _, s := range orderedSites {
+		siteDir := filepath.Join(appDir, s.Code)
 		srv := &http.Server{
 			Handler: makeSiteHandler(
-				name,
+				s.Code,
+				primaryCode,
+				siteCodes,
 				siteDir,
 				sharedDir,
-				rtCfg,
+				token,
 				rtJS,
 				ports,
-				name == "portal",
+				s.Code == primaryCode,
 				triggerShutdown,
 			),
 		}
 		servers = append(servers, srv)
-		ln := listeners[name]
-		go func(s *http.Server, l net.Listener) {
-			if serveErr := s.Serve(l); serveErr != nil && serveErr != http.ErrServerClosed {
+		ln := listeners[s.Code]
+		go func(server *http.Server, l net.Listener) {
+			if serveErr := server.Serve(l); serveErr != nil && serveErr != http.ErrServerClosed {
 				fmt.Fprintf(os.Stderr, "[!] Server error: %v\n", serveErr)
 			}
 		}(srv, ln)
 	}
 
+	if !*noTray {
+		fn, tErr := startTray(primaryURL, trayItems, triggerShutdown)
+		if tErr != nil {
+			fmt.Fprintf(os.Stderr, "[!] System tray unavailable: %v\n", tErr)
+		} else {
+			stopTrayMu.Lock()
+			stopTrayFn = fn
+			stopTrayMu.Unlock()
+		}
+	}
+
 	fmt.Println("================================================================")
 	fmt.Println("  Deeper Dhamma — Offline Local App")
 	fmt.Println("================================================================")
-	fmt.Printf("  Portal:        %s\n", rtCfg.PortalURL)
-	fmt.Printf("  Deeper Dhamma: %s\n", rtCfg.DDURL)
-	fmt.Printf("  BSWA Podcast:  %s\n", rtCfg.BPURL)
-	fmt.Printf("  Ancient India: %s\n", rtCfg.MapURL)
+	for _, s := range orderedSites {
+		fmt.Printf("  %-14s %s\n", s.Label+":", urls[s.Code])
+	}
 	fmt.Println("----------------------------------------------------------------")
-	fmt.Println("  Close this window or click \"Stop Offline Server\" on the")
-	fmt.Println("  Portal page to stop.")
+	fmt.Println("  Click \"Stop Offline Server\" on the Portal page, right-click")
+	fmt.Println("  the tray icon -> Quit, or press Ctrl+C to stop.")
 	fmt.Println("================================================================")
 
 	if !*noBrowser {
-		if bErr := openBrowser(rtCfg.PortalURL); bErr != nil {
+		if bErr := openBrowser(primaryURL); bErr != nil {
 			fmt.Fprintf(os.Stderr, "[!] Could not auto-open browser: %v\n", bErr)
-			fmt.Fprintf(os.Stderr, "    Open this URL manually: %s\n", rtCfg.PortalURL)
+			fmt.Fprintf(os.Stderr, "    Open this URL manually: %s\n", primaryURL)
 		}
 	}
 
