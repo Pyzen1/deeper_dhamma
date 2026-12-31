@@ -24,7 +24,7 @@ export class GameRenderer {
     this.scene.background = new THREE.Color("#e8d4b2");
     this.scene.fog = new THREE.Fog("#e8d4b2", 95, 295);
 
-    this.camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.5, 560);
+    this.camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.5, 860);
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -43,7 +43,7 @@ export class GameRenderer {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 4;
-    this.sunLight.shadow.camera.far = 190;
+    this.sunLight.shadow.camera.far = 320;
     this.sunLight.shadow.bias = -0.00018;
     this.sunLight.shadow.normalBias = 0.03;
     this._shadowSpan = 46;
@@ -89,7 +89,7 @@ export class GameRenderer {
         }
       `,
     });
-    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(460, 32, 18), skyMat);
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(720, 32, 18), skyMat);
     this.scene.add(this.skyDome);
 
     this.raycaster = new THREE.Raycaster();
@@ -112,6 +112,8 @@ export class GameRenderer {
     this._dawnS = new THREE.Color("#ffd08a");
     this._noonS = new THREE.Color("#fff4dc");
     this._duskS = new THREE.Color("#e88a50");
+    this._fogNear = 95;
+    this._fogFar = 295;
 
     this._tmpH = new THREE.Color();
     this._tmpZ = new THREE.Color();
@@ -137,6 +139,21 @@ export class GameRenderer {
   /** @param {THREE.Object3D} mesh */
   setTerrainMesh(mesh) {
     this.terrainMesh = mesh;
+  }
+
+  /**
+   * Adapts sky horizon/zenith colors, fog distances, and forest mist to the active biome.
+   * @param {object} profile
+   */
+  setAtmosphereProfile(profile) {
+    if (!profile) return;
+    if (profile.horizonDawn) this._dawnH.set(profile.horizonDawn);
+    if (profile.horizonNoon) this._noonH.set(profile.horizonNoon);
+    if (profile.horizonDusk) this._duskH.set(profile.horizonDusk);
+    if (profile.zenithNoon) this._noonZ.set(profile.zenithNoon);
+    if (profile.forestTint) this._forestH.set(profile.forestTint);
+    if (typeof profile.fogNear === "number") this._fogNear = profile.fogNear;
+    if (typeof profile.fogFar === "number") this._fogFar = profile.fogFar;
   }
 
   resize() {
@@ -167,9 +184,11 @@ export class GameRenderer {
   /** @param {number} deltaZoom */
   zoom(deltaZoom) {
     if (this.cameraMode === "isometric") {
-      this.isoDistance = Math.max(18, Math.min(64, this.isoDistance + deltaZoom));
+      const scale = Math.max(1, this.isoDistance / 36);
+      this.isoDistance = Math.max(18, Math.min(180, this.isoDistance + deltaZoom * scale));
     } else {
-      this.followDistance = Math.max(8, Math.min(22, this.followDistance + deltaZoom * 0.45));
+      const scale = Math.max(1, this.followDistance / 16);
+      this.followDistance = Math.max(8, Math.min(48, this.followDistance + deltaZoom * 0.45 * scale));
     }
   }
 
@@ -230,10 +249,14 @@ export class GameRenderer {
     this._tmpH.lerp(this._forestH, this.forestBlend * 0.44);
     this._tmpZ.lerp(this._forestH, this.forestBlend * 0.28);
 
+    const zoomFogBoost =
+      this.cameraMode === "isometric"
+        ? Math.max(0, this.isoDistance - 48) * 1.35
+        : Math.max(0, this.followDistance - 20) * 1.2;
     this.scene.background.copy(this._tmpH);
     this.scene.fog.color.copy(this._tmpH);
-    this.scene.fog.near = 95 - this.forestBlend * 25;
-    this.scene.fog.far = 295 - this.forestBlend * 75;
+    this.scene.fog.near = this._fogNear - this.forestBlend * 22 + zoomFogBoost;
+    this.scene.fog.far = this._fogFar - this.forestBlend * 72 + zoomFogBoost * 1.65;
     this.skyUniforms.uHorizonColor.value.copy(this._tmpH);
     this.skyUniforms.uZenithColor.value.copy(this._tmpZ);
     this.hemiLight.intensity = 1.28 - this.forestBlend * 0.24;
@@ -274,7 +297,14 @@ export class GameRenderer {
     this.skyDome.position.copy(this.camera.position);
 
     // Camera-following texel-snapped directional shadow map (zero shimmer)
-    const span = this.cameraMode === "third_person" ? 36 : this.isoDistance < 28 ? 40 : 58;
+    const span =
+      this.cameraMode === "third_person"
+        ? Math.max(36, Math.min(72, this.followDistance * 2.2))
+        : this.isoDistance < 28
+          ? 40
+          : this.isoDistance < 65
+            ? 58
+            : Math.min(140, Math.round(this.isoDistance * 0.9));
     this._setShadowSpan(span);
     const texelSize = (2 * span) / this.sunLight.shadow.mapSize.x;
     this._sunRight.set(0, 1, 0).cross(this._sunOffset).normalize();

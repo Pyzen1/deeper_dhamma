@@ -1,9 +1,12 @@
 /**
  * Living 5th-century BCE Ancient India fauna builder for Pāṭipada:
  *   - Cittalā Migā (Spotted Chital deer herds — grazing & alert head-lift cycles)
- *   - Balākā / Koñca (White river egrets wading in river & lotus tank shoals)
- *   - Mora (Indian peafowl with iridescent neck, crest & eye-spotted shimmering train)
- *   - Fluttering butterflies & shimmering teal pond/river dragonflies
+ *   - Balākā / Koñca (White river egrets wading in river & tank shoals)
+ *   - Mora (Indian peafowl with iridescent neck, crest & eye-spotted train)
+ *   - Sārasa (Sarus cranes — tall pearl-grey wetland cranes with crimson heads)
+ *   - Gijjha (Soaring vultures / kites wheeling over Magadha/Vindhyan crags)
+ *   - Pārileyyaka Nāga / Hatthī (Solitary forest elephant — Pālileyya stop #27)
+ *   - Fluttering butterflies & shimmering teal dragonflies
  */
 import * as THREE from "three";
 
@@ -11,12 +14,15 @@ const TAU = Math.PI * 2;
 
 export function buildFaunaWorld({
   root,
+  recipe,
+  terrainField,
   getTerrainHeight,
   getRiverCenterX,
   getRiverHalfWidth,
   pondCenter,
   waterLevel,
   rand,
+  solidColliders,
   applyShader,
 }) {
   const faunaGroup = new THREE.Group();
@@ -24,8 +30,29 @@ export function buildFaunaWorld({
   root.add(faunaGroup);
 
   const range = (a, b) => a + (b - a) * rand();
+  const fCfg = recipe?.fauna || {
+    chital: 7,
+    egrets: 8,
+    peafowl: 3,
+    sarus_cranes: 0,
+    vultures: 0,
+    solitary_elephant: 0,
+    butterflies: 18,
+    dragonflies: 10,
+  };
 
-  // Shared fauna materials (warm sunlight shading via woodland shader where suitable)
+  const sampleDrySpot = (preferX, preferZ, spread = 24, maxSlope = 0.28) => {
+    for (let i = 0; i < 60; i++) {
+      const x = preferX + range(-spread, spread);
+      const z = preferZ + range(-spread, spread);
+      if (terrainField && terrainField.getWaterSignedDistance(x, z) < 2.5) continue;
+      if (terrainField && terrainField.getSlope(x, z) > maxSlope) continue;
+      return { x, z };
+    }
+    return { x: preferX, z: preferZ };
+  };
+
+  // Shared fauna materials
   const deerCoatMat = new THREE.MeshStandardMaterial({ color: "#b67942", roughness: 0.86 });
   const deerBellyMat = new THREE.MeshStandardMaterial({ color: "#eadbc4", roughness: 0.9 });
   const deerSpotMat = new THREE.MeshStandardMaterial({ color: "#f6efe0", roughness: 0.88 });
@@ -36,16 +63,25 @@ export function buildFaunaWorld({
   const egretBeakMat = new THREE.MeshStandardMaterial({ color: "#d6a438", roughness: 0.55 });
   const egretLegMat = new THREE.MeshStandardMaterial({ color: "#2c312e", roughness: 0.78 });
 
+  const craneGreyMat = new THREE.MeshStandardMaterial({ color: "#c8cdd2", roughness: 0.76 });
+  const craneRedMat = new THREE.MeshStandardMaterial({ color: "#b9332c", roughness: 0.68 });
+  const craneLegMat = new THREE.MeshStandardMaterial({ color: "#cc7a7a", roughness: 0.72 });
+
+  const eleSkinMat = new THREE.MeshStandardMaterial({ color: "#5e5a56", roughness: 0.92 });
+  const eleEarMat = new THREE.MeshStandardMaterial({ color: "#55504c", roughness: 0.94, side: THREE.DoubleSide });
+  const ivoryMat = new THREE.MeshStandardMaterial({ color: "#f2ebd8", roughness: 0.42 });
+
   const peaBlueMat = new THREE.MeshStandardMaterial({ color: "#15498c", roughness: 0.36, metalness: 0.32 });
   const peaWingMat = new THREE.MeshStandardMaterial({ color: "#356648", roughness: 0.52, metalness: 0.18 });
   const peaTrainMat = new THREE.MeshStandardMaterial({ color: "#256e4c", roughness: 0.45, metalness: 0.24, side: THREE.DoubleSide });
   const peaEyeMat = new THREE.MeshStandardMaterial({ color: "#d8a836", emissive: "#1a2810", roughness: 0.3, metalness: 0.35 });
   const peaPupilMat = new THREE.MeshStandardMaterial({ color: "#163b72", roughness: 0.3, metalness: 0.4 });
+
   const shadowDiskGeo = new THREE.CircleGeometry(0.62, 16);
   shadowDiskGeo.rotateX(-Math.PI / 2);
   const shadowDiskMat = new THREE.MeshBasicMaterial({ color: 0x0f0a06, transparent: true, opacity: 0.28, depthWrite: false });
 
-  for (const m of [deerCoatMat, deerBellyMat, egretWhiteMat, peaWingMat, peaTrainMat]) {
+  for (const m of [deerCoatMat, deerBellyMat, egretWhiteMat, craneGreyMat, eleSkinMat, peaWingMat, peaTrainMat]) {
     if (applyShader) applyShader(m, "bark");
   }
 
@@ -58,13 +94,11 @@ export function buildFaunaWorld({
     g.rotation.y = yaw;
     g.scale.setScalar(scale);
 
-    // Contact shadow
     const sh = new THREE.Mesh(shadowDiskGeo, shadowDiskMat);
     sh.scale.set(0.9, 1, 1.35);
     sh.position.y = 0.03;
     g.add(sh);
 
-    // Torso (warm tawny cylinder + rounded chest & rump)
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.72, 6, 12), deerCoatMat);
     body.rotation.x = Math.PI * 0.5;
     body.position.set(0, 0.86, 0);
@@ -77,21 +111,15 @@ export function buildFaunaWorld({
     belly.position.set(0, 0.77, 0);
     g.add(belly);
 
-    // Distinctive white Chital dorsal & flank spots
     const spotGeo = new THREE.SphereGeometry(0.032, 6, 4);
     for (let s = 0; s < 14; s++) {
       const side = s % 2 === 0 ? 1 : -1;
       const sp = new THREE.Mesh(spotGeo, deerSpotMat);
       sp.scale.set(0.45, 0.9, 1.15);
-      sp.position.set(
-        side * (0.195 + (s % 3) * 0.008),
-        0.86 + ((s * 3) % 5) * 0.038 - 0.04,
-        -0.36 + (s / 13) * 0.68
-      );
+      sp.position.set(side * (0.195 + (s % 3) * 0.008), 0.86 + ((s * 3) % 5) * 0.038 - 0.04, -0.36 + (s / 13) * 0.68);
       g.add(sp);
     }
 
-    // 4 slender articulated legs + dark hooves
     const legOffsets = [[-0.14, 0.34], [0.14, 0.34], [-0.15, -0.34], [0.15, -0.34]];
     const upperGeo = new THREE.CylinderGeometry(0.048, 0.032, 0.42, 7);
     const lowerGeo = new THREE.CylinderGeometry(0.030, 0.022, 0.42, 6);
@@ -108,13 +136,11 @@ export function buildFaunaWorld({
       g.add(u, l, h);
     }
 
-    // White tail
     const tail = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.22, 6), deerBellyMat);
     tail.rotation.x = -Math.PI * 0.78;
     tail.position.set(0, 0.90, -0.56);
     g.add(tail);
 
-    // Hinged neck & head pivot (for grazing dip & watchful alert lift!)
     const neckPivot = new THREE.Group();
     neckPivot.position.set(0, 0.92, 0.42);
     g.add(neckPivot);
@@ -153,7 +179,6 @@ export function buildFaunaWorld({
       neckPivot.add(ear);
     }
 
-    // Swept forked antlers on mature stags
     if (isStag) {
       for (const side of [-1, 1]) {
         const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 0.48, 6), antlerMat);
@@ -171,18 +196,25 @@ export function buildFaunaWorld({
     deerList.push({ g, neckPivot, tail, phase, baseYaw: yaw, grazes: rand() < 0.65 });
   }
 
-  // Herd 1: Jetavana open meadow west-northwest of Lotus Tank
-  const deerSpecs = [
-    { x: -45.5, z: -21.5, yaw: 1.2, sc: 1.08, stag: true },
-    { x: -43.2, z: -23.0, yaw: 0.4, sc: 0.96, stag: false },
-    { x: -47.2, z: -19.2, yaw: 2.1, sc: 0.92, stag: false },
-    { x: -42.0, z: -19.8, yaw: -0.6, sc: 0.78, stag: false },
-    // Herd 2: Andhavana forest sunlit edge
-    { x: -12.5, z: 24.5, yaw: -1.4, sc: 1.06, stag: true },
-    { x: -15.2, z: 26.8, yaw: -0.5, sc: 0.95, stag: false },
-    { x: -10.8, z: 27.6, yaw: 1.8, sc: 0.88, stag: false },
-  ];
-  deerSpecs.forEach((d, i) => createChitalDeer(d.x, d.z, d.yaw, d.sc, d.stag, i * 1.45));
+  const deerCount = fCfg.chital ?? 0;
+  if (deerCount > 0) {
+    const herdAnchor1 =
+      recipe?.archetypeId === "kosala_monastery_park"
+        ? { x: -45, z: -21 }
+        : recipe?.overrides?.isipatanaDeerPark
+          ? { x: -24, z: -8 }
+          : sampleDrySpot(-28, -14, 18);
+    const herdAnchor2 =
+      recipe?.archetypeId === "kosala_monastery_park"
+        ? { x: -13, z: 26 }
+        : sampleDrySpot(-22, 22, 18);
+
+    for (let i = 0; i < deerCount; i++) {
+      const a = i < Math.ceil(deerCount * 0.58) ? herdAnchor1 : herdAnchor2;
+      const spot = sampleDrySpot(a.x + range(-4.5, 4.5), a.z + range(-4.5, 4.5), 4.0);
+      createChitalDeer(spot.x, spot.z, range(0, TAU), range(0.84, 1.08), i === 0 || i === Math.ceil(deerCount * 0.58), i * 1.45);
+    }
+  }
 
   // --- 2. White River Egrets (Balākā / Koñca) ---
   const egretList = [];
@@ -193,7 +225,6 @@ export function buildFaunaWorld({
     g.rotation.y = yaw;
     g.scale.setScalar(scale);
 
-    // Wading legs
     const legGeo = new THREE.CylinderGeometry(0.014, 0.012, 0.56, 5);
     for (const side of [-1, 1]) {
       const leg = new THREE.Mesh(legGeo, egretLegMat);
@@ -201,7 +232,6 @@ export function buildFaunaWorld({
       g.add(leg);
     }
 
-    // Sleek ivory body
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.28, 6, 10), egretWhiteMat);
     body.rotation.x = Math.PI * 0.44;
     body.position.set(0, 0.58, -0.02);
@@ -209,7 +239,6 @@ export function buildFaunaWorld({
     body.castShadow = true;
     g.add(body);
 
-    // Articulated S-curved neck pivot
     const neckPivot = new THREE.Group();
     neckPivot.position.set(0, 0.65, 0.15);
     g.add(neckPivot);
@@ -235,39 +264,106 @@ export function buildFaunaWorld({
     neckPivot.add(beak);
 
     faunaGroup.add(g);
-    egretList.push({ g, neckPivot, phase, baseYaw: yaw });
+    egretList.push({ g, neckPivot, phase });
   }
 
-  // 5 wading along Aciravatī river shoals
-  const egretZs = [-16, -2, 12, 24, 38];
-  egretZs.forEach((rz, i) => {
-    const cx = getRiverCenterX(rz);
-    const hw = getRiverHalfWidth(rz);
-    const side = i % 2 === 0 ? -1 : -1;
-    const rx = cx + side * (hw - range(0.8, 3.0));
-    createEgret(rx, rz + range(-1.5, 1.5), range(0, TAU), range(0.95, 1.18), i * 1.3);
-  });
-  // 3 wading in Jetavana Lotus Tank shallows
-  for (let i = 0; i < 3; i++) {
-    const a = i * 2.15 + 0.5;
-    const ex = pondCenter.x + Math.cos(a) * (pondCenter.rx * 0.80);
-    const ez = pondCenter.z + Math.sin(a) * (pondCenter.rz * 0.80);
-    createEgret(ex, ez, a + Math.PI, range(0.92, 1.12), 4.0 + i * 1.7);
+  const egretCount = fCfg.egrets ?? 0;
+  for (let i = 0; i < egretCount; i++) {
+    if (pondCenter && i >= Math.ceil(egretCount * 0.6)) {
+      const a = i * 2.15 + 0.5;
+      createEgret(
+        pondCenter.x + Math.cos(a) * (pondCenter.rx * 0.78),
+        pondCenter.z + Math.sin(a) * (pondCenter.rz * 0.78),
+        a + Math.PI,
+        range(0.92, 1.15),
+        i * 1.4
+      );
+    } else if (recipe?.water?.mode !== "dry_nullah_or_tanks") {
+      const rz = -28 + (i / Math.max(1, egretCount)) * 68;
+      const cx = getRiverCenterX(rz);
+      const hw = getRiverHalfWidth(rz);
+      const rx = cx - hw + range(1.0, Math.min(4.2, hw * 0.65));
+      createEgret(rx, rz + range(-1.5, 1.5), range(0, TAU), range(0.95, 1.18), i * 1.3);
+    }
   }
 
-  // --- 3. Indian Peafowl (Mora) ---
+  // --- 3. Sarus Cranes (Sārasa — tall 1.52m pearl-grey wetland cranes with crimson neck) ---
+  const craneList = [];
+  function createSarusCrane(x, z, yaw, phase) {
+    const g = new THREE.Group();
+    const gy = Math.max(waterLevel - 0.12, getTerrainHeight(x, z));
+    g.position.set(x, gy, z);
+    g.rotation.y = yaw;
+
+    const legGeo = new THREE.CylinderGeometry(0.018, 0.015, 0.88, 6);
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Mesh(legGeo, craneLegMat);
+      leg.position.set(side * 0.09, 0.44, side * 0.04);
+      g.add(leg);
+    }
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.40, 6, 10), craneGreyMat);
+    body.rotation.x = Math.PI * 0.42;
+    body.position.set(0, 0.94, 0);
+    body.scale.set(0.84, 1.0, 1.0);
+    body.castShadow = true;
+    g.add(body);
+
+    const neckPivot = new THREE.Group();
+    neckPivot.position.set(0, 1.05, 0.22);
+    g.add(neckPivot);
+
+    const neckLow = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.062, 0.34, 7), craneGreyMat);
+    neckLow.position.set(0, 0.14, 0.05);
+    neckLow.rotation.x = 0.18;
+    neckPivot.add(neckLow);
+
+    const neckRed = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.26, 7), craneRedMat);
+    neckRed.position.set(0, 0.40, 0.06);
+    neckRed.rotation.x = -0.10;
+    neckPivot.add(neckRed);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 7), craneRedMat);
+    head.scale.set(0.84, 0.88, 1.24);
+    head.position.set(0, 0.56, 0.07);
+    neckPivot.add(head);
+
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.22, 6), egretBeakMat);
+    beak.rotation.x = Math.PI * 0.5;
+    beak.position.set(0, 0.55, 0.22);
+    neckPivot.add(beak);
+
+    faunaGroup.add(g);
+    craneList.push({ neckPivot, phase });
+  }
+
+  const craneCount = fCfg.sarus_cranes ?? 0;
+  for (let i = 0; i < craneCount; i++) {
+    if (pondCenter) {
+      const a = 0.6 + i * 1.45;
+      createSarusCrane(
+        pondCenter.x + Math.cos(a) * (pondCenter.rx + 1.4),
+        pondCenter.z + Math.sin(a) * (pondCenter.rz + 1.4),
+        a + Math.PI * 0.6,
+        i * 1.9
+      );
+    } else {
+      const z = -12 + i * 10;
+      const x = getRiverCenterX(z) - getRiverHalfWidth(z) - 1.6;
+      createSarusCrane(x, z, range(0, TAU), i * 1.9);
+    }
+  }
+
+  // --- 4. Indian Peafowl (Mora) ---
   const peaList = [];
   function createPeafowl(x, z, radius, phase) {
     const g = new THREE.Group();
-    const gy = getTerrainHeight(x, z);
-    g.position.set(x, gy, z);
+    g.position.set(x, getTerrainHeight(x, z), z);
 
     const sh = new THREE.Mesh(shadowDiskGeo, shadowDiskMat);
     sh.scale.set(0.55, 1, 0.95);
     sh.position.y = 0.03;
     g.add(sh);
 
-    // Legs
     const legGeo = new THREE.CylinderGeometry(0.015, 0.012, 0.34, 5);
     for (const side of [-1, 1]) {
       const leg = new THREE.Mesh(legGeo, deerHoofMat);
@@ -275,7 +371,6 @@ export function buildFaunaWorld({
       g.add(leg);
     }
 
-    // Body + folded bronze-green wings
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.28, 6, 10), peaWingMat);
     body.rotation.x = Math.PI * 0.42;
     body.position.set(0, 0.42, 0);
@@ -283,7 +378,6 @@ export function buildFaunaWorld({
     body.castShadow = true;
     g.add(body);
 
-    // Iridescent cobalt-blue neck & breast
     const neckPivot = new THREE.Group();
     neckPivot.position.set(0, 0.48, 0.16);
     g.add(neckPivot);
@@ -307,7 +401,6 @@ export function buildFaunaWorld({
     beak.position.set(0, 0.39, 0.20);
     neckPivot.add(beak);
 
-    // Triple royal plume crest
     for (let c = -1; c <= 1; c++) {
       const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.11, 4), peaBlueMat);
       stalk.position.set(c * 0.025, 0.49, 0.09);
@@ -317,7 +410,6 @@ export function buildFaunaWorld({
       neckPivot.add(stalk, tip);
     }
 
-    // Elongated eye-spotted train fanning gently behind
     const trainGroup = new THREE.Group();
     trainGroup.position.set(0, 0.42, -0.14);
     g.add(trainGroup);
@@ -335,7 +427,6 @@ export function buildFaunaWorld({
     const eyes = [
       [0, -0.06, -0.45], [-0.14, -0.08, -0.58], [0.14, -0.08, -0.58],
       [-0.24, -0.12, -0.78], [0, -0.10, -0.82], [0.24, -0.12, -0.78],
-      [-0.14, -0.14, -0.98], [0.14, -0.14, -0.98],
     ];
     for (const [ex, ey, ez] of eyes) {
       const e = new THREE.Mesh(eyeGeo, peaEyeMat);
@@ -351,33 +442,142 @@ export function buildFaunaWorld({
     peaList.push({ g, neckPivot, trainGroup, cx: x, cz: z, radius, phase });
   }
 
-  createPeafowl(-49.0, -13.0, 2.6, 0.4);
-  createPeafowl(-53.5, 4.5, 2.2, 2.1);
-  createPeafowl(-31.0, 41.0, 2.8, 4.2);
+  const peaCount = fCfg.peafowl ?? 0;
+  for (let i = 0; i < peaCount; i++) {
+    const sp = recipe?.archetypeId === "kosala_monastery_park" && i === 0
+      ? { x: -49.0, z: -13.0 }
+      : sampleDrySpot(-20 + i * 14, -10 + (i % 2) * 26, 12);
+    createPeafowl(sp.x, sp.z, 2.5, i * 2.1);
+  }
 
-  // --- 4. Instanced Butterflies & Pond/River Dragonflies (28 animated insects) ---
-  const bAnchors = [
-    { x: pondCenter.x, z: pondCenter.z, r: 6.5, h: 1.25 },
-    { x: -12, z: -18, r: 5.5, h: 1.45 },
-    { x: 18, z: -26, r: 6.0, h: 1.35 },
-    { x: 46, z: 16, r: 5.0, h: 1.6 },
-    { x: -34, z: 44, r: 5.0, h: 1.45 },
-    { x: -64, z: -10, r: 4.5, h: 1.3 },
-  ];
+  // --- 5. Solitary Forest Elephant (Pārileyyaka Nāga / Hatthī, ~2.85 m shoulder) ---
+  const eleList = [];
+  function createElephant(x, z, yaw) {
+    const g = new THREE.Group();
+    g.position.set(x, getTerrainHeight(x, z), z);
+    g.rotation.y = yaw;
+
+    const sh = new THREE.Mesh(shadowDiskGeo, shadowDiskMat);
+    sh.scale.set(2.4, 1, 3.6);
+    sh.position.y = 0.04;
+    g.add(sh);
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.95, 1.85, 8, 14), eleSkinMat);
+    torso.rotation.x = Math.PI * 0.5;
+    torso.position.set(0, 2.05, 0);
+    torso.scale.set(0.96, 1.0, 1.08);
+    torso.castShadow = true;
+    g.add(torso);
+
+    const legGeo = new THREE.CylinderGeometry(0.32, 0.30, 1.65, 10);
+    for (const [lx, lz] of [[-0.56, 0.92], [0.56, 0.92], [-0.58, -0.92], [0.58, -0.92]]) {
+      const leg = new THREE.Mesh(legGeo, eleSkinMat);
+      leg.position.set(lx, 0.82, lz);
+      leg.castShadow = true;
+      g.add(leg);
+    }
+
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, 2.45, 1.52);
+    g.add(headPivot);
+
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.72, 12, 10), eleSkinMat);
+    cranium.scale.set(0.92, 1.05, 0.96);
+    cranium.castShadow = true;
+    headPivot.add(cranium);
+
+    const earGeo = new THREE.CircleGeometry(0.66, 10);
+    const leftEar = new THREE.Mesh(earGeo, eleEarMat);
+    leftEar.position.set(-0.62, 0.08, -0.18);
+    leftEar.rotation.y = -0.65;
+    const rightEar = new THREE.Mesh(earGeo, eleEarMat);
+    rightEar.position.set(0.62, 0.08, -0.18);
+    rightEar.rotation.y = 0.65;
+    headPivot.add(leftEar, rightEar);
+
+    // Curved ivory tusks
+    for (const side of [-1, 1]) {
+      const tusk = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.085, 1.05, 8), ivoryMat);
+      tusk.position.set(side * 0.34, -0.45, 0.62);
+      tusk.rotation.x = 1.05;
+      tusk.rotation.z = side * 0.16;
+      headPivot.add(tusk);
+    }
+
+    // Hinged trunk
+    const trunkPivot = new THREE.Group();
+    trunkPivot.position.set(0, -0.22, 0.62);
+    headPivot.add(trunkPivot);
+    const trunk1 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.92, 9), eleSkinMat);
+    trunk1.position.set(0, -0.42, 0.12);
+    trunk1.rotation.x = 0.25;
+    const trunk2 = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.18, 0.85, 8), eleSkinMat);
+    trunk2.position.set(0, -1.16, 0.30);
+    trunk2.rotation.x = -0.18;
+    trunkPivot.add(trunk1, trunk2);
+
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.95, 6), eleSkinMat);
+    tail.position.set(0, 1.65, -1.68);
+    tail.rotation.x = 0.18;
+    g.add(tail);
+
+    faunaGroup.add(g);
+    if (solidColliders) solidColliders.push({ x, z, r: 2.0 });
+    eleList.push({ leftEar, rightEar, trunkPivot, headPivot, tail });
+  }
+
+  const eleCount = fCfg.solitary_elephant ?? 0;
+  for (let i = 0; i < eleCount; i++) {
+    const sp = recipe?.overrides?.parileyyakaElephant ? { x: -16, z: -2 } : sampleDrySpot(-26, 8, 16);
+    createElephant(sp.x, sp.z, 0.85);
+  }
+
+  // --- 6. Soaring Vultures / Kites (Gijjha) ---
+  const vCount = fCfg.vultures ?? 0;
+  let vulturesMesh = null;
+  const vSpecs = [];
+  if (vCount > 0) {
+    const vGeo = new THREE.BufferGeometry();
+    vGeo.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute([
+        0, 0, -0.35,   0, 0, 0.45,    1.05, 0.14, 0.05,
+        0, 0, -0.35,  -1.05, 0.14, 0.05,  0, 0, 0.45,
+      ], 3)
+    );
+    vGeo.computeVertexNormals();
+    const vMat = new THREE.MeshBasicMaterial({ color: "#2d2520", side: THREE.DoubleSide });
+    vulturesMesh = new THREE.InstancedMesh(vGeo, vMat, vCount);
+    vulturesMesh.frustumCulled = false;
+    faunaGroup.add(vulturesMesh);
+    for (let i = 0; i < vCount; i++) {
+      vSpecs.push({
+        cx: range(-28, 22),
+        cz: range(-24, 24),
+        r: range(14, 34),
+        h: range(22, 42),
+        rate: range(0.14, 0.24),
+        phase: (i / vCount) * TAU + rand() * 0.8,
+        scale: range(0.9, 1.35),
+      });
+    }
+  }
+
+  // --- 7. Instanced Butterflies & Dragonflies ---
+  const bCount = fCfg.butterflies ?? 16;
   const bSpecs = [];
-  for (let i = 0; i < 18; i++) {
-    const anc = bAnchors[i % bAnchors.length];
+  for (let i = 0; i < bCount; i++) {
+    const sp = sampleDrySpot(-16 + (i % 4) * 14 - 20, -18 + Math.floor(i / 4) * 12, 10);
     bSpecs.push({
-      x: anc.x + range(-3.5, 3.5),
-      z: anc.z + range(-3.5, 3.5),
-      r: anc.r * range(0.55, 1.05),
-      h: anc.h + range(-0.2, 0.6),
+      x: sp.x,
+      z: sp.z,
+      r: range(2.8, 5.8),
+      h: range(1.15, 1.85),
       phase: i * 2.1 + rand() * 3,
       rate: range(0.42, 0.72),
       size: range(0.75, 1.15),
     });
   }
-
   const wingGeo = new THREE.BufferGeometry();
   wingGeo.setAttribute(
     "position",
@@ -397,19 +597,19 @@ export function buildFaunaWorld({
   );
   wingGeo.computeVertexNormals();
   const wingMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  const wings = new THREE.InstancedMesh(wingGeo, wingMat, bSpecs.length * 2);
+  const wings = new THREE.InstancedMesh(wingGeo, wingMat, Math.max(1, bSpecs.length * 2));
   wings.frustumCulled = false;
-  faunaGroup.add(wings);
+  if (bSpecs.length > 0) faunaGroup.add(wings);
 
-  // Dragonflies hovering over Jetavana Lotus Tank & Aciravatī river
+  const dCount = fCfg.dragonflies ?? 8;
   const dSpecs = [];
-  for (let i = 0; i < 10; i++) {
-    const onPond = i < 5;
-    const rz = -12 + (i - 5) * 12;
+  for (let i = 0; i < dCount; i++) {
+    const onPond = pondCenter && i < Math.ceil(dCount * 0.5);
+    const rz = -16 + i * 9;
     dSpecs.push({
-      x: onPond ? pondCenter.x + range(-5, 5) : getRiverCenterX(rz) - getRiverHalfWidth(rz) * range(0.3, 0.85),
+      x: onPond ? pondCenter.x + range(-4, 4) : getRiverCenterX(rz) - getRiverHalfWidth(rz) * range(0.3, 0.8),
       z: onPond ? pondCenter.z + range(-4, 4) : rz,
-      r: onPond ? range(1.8, 3.2) : range(2.0, 4.0),
+      r: onPond ? range(1.8, 3.0) : range(2.0, 3.8),
       h: waterLevel + range(0.55, 1.05),
       phase: i * 1.9 + rand() * 3,
       rate: range(0.9, 1.45),
@@ -425,9 +625,9 @@ export function buildFaunaWorld({
     ], 3)
   );
   const dfMat = new THREE.MeshBasicMaterial({ color: "#4ed2d8", transparent: true, opacity: 0.82, side: THREE.DoubleSide });
-  const dragonflies = new THREE.InstancedMesh(dfGeo, dfMat, dSpecs.length);
+  const dragonflies = new THREE.InstancedMesh(dfGeo, dfMat, Math.max(1, dSpecs.length));
   dragonflies.frustumCulled = false;
-  faunaGroup.add(dragonflies);
+  if (dSpecs.length > 0) faunaGroup.add(dragonflies);
 
   const mParent = new THREE.Matrix4();
   const mLocal = new THREE.Matrix4();
@@ -436,7 +636,6 @@ export function buildFaunaWorld({
   const posV = new THREE.Vector3();
 
   function updateFauna(elapsed) {
-    // Deer: gentle grazing dip & alert head lift
     for (const d of deerList) {
       const cycle = Math.sin(elapsed * 0.42 + d.phase);
       const graze = d.grazes ? Math.max(0, cycle) : Math.max(0, cycle - 0.35);
@@ -446,14 +645,17 @@ export function buildFaunaWorld({
       d.g.rotation.y = d.baseYaw + Math.sin(elapsed * 0.12 + d.phase) * 0.04;
     }
 
-    // Egrets: slow foraging dip & upright watchfulness
     for (const e of egretList) {
       const strike = Math.pow(Math.max(0, Math.sin(elapsed * 0.55 + e.phase)), 3.0);
       e.neckPivot.rotation.x = strike * 1.15 + Math.sin(elapsed * 1.1 + e.phase) * 0.05;
       e.neckPivot.rotation.y = Math.sin(elapsed * 0.32 + e.phase * 2.0) * 0.32 * (1 - strike);
     }
 
-    // Peafowl: slow serene patrol arc & tail shimmer
+    for (const c of craneList) {
+      c.neckPivot.rotation.x = Math.pow(Math.max(0, Math.sin(elapsed * 0.36 + c.phase)), 2.5) * 0.72;
+      c.neckPivot.rotation.y = Math.sin(elapsed * 0.26 + c.phase) * 0.28;
+    }
+
     for (const p of peaList) {
       const a = elapsed * 0.16 + p.phase;
       const nx = p.cx + Math.cos(a) * p.radius;
@@ -465,39 +667,65 @@ export function buildFaunaWorld({
       p.trainGroup.rotation.z = Math.sin(elapsed * 1.4 + p.phase) * 0.04;
     }
 
-    // Butterflies
-    for (let i = 0; i < bSpecs.length; i++) {
-      const b = bSpecs[i];
-      const g = elapsed * b.rate + b.phase;
-      const p = g + 0.37 * Math.sin(g * 0.94);
-      const wx = b.x + b.r * (Math.sin(p) + 0.16 * Math.sin(p * 2.1));
-      const wz = b.z + b.r * 0.78 * Math.cos(p * 1.45 + b.phase);
-      const wy = getTerrainHeight(wx, wz) + b.h + 0.42 * Math.sin(p * 1.2) + 0.1 * Math.sin(g * 5);
-      const yaw = Math.atan2(-Math.cos(p), 1.15 * Math.sin(p * 1.45 + b.phase));
-      eul.set(0.18 * Math.cos(p), yaw, 0.2 * Math.sin(p * 2.0), "YXZ");
-      mParent.makeRotationFromEuler(eul).scale(scV.setScalar(b.size)).setPosition(wx, wy, wz);
-      const flap = 0.25 + 0.85 * (0.5 + 0.5 * Math.sin(elapsed * 16 + b.phase));
-      mLocal.makeRotationZ(flap).premultiply(mParent);
-      wings.setMatrixAt(i * 2, mLocal);
-      mLocal.makeRotationZ(Math.PI - flap).premultiply(mParent);
-      wings.setMatrixAt(i * 2 + 1, mLocal);
+    for (const el of eleList) {
+      const flap = Math.sin(elapsed * 0.85) * 0.22;
+      el.leftEar.rotation.y = -0.65 - flap;
+      el.rightEar.rotation.y = 0.65 + flap;
+      el.trunkPivot.rotation.x = Math.sin(elapsed * 0.65) * 0.24;
+      el.trunkPivot.rotation.z = Math.sin(elapsed * 0.42) * 0.14;
+      el.headPivot.rotation.y = Math.sin(elapsed * 0.22) * 0.12;
+      el.tail.rotation.z = Math.sin(elapsed * 1.6) * 0.18;
     }
-    wings.instanceMatrix.needsUpdate = true;
 
-    // Dragonflies
-    for (let i = 0; i < dSpecs.length; i++) {
-      const d = dSpecs[i];
-      const t = elapsed * d.rate + d.phase;
-      const hover = Math.sin(t * 0.65) > 0.35 ? 0.12 : 1.0;
-      const wx = d.x + Math.sin(t) * d.r * hover;
-      const wz = d.z + Math.sin(t * 2.0) * d.r * 0.5 * hover;
-      const wy = d.h + Math.sin(t * 2.4) * 0.14;
-      eul.set(0, Math.atan2(Math.cos(t), Math.cos(t * 2.0) * 1.0), 0, "YXZ");
-      posV.set(wx, wy, wz);
-      mParent.makeRotationFromEuler(eul).setPosition(posV);
-      dragonflies.setMatrixAt(i, mParent);
+    if (vulturesMesh) {
+      for (let i = 0; i < vSpecs.length; i++) {
+        const v = vSpecs[i];
+        const a = elapsed * v.rate + v.phase;
+        const wx = v.cx + Math.cos(a) * v.r;
+        const wz = v.cz + Math.sin(a) * v.r;
+        const wy = v.h + Math.sin(a * 2.0) * 1.8;
+        eul.set(0.06, -a, -0.22, "YXZ");
+        mParent.makeRotationFromEuler(eul).scale(scV.setScalar(v.scale)).setPosition(wx, wy, wz);
+        vulturesMesh.setMatrixAt(i, mParent);
+      }
+      vulturesMesh.instanceMatrix.needsUpdate = true;
     }
-    dragonflies.instanceMatrix.needsUpdate = true;
+
+    if (bSpecs.length > 0) {
+      for (let i = 0; i < bSpecs.length; i++) {
+        const b = bSpecs[i];
+        const g = elapsed * b.rate + b.phase;
+        const p = g + 0.37 * Math.sin(g * 0.94);
+        const wx = b.x + b.r * (Math.sin(p) + 0.16 * Math.sin(p * 2.1));
+        const wz = b.z + b.r * 0.78 * Math.cos(p * 1.45 + b.phase);
+        const wy = getTerrainHeight(wx, wz) + b.h + 0.42 * Math.sin(p * 1.2) + 0.1 * Math.sin(g * 5);
+        const yaw = Math.atan2(-Math.cos(p), 1.15 * Math.sin(p * 1.45 + b.phase));
+        eul.set(0.18 * Math.cos(p), yaw, 0.2 * Math.sin(p * 2.0), "YXZ");
+        mParent.makeRotationFromEuler(eul).scale(scV.setScalar(b.size)).setPosition(wx, wy, wz);
+        const flap = 0.25 + 0.85 * (0.5 + 0.5 * Math.sin(elapsed * 16 + b.phase));
+        mLocal.makeRotationZ(flap).premultiply(mParent);
+        wings.setMatrixAt(i * 2, mLocal);
+        mLocal.makeRotationZ(Math.PI - flap).premultiply(mParent);
+        wings.setMatrixAt(i * 2 + 1, mLocal);
+      }
+      wings.instanceMatrix.needsUpdate = true;
+    }
+
+    if (dSpecs.length > 0) {
+      for (let i = 0; i < dSpecs.length; i++) {
+        const d = dSpecs[i];
+        const t = elapsed * d.rate + d.phase;
+        const hover = Math.sin(t * 0.65) > 0.35 ? 0.12 : 1.0;
+        const wx = d.x + Math.sin(t) * d.r * hover;
+        const wz = d.z + Math.sin(t * 2.0) * d.r * 0.5 * hover;
+        const wy = d.h + Math.sin(t * 2.4) * 0.14;
+        eul.set(0, Math.atan2(Math.cos(t), Math.cos(t * 2.0) * 1.0), 0, "YXZ");
+        posV.set(wx, wy, wz);
+        mParent.makeRotationFromEuler(eul).setPosition(posV);
+        dragonflies.setMatrixAt(i, mParent);
+      }
+      dragonflies.instanceMatrix.needsUpdate = true;
+    }
   }
 
   return { updateFauna };

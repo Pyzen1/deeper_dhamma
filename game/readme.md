@@ -1,69 +1,61 @@
-# Pāṭipada: Footsteps in the Dhamma — Terrain Lab (`game/`)
+# Pāṭipada: Footsteps in the Dhamma — Walk Path Terrain Explorer (`game/`)
 
-Browser-native, zero-build Three.js (`r170`) 3D terrain and ecology sandbox for **Pāṭipada: Footsteps in the Dhamma**, depicting a cohesive, human-scale 5th-century BCE **Majjhimadesa** (Ancient India) landscape.
-
-This workspace is currently focused on the **terrain, water, flora, fauna, and lighting foundation** before re-introducing scenarios, buildings, dialogue, or NPCs.
+Browser-native, zero-build Three.js (`r170`) 3D terrain and ecology explorer for **Pāṭipada: Footsteps in the Dhamma**, generating distinct human-scale 5th-century BCE **Majjhimadesa** landscapes for **all 65 Walk Path stops (45 unique places)** from `databases/buddha_map.db`.
 
 ## Documents
 
-- [terrain_design.md](terrain_design.md) — Human-scale metric standard, 6 canonical ecoregions, Pāli flora & fauna catalog, and `databases/buddha_map.db` → `TerrainRecipe` streaming bridge.
-- [game_design.md](game_design.md) — Full game concept, Scenario 1 (*Dawn in Sāvatthī — The Alms Round & The Shadow of Andhavana*), mind-state mechanics, and canonical references.
+- [terrain_design.md](terrain_design.md) — Procedural data pipeline, 8 physiographic terrain archetypes, 8 CC0 PBR texture pairs, 10+ tree species, geology builders, and fauna catalog.
+- [game_design.md](game_design.md) — Full game concept, Scenario 1, mind-state mechanics, and canonical references.
 - [ref_ants_of_empire/notes.md](ref_ants_of_empire/notes.md) — Archived reference notes from *Ants of Empire*.
 
-## What Is Built
+## Structure
 
 ```text
 game/
-├── index.html                  # Self-contained ES module shell & dark-teak HUD
-├── style.css                   # Translucent teak & antique-gold HUD styling
-├── makefile                    # help, run, textures, inspect
-├── terrain_design.md           # Ancient India terrain & ecology specification
-├── game_design.md              # Initial game design document
-├── readme.md                   # This overview
-├── assets/textures/            # 4 CC0 Poly Haven 512x512 albedo + normal maps
-├── vendor/three/               # Self-hosted Three.js r170 module
-├── ref_ants_of_empire/         # Archived visual/shader reference
+├── index.html                        # Location selector, minimap, landmarks & camera HUD
+├── style.css                         # Translucent teak & antique-gold HUD theme
+├── makefile                          # help, run, textures, recipes, inspect
+├── terrain_design.md                 # Multi-biome Ancient India terrain spec
+├── assets/textures/                  # 8 CC0 Poly Haven 512x512 albedo + normal pairs
+├── vendor/three/                     # Self-hosted Three.js r170 module
 ├── src/
-│   ├── main.js                 # Boot, 1.75m reference walker, biome jumps, debug hook
+│   ├── main.js                       # Boot, URL deep-links (?location=), walker, minimap
+│   ├── data/walk_path_recipes.js     # Generated 45 unique locations (8 terrain archetypes)
 │   └── engine/
-│       ├── controller.js       # WASD/Arrows, click-to-walk, orbit, zoom, camera toggle
-│       ├── renderer.js         # 2048x2048 texel-snapped shadows, sky dome, linear fog
-│       ├── terrain.js          # 760x760 heightmap, 768x768 TrailField, PBR splat & water shaders
-│       ├── flora_builder.js    # 5 hero tree species, 3 parity perimeter archetypes, understory
-│       └── fauna_builder.js    # Chital deer, white egrets, Indian peafowl, butterflies, dragonflies
+│       ├── controller.js             # WASD/Arrows, click-to-walk, orbit, zoom, C
+│       ├── minimap.js                # Hillshaded 184x184 interactive minimap (click to jump)
+│       ├── renderer.js               # 2048px shadows, dynamic sky/fog, 18-180 iso zoom
+│       ├── terrain.js                # 760x760 seeded heightmap, slope & water shaders
+│       ├── geology_builder.js        # Crags, ledges, domes, caves, ghats, hot springs
+│       ├── flora_builder.js          # 10+ tree species, 6 perimeter archetypes, understory
+│       └── fauna_builder.js          # Deer, egrets, Sarus cranes, peafowl, elephant, vultures
 └── tools/
-    ├── gen_textures.py         # Regenerates CC0 Poly Haven WebP texture pairs
-    └── inspect_views.py        # Headless Chrome SwiftShader 6-view verifier
+    ├── gen_textures.py               # Downloads & encodes 8 CC0 Poly Haven WebP pairs
+    ├── export_walk_path_terrain.py   # Exports buddha_map.db -> walk_path_recipes.js (-r/--run)
+    └── inspect_views.py              # Headless Chrome 8-biome visual verifier
 ```
 
-### Key Technical Highlights
-- **Expanded Scale:** `760 × 760` continuous heightmap (`240` segments), `768 × 768` `TrailField` (roads, baked ground AO, biome moss mask), `X ∈ [-92, +74], Z ∈ [-74, +78]` walkable basin framed by rolling foothills and meandering Aciravatī river.
-- **Equal Tree Bark & Leaf Detail Across All Species & Tiers:**
-  - **5 Hero Species (~82 trees covering the walkable basin + boundary buffer):** `Nigrodha` (Banyan), `Sāla`, `Amba` (Mango), `Veḷu` (Bamboo), and `Tāla` (Palmyra fan palm) with fluted/ringed normal-mapped bark, buttress roots, aerial prop-roots, 3rd-order twigs, and dense multi-segment curved `veinUV` foliage.
-  - **3 Hero-Grade Instanced Perimeter Archetypes:** `~320` Near (`d < 175m`, `castShadow = true`) and `~520` Far (`175–335m`, `castShadow = false`) using `flutedTrunk` / `ringedPalmTrunk`, buttress roots, curved `2`-seg `veinUV` leaves, world-space wind sway, and baked ground AO.
-- **Living Fauna & Authentic Floor Details:** Spotted Chital deer herds, wading white river egrets, patrolling Indian peafowl, fluttering butterflies, shimmering teal dragonflies, mossy fallen *sāla* logs with shelf bracket fungi, fluted *vammika* termite mounds (`MN 23`), plumed *kusa* grass, marigolds, ivory *mallikā* jasmine, blue-violet wild indigo, raised-stem 20-petal sacred lotuses, `~4,500` turf grass micro-tufts, and `~2,200` fallen leaves.
-- **Real CC0 Textures:** Uses four Poly Haven 512×512 albedo + OpenGL normal pairs (`ochre_earth`, `meadow_duff`, `bark_sal`, `mossy_rock`); see [assets/textures/license_cc0.txt](assets/textures/license_cc0.txt).
-
-## Controls
+## Controls & Deep Links
 
 | Action | Input |
 | :--- | :--- |
 | Walk | `WASD` / `Arrow Keys` or Left-Click ground |
 | Faster glide | Hold `Shift` |
 | Orbit camera | Right-drag or `Q` / `E` |
-| Zoom | Mouse wheel |
+| Zoom | Mouse wheel (`18–180` iso, `8–48` follow) |
 | Toggle camera (`Iso` / `Follow`) | `C` or top-right button |
-| Jump biome | `Jetavana`, `Sāvatthī`, `Riverbank`, `Andhavana` buttons |
+| Switch location | Top-left **Location** dropdown (45 unique locations grouped by terrain region) |
+| Jump local landmark | Right-panel dynamic landmark chips or click minimap |
 | Scrub sun arc | Top-left **Time of Day** slider (`Dawn` → `Dusk`) |
+
+URL deep-links are supported: `?location=uruvela`, `?location=rajagaha`, or `?location=kusinara`.
 
 ## Commands
 
 ```powershell
 cd C:\dev\deeper_dhamma\game
-make run        # Serve terrain lab locally at http://127.0.0.1:34270/
-make run PORT=8080
-make textures   # Regenerate seamless 512x512 CC0 WebP albedo + normal maps
-make inspect    # Capture & verify 6 standardized 1280x760 views via headless Chrome
+make run        # Serve locally at http://127.0.0.1:34270/
+make textures   # Regenerate 8 seamless 512x512 CC0 WebP albedo + normal pairs
+make recipes    # Re-export 65 Walk Path recipes from databases/buddha_map.db
+make inspect    # Capture & verify all 8 biome PNGs in scratch/inspect/
 ```
-
-Verification screenshots are written to `game/scratch/inspect/` (gitignored).

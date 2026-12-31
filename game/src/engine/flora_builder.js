@@ -529,10 +529,183 @@ export function buildDistantArchetypeGeometries() {
     }
   }
 
+  // --- Archetype 4: Pipal / Assattha (pale silver-ash trunk, no prop-roots, heart-leaf dome) ---
+  const piTrunk = new ChunkMesh("bark");
+  const piCrown = new ChunkMesh("flora");
+  {
+    const r = makeRng(4211);
+    const pipalColors = [0x2e6426, 0x3b762d, 0x4c8a34, 0x629b3e, 0x9ab046];
+    piTrunk.flutedTrunk(
+      [[0, -0.45, 0], [0.06, 1.8, -0.04], [-0.04, 4.1, 0.05], [0.02, 5.9, 0]],
+      [1.06, 0.56, 0.44, 0.30],
+      0xeee8dc,
+      12,
+      0.09,
+      8,
+      0.7,
+      3.2,
+      0.42
+    );
+    addLocalButtresses(piTrunk, 6, 0.90, 1.95, 0.7);
+    for (let b = 0; b < 5; b++) {
+      const a = (b / 5) * TAU + r() * 0.3;
+      const dist = 2.7 + r() * 0.85;
+      const bx = Math.cos(a) * dist;
+      const bz = Math.sin(a) * dist;
+      const by = 6.9 + r() * 1.1;
+      piTrunk.flutedTrunk(
+        [[0, 4.6 + (b % 2) * 0.35, 0], [bx * 0.52, 6.0 + r() * 0.4, bz * 0.52], [bx, by, bz]],
+        [0.26, 0.16, 0.07],
+        0xeae2d4,
+        7,
+        0.04,
+        5,
+        b,
+        1.6,
+        0.4
+      );
+      for (let tw = 0; tw < 2; tw++) {
+        const ta = a + (tw === 0 ? -0.48 : 0.48);
+        const tx = bx + Math.cos(ta) * 1.15;
+        const tz = bz + Math.sin(ta) * 1.15;
+        const ty = by + 0.45 + r() * 0.5;
+        piTrunk.stalk([[bx, by, bz], [tx, ty, tz]], [0.07, 0.026], 0xe2d8c6, 4, 0, 1.0, 0.4);
+        for (let i = 0; i < 16; i++) {
+          const la = ta + i * 2.399;
+          const rr = Math.sqrt(i / 16) * 1.45;
+          piCrown.leaf(
+            tx + Math.cos(la) * rr * 0.72,
+            ty + (r() - 0.35) * 1.2,
+            tz + Math.sin(la) * rr * 0.72,
+            la,
+            0.58 + r() * 0.3,
+            0.29,
+            (r() - 0.35) * 0.36,
+            0.14,
+            pickR(pipalColors, r),
+            0.38,
+            "point",
+            r,
+            2
+          );
+        }
+      }
+    }
+    for (let i = 0; i < 28; i++) {
+      const la = i * 2.399;
+      const rr = Math.sqrt(i / 28) * 1.75;
+      piCrown.leaf(Math.cos(la) * rr, 8.2 + r() * 1.0, Math.sin(la) * rr, la, 0.64 + r() * 0.3, 0.30, 0.08 + r() * 0.3, 0.16, pickR(pipalColors, r), 0.40, "point", r, 2);
+    }
+  }
+
+  // --- Archetype 5: Flat-Topped Savanna Acacia (wide umbrella crown, Doab/Kuru horizon) ---
+  const aTrunk = new ChunkMesh("bark");
+  const aCrown = new ChunkMesh("flora");
+  {
+    const r = makeRng(5303);
+    const acColors = [0x5d7236, 0x6f8440, 0x7f9048, 0x4f632e];
+    aTrunk.flutedTrunk(
+      [[0, -0.45, 0], [0.18, 1.8, 0.08], [0.28, 3.6, 0.14]],
+      [0.62, 0.38, 0.28],
+      0x9b866e,
+      10,
+      0.07,
+      6,
+      0.2,
+      2.6,
+      0.42
+    );
+    addLocalButtresses(aTrunk, 5, 0.56, 1.25, 0.2);
+    for (let b = 0; b < 5; b++) {
+      const a = (b / 5) * TAU + r() * 0.25;
+      const dist = 3.1 + r() * 0.7;
+      const bx = 0.28 + Math.cos(a) * dist;
+      const bz = 0.14 + Math.sin(a) * dist;
+      const by = 5.6 + r() * 0.45;
+      aTrunk.stalk([[0.28, 3.4, 0.14], [bx * 0.58, 4.7, bz * 0.58], [bx, by, bz]], [0.20, 0.12, 0.055], 0x8d7860, 5, 0, 1.2, 0.4);
+      for (let i = 0; i < 24; i++) {
+        const la = a + i * 2.399;
+        const rr = Math.sqrt(i / 24) * 1.9;
+        aCrown.leaf(
+          bx + Math.cos(la) * rr,
+          by + (r() - 0.5) * 0.52,
+          bz + Math.sin(la) * rr,
+          la,
+          0.54 + r() * 0.24,
+          0.18,
+          (r() - 0.5) * 0.18,
+          0.08,
+          pickR(acColors, r),
+          0.28,
+          "point",
+          r,
+          2
+        );
+      }
+    }
+    for (let i = 0; i < 26; i++) {
+      const la = i * 2.399;
+      const rr = Math.sqrt(i / 26) * 2.2;
+      aCrown.leaf(0.28 + Math.cos(la) * rr, 6.0 + r() * 0.42, 0.14 + Math.sin(la) * rr, la, 0.56 + r() * 0.2, 0.18, 0.04, 0.08, pickR(acColors, r), 0.30, "point", r, 2);
+    }
+  }
+
+  // --- Archetype 6: Palāsa / Flame of the Forest (vermilion-orange blossom crown) ---
+  const flTrunk = new ChunkMesh("bark");
+  const flCrown = new ChunkMesh("flora");
+  {
+    const r = makeRng(6421);
+    const flLeaf = [0x4c712e, 0x5c8034];
+    const flBloom = [0xe6491c, 0xf26b20, 0xfc8e2a];
+    flTrunk.flutedTrunk(
+      [[0, -0.45, 0], [-0.22, 1.9, 0.15], [0.16, 4.1, -0.10], [0.24, 5.8, 0.05]],
+      [0.68, 0.44, 0.32, 0.20],
+      0x9a8878,
+      10,
+      0.095,
+      6,
+      0.9,
+      2.6,
+      0.42
+    );
+    addLocalButtresses(flTrunk, 5, 0.60, 1.3, 0.9);
+    for (let b = 0; b < 5; b++) {
+      const a = (b / 5) * TAU + r() * 0.35;
+      const dist = 2.0 + r() * 0.85;
+      const bx = 0.2 + Math.cos(a) * dist;
+      const bz = Math.sin(a) * dist;
+      const by = 6.6 + r() * 1.4;
+      flTrunk.stalk([[0.18, 4.6 + (b % 2) * 0.5, 0], [bx, by, bz]], [0.18, 0.06], 0x8e7c6c, 5, 0, 1.2, 0.4);
+      for (let i = 0; i < 18; i++) {
+        const la = a + i * 2.399;
+        const rr = Math.sqrt(i / 18) * 1.4;
+        const isBloom = i % 3 !== 0;
+        flCrown.leaf(
+          bx + Math.cos(la) * rr * 0.72,
+          by + (r() - 0.35) * 1.15,
+          bz + Math.sin(la) * rr * 0.72,
+          la,
+          isBloom ? 0.42 + r() * 0.18 : 0.55 + r() * 0.2,
+          isBloom ? 0.22 : 0.25,
+          (r() - 0.3) * 0.35,
+          0.12,
+          isBloom ? pickR(flBloom, r) : pickR(flLeaf, r),
+          0.26,
+          isBloom ? "petal" : "round",
+          r,
+          2
+        );
+      }
+    }
+  }
+
   return {
     sala: { trunkGeo: sTrunk.buildGeometry(), crownGeo: sCrown.buildGeometry() },
     banyan: { trunkGeo: bTrunk.buildGeometry(), crownGeo: bCrown.buildGeometry() },
     palmyra: { trunkGeo: pTrunk.buildGeometry(), crownGeo: pCrown.buildGeometry() },
+    pipal: { trunkGeo: piTrunk.buildGeometry(), crownGeo: piCrown.buildGeometry() },
+    acacia: { trunkGeo: aTrunk.buildGeometry(), crownGeo: aCrown.buildGeometry() },
+    palasa: { trunkGeo: flTrunk.buildGeometry(), crownGeo: flCrown.buildGeometry() },
   };
 }
 
@@ -543,6 +716,8 @@ export function buildDistantArchetypeGeometries() {
  */
 export function buildBotanicalWorld({
   root,
+  recipe,
+  terrainField,
   trailField,
   getTerrainHeight,
   getRiverCenterX,
@@ -577,13 +752,23 @@ export function buildBotanicalWorld({
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const lerpVal = (a, b, t) => a + (b - a) * t;
 
-  // Authentic Ancient Indian botanical palette
-  const greens = [0x588435, 0x6c963c, 0x3e652a, 0x869e44, 0x4b7732, 0x345a2c, 0x94aa46];
+  // Authentic Ancient Indian botanical palette (10 species)
+  const aridity = recipe?.palette?.aridity ?? 0.22;
+  const greens = aridity > 0.6
+    ? [0x7e8a42, 0x949a4c, 0x627036, 0xaba454, 0x74803e, 0x8d8848]
+    : [0x588435, 0x6c963c, 0x3e652a, 0x869e44, 0x4b7732, 0x345a2c, 0x94aa46];
   const salaPalette = [0x366226, 0x2c5222, 0x4f7d2f, 0x638c36, 0x446d2c, 0x76963c];
   const banyanPalette = [0x2d5824, 0x39682a, 0x4a782f, 0x24491f, 0x5c8434];
+  const pipalPalette = [0x2e6426, 0x3c772d, 0x4f8c35, 0x649b3f, 0x94a846, 0xb87e42];
   const mangoPalette = [0x244e23, 0x2f5e27, 0x3c6d2c, 0x567f30, 0x6b8f34];
   const bambooPalette = [0x6e8d38, 0x829f42, 0x5a792e, 0x98af4e];
   const palmPalette = [0x4c6f2f, 0x5f8236, 0x3e5e26, 0x749040];
+  const palasaLeafPalette = [0x466d2d, 0x587e34, 0x68883a];
+  const palasaBloomPalette = [0xe8481d, 0xf46d22, 0xff942e, 0xd83b18];
+  const nimbaPalette = [0x467430, 0x5a8838, 0x6b9840, 0x3e6628];
+  const acaciaPalette = [0x586d34, 0x6b803d, 0x7c8e46, 0x4d602c];
+  const campakaPalette = [0x285626, 0x36682c, 0x467932, 0x558638];
+  const simsapaPalette = [0x4b7334, 0x5e843c, 0x709244, 0x3d5e2b];
   const dryLeaves = [0xbc7c36, 0xa1622a, 0xd49a48, 0x8a512a, 0xc98b3e, 0x7c4f2b];
   const stoneTints = [0xffffff, 0xe2ddd2, 0xc8c2b4, 0xbab4a6, 0xc9bfa8];
 
@@ -1249,6 +1434,332 @@ export function buildBotanicalWorld({
     trailField.dab(x, z, 2.5, 1, 0.58);
   }
 
+  // --- NEW HERO SPECIES 6: Assattha / Pipal (Ficus religiosa — NO prop-roots, pale silver-ash bark) ---
+  function addPipalTree(x, z, height = 12.2, monumental = false) {
+    const barkCh = getChunk(x, z, "bark");
+    const floraCh = getChunk(x, z, "flora");
+    const gy = getTerrainHeight(x, z);
+    const ph = rand() * TAU;
+    const baseR = monumental ? 1.48 : height * 0.082;
+    const trunkH = height * 0.36;
+
+    barkCh.flutedTrunk(
+      [[x, gy - 0.3, z], [x + range(-0.18, 0.18), gy + trunkH * 0.45, z + range(-0.18, 0.18)], [x, gy + trunkH, z]],
+      [baseR * 1.28, baseR * 0.78, baseR * 0.56],
+      0xeee8dc,
+      14,
+      0.095,
+      8,
+      ph,
+      3.4,
+      0.42
+    );
+    addButtressRoots(barkCh, x, z, baseR, 8, 1.55, 2.35, ph);
+    addTrunkDetails(barkCh, floraCh, x, z, gy, baseR * 0.76, trunkH, ph, 0.75);
+
+    const limbs = monumental ? 8 : 6;
+    for (let b = 0; b < limbs; b++) {
+      const ba = ph + (TAU * b) / limbs + range(-0.18, 0.18);
+      const reach = height * (monumental ? range(0.46, 0.62) : range(0.38, 0.52));
+      const ex = x + Math.cos(ba) * reach;
+      const ez = z + Math.sin(ba) * reach;
+      const ey = gy + trunkH + height * range(0.24, 0.42);
+      barkCh.flutedTrunk(
+        [[x, gy + trunkH * 0.90, z], [(x + ex) * 0.5, (gy + trunkH + ey) * 0.5 + 0.35, (z + ez) * 0.5], [ex, ey, ez]],
+        [baseR * 0.32, baseR * 0.20, baseR * 0.09],
+        0xe8dfd0,
+        8,
+        0.048,
+        5,
+        ph + b,
+        1.8,
+        0.38
+      );
+      for (let s = 0; s < 3; s++) {
+        const sa = ba + (s - 1) * 0.58;
+        const sLen = height * range(0.16, 0.24);
+        const sx = ex + Math.cos(sa) * sLen;
+        const sz = ez + Math.sin(sa) * sLen;
+        const sy = ey + height * range(0.06, 0.18);
+        barkCh.stalk([[ex, ey, ez], [sx, sy, sz]], [baseR * 0.08, baseR * 0.038], 0xdfd5c4, 5, 0, 1.1, 0.36);
+        for (let tw = 0; tw < 2; tw++) {
+          const ta = sa + (tw === 0 ? -0.48 : 0.48);
+          const tx = sx + Math.cos(ta) * range(0.7, 1.15);
+          const tz = sz + Math.sin(ta) * range(0.7, 1.15);
+          const ty = sy + range(0.12, 0.44);
+          barkCh.stalk([[sx, sy, sz], [tx, ty, tz]], [0.044, 0.016], 0xd4c9b6, 4, 0, 0.9, 0.4);
+          addLeafSprayCluster(floraCh, tx, ty, tz, 14, monumental ? 2.15 : 1.75, 0.60, 0.29, pipalPalette, rand, 2);
+        }
+      }
+    }
+    addLeafSprayCluster(floraCh, x, gy + trunkH + height * 0.48, z, 42, 2.7, 0.66, 0.31, pipalPalette, rand, 2);
+    trailField.dab(x, z, height * 0.38, 1, 0.72);
+  }
+
+  // --- NEW HERO SPECIES 7: Palāsa / Flame of the Forest (Butea monosperma) ---
+  function addPalasaTree(x, z, height = 8.4) {
+    const barkCh = getChunk(x, z, "bark");
+    const floraCh = getChunk(x, z, "flora");
+    const gy = getTerrainHeight(x, z);
+    const ph = rand() * TAU;
+    const baseR = height * 0.072;
+    const kX = range(-0.45, 0.45);
+    const kZ = range(-0.45, 0.45);
+
+    barkCh.flutedTrunk(
+      [[x, gy - 0.25, z], [x + kX, gy + height * 0.22, z + kZ], [x - kX * 0.4, gy + height * 0.44, z - kZ * 0.4]],
+      [baseR * 1.2, baseR * 0.80, baseR * 0.56],
+      0xa89280,
+      12,
+      0.10,
+      6,
+      ph,
+      3.0,
+      0.42
+    );
+    addButtressRoots(barkCh, x, z, baseR, 5, 1.25, 1.85, ph);
+
+    for (let b = 0; b < 6; b++) {
+      const ba = ph + (TAU * b) / 6 + range(-0.22, 0.22);
+      const reach = height * range(0.28, 0.44);
+      const bx = x + Math.cos(ba) * reach;
+      const bz = z + Math.sin(ba) * reach;
+      const by = gy + height * range(0.58, 0.84);
+      barkCh.flutedTrunk([[x - kX * 0.3, gy + height * 0.40, z - kZ * 0.3], [(x + bx) * 0.5, (gy + height * 0.42 + by) * 0.5 + 0.25, (z + bz) * 0.5], [bx, by, bz]], [baseR * 0.28, baseR * 0.16, baseR * 0.065], 0x9b8676, 7, 0.06, 5, ph + b, 1.5, 0.4);
+      addLeafSprayCluster(floraCh, bx, by, bz, 12, 1.55, 0.50, 0.24, palasaLeafPalette, rand, 2);
+      // Vivid flame-orange & vermilion blossom clusters
+      for (let bl = 0; bl < 14; bl++) {
+        const la = bl * 2.399 + ba;
+        const rr = Math.sqrt(bl / 14) * 1.35;
+        floraCh.leaf(bx + Math.cos(la) * rr, by + range(-0.25, 0.55), bz + Math.sin(la) * rr, la, range(0.32, 0.52), 0.20, range(-0.1, 0.34), 0.12, pick(palasaBloomPalette), 0.26, "petal", rand, 2);
+      }
+    }
+    // Fallen orange petal halo below
+    addBlossomCarpet(x, z, height * 0.46, palasaBloomPalette, 28);
+    trailField.dab(x, z, height * 0.32, 1, 0.62);
+  }
+
+  // --- NEW HERO SPECIES 8: Nimba / Neem (Azadirachta indica — Verañjā / Doab shade tree) ---
+  function addNimbaTree(x, z, height = 9.8) {
+    const barkCh = getChunk(x, z, "bark");
+    const floraCh = getChunk(x, z, "flora");
+    const gy = getTerrainHeight(x, z);
+    const ph = rand() * TAU;
+    const baseR = height * 0.068;
+    const boleH = height * 0.34;
+    barkCh.flutedTrunk(
+      [[x, gy - 0.25, z], [x + range(-0.15, 0.15), gy + boleH * 0.5, z + range(-0.15, 0.15)], [x, gy + boleH, z]],
+      [baseR * 1.24, baseR * 0.80, baseR * 0.62],
+      0xbba68e,
+      12,
+      0.09,
+      8,
+      ph,
+      3.4,
+      0.44
+    );
+    addButtressRoots(barkCh, x, z, baseR, 6, 1.3, 1.9, ph);
+    for (let b = 0; b < 6; b++) {
+      const ba = ph + (TAU * b) / 6 + range(-0.16, 0.16);
+      const reach = height * range(0.30, 0.44);
+      const ex = x + Math.cos(ba) * reach;
+      const ez = z + Math.sin(ba) * reach;
+      const ey = gy + boleH + height * range(0.24, 0.42);
+      barkCh.flutedTrunk([[x, gy + boleH * 0.9, z], [(x + ex) * 0.5, (gy + boleH + ey) * 0.5 + 0.2, (z + ez) * 0.5], [ex, ey, ez]], [baseR * 0.30, baseR * 0.18, baseR * 0.08], 0xae9880, 7, 0.05, 5, ph + b, 1.6, 0.4);
+      for (let s = 0; s < 2; s++) {
+        const sa = ba + (s === 0 ? -0.5 : 0.5);
+        const sx = ex + Math.cos(sa) * 1.35;
+        const sz = ez + Math.sin(sa) * 1.35;
+        const sy = ey + range(0.15, 0.55);
+        barkCh.stalk([[ex, ey, ez], [sx, sy, sz]], [0.06, 0.025], 0xa08b72, 4, 0, 1.0, 0.4);
+        addLeafSprayCluster(floraCh, sx, sy, sz, 18, 1.85, 0.50, 0.16, nimbaPalette, rand, 2);
+        if (rand() < 0.38) {
+          for (let c = 0; c < 4; c++) floraCh.oval(sx + range(-0.6, 0.6), sy + range(-0.1, 0.35), sz + range(-0.6, 0.6), 0.09, 0.06, 0.09, 0xf2f0dc, 5, 2, 0.24);
+        }
+      }
+    }
+    addLeafSprayCluster(floraCh, x, gy + height * 0.80, z, 36, 2.3, 0.54, 0.17, nimbaPalette, rand, 2);
+    trailField.dab(x, z, height * 0.35, 1, 0.68);
+  }
+
+  // --- NEW HERO SPECIES 9: Khadira / Babool Acacia (wide flat-topped savanna umbrella canopy) ---
+  function addAcaciaTree(x, z, height = 6.8) {
+    const barkCh = getChunk(x, z, "bark");
+    const floraCh = getChunk(x, z, "flora");
+    const gy = getTerrainHeight(x, z);
+    const ph = rand() * TAU;
+    const baseR = height * 0.072;
+    const leanX = range(-0.4, 0.4);
+    const leanZ = range(-0.4, 0.4);
+    const forkY = gy + height * 0.42;
+    barkCh.flutedTrunk(
+      [[x, gy - 0.25, z], [x + leanX * 0.5, gy + height * 0.22, z + leanZ * 0.5], [x + leanX, forkY, z + leanZ]],
+      [baseR * 1.18, baseR * 0.78, baseR * 0.58],
+      0x9a846c,
+      10,
+      0.08,
+      6,
+      ph,
+      2.8,
+      0.42
+    );
+    addButtressRoots(barkCh, x, z, baseR, 5, 1.2, 1.8, ph);
+    const limbs = 6;
+    for (let b = 0; b < limbs; b++) {
+      const ba = ph + (TAU * b) / limbs + range(-0.18, 0.18);
+      const reach = height * range(0.48, 0.66);
+      const bx = x + leanX + Math.cos(ba) * reach;
+      const bz = z + leanZ + Math.sin(ba) * reach;
+      const by = gy + height * range(0.76, 0.90);
+      barkCh.stalk([[x + leanX, forkY, z + leanZ], [(x + leanX + bx) * 0.5, forkY + (by - forkY) * 0.65, (z + leanZ + bz) * 0.5], [bx, by, bz]], [baseR * 0.28, baseR * 0.15, baseR * 0.06], 0x8e7860, 6, 0, 1.4, 0.4);
+      // Wide flat layered umbrella pad
+      for (let i = 0; i < 24; i++) {
+        const la = ba + i * 2.399;
+        const rr = Math.sqrt(i / 24) * 2.05;
+        floraCh.leaf(bx + Math.cos(la) * rr, by + range(-0.22, 0.26), bz + Math.sin(la) * rr, la, range(0.45, 0.68), 0.17, range(-0.08, 0.14), 0.08, pick(acaciaPalette), 0.28, "point", rand, 2);
+      }
+      // Subtle yellow-gold Acacia puff blooms
+      if (rand() < 0.55) {
+        for (let g = 0; g < 3; g++) floraCh.oval(bx + range(-0.8, 0.8), by + 0.18, bz + range(-0.8, 0.8), 0.075, 0.075, 0.075, 0xf2c844, 5, 3, 0.28);
+      }
+    }
+    for (let i = 0; i < 30; i++) {
+      const la = i * 2.399;
+      const rr = Math.sqrt(i / 30) * 2.3;
+      floraCh.leaf(x + leanX + Math.cos(la) * rr, gy + height * 0.88 + range(-0.18, 0.24), z + leanZ + Math.sin(la) * rr, la, 0.52, 0.17, 0.04, 0.08, pick(acaciaPalette), 0.30, "point", rand, 2);
+    }
+    trailField.dab(x, z, height * 0.40, 1, 0.52);
+  }
+
+  // --- NEW HERO SPECIES 10: Campaka (Magnolia champaca) / Siṁsapā (Dalbergia sissoo) ---
+  function addCampakaOrSimsapaTree(x, z, height = 10.5, variant = "campaka") {
+    const isCampaka = variant === "campaka";
+    const barkCh = getChunk(x, z, "bark");
+    const floraCh = getChunk(x, z, "flora");
+    const gy = getTerrainHeight(x, z);
+    const ph = rand() * TAU;
+    const baseR = height * 0.062;
+    const boleH = height * (isCampaka ? 0.38 : 0.34);
+
+    barkCh.flutedTrunk(
+      [[x, gy - 0.25, z], [x + range(-0.18, 0.18), gy + boleH * 0.5, z + range(-0.18, 0.18)], [x, gy + boleH, z]],
+      [baseR * 1.24, baseR * 0.80, baseR * 0.58],
+      isCampaka ? 0xd8c8b0 : 0xc0ae98,
+      12,
+      0.08,
+      7,
+      ph,
+      3.0,
+      0.42
+    );
+    addButtressRoots(barkCh, x, z, baseR, 6, 1.3, 1.9, ph);
+    const pal = isCampaka ? campakaPalette : simsapaPalette;
+    for (let b = 0; b < 6; b++) {
+      const ba = ph + (TAU * b) / 6 + range(-0.16, 0.16);
+      const reach = height * (isCampaka ? range(0.20, 0.30) : range(0.28, 0.40));
+      const ex = x + Math.cos(ba) * reach;
+      const ez = z + Math.sin(ba) * reach;
+      const ey = gy + boleH + height * (isCampaka ? range(0.18, 0.48) : range(0.22, 0.42));
+      barkCh.flutedTrunk([[x, gy + boleH * 0.88, z], [(x + ex) * 0.5, (gy + boleH + ey) * 0.5, (z + ez) * 0.5], [ex, ey, ez]], [baseR * 0.26, baseR * 0.16, baseR * 0.07], 0xcab8a0, 7, 0.04, 5, ph + b, 1.4, 0.4);
+      addLeafSprayCluster(floraCh, ex, ey, ez, 20, 1.65, 0.56, 0.22, pal, rand, 2);
+      if (isCampaka) {
+        // Fragrant golden-ivory star blossoms
+        for (let bl = 0; bl < 6; bl++) {
+          const bx = ex + range(-0.85, 0.85);
+          const bz = ez + range(-0.85, 0.85);
+          const by = ey + range(-0.15, 0.55);
+          for (let p = 0; p < 5; p++) {
+            floraCh.leaf(bx, by, bz, p * 1.256 + bl, 0.24, 0.085, 0.05, 0.03, pick([0xf7dca0, 0xfff4d8, 0xf2c66a]), 0.24, "petal", rand, 2);
+          }
+        }
+      }
+    }
+    addLeafSprayCluster(floraCh, x, gy + height * (isCampaka ? 0.86 : 0.78), z, 34, isCampaka ? 1.85 : 2.25, 0.58, 0.22, pal, rand, 2);
+    trailField.dab(x, z, height * 0.30, 1, 0.68);
+  }
+
+  // --- NEW UNDERSTORY 1: Tall Silvery Kans Riverine Reeds (Saccharum spontaneum, 1.3 – 2.0 m) ---
+  function addKansReedClump(x, z, scale = 1) {
+    const ch = getChunk(x, z, "flora");
+    const gy = getTerrainHeight(x, z);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU + rand() * 0.4;
+      const len = range(1.15, 1.78) * scale;
+      ch.leaf(x + range(-0.22, 0.22), gy + 0.02, z + range(-0.22, 0.22), a, len, 0.058 * scale, len * range(0.62, 0.94), 0.28 * scale, pick([0x7b9848, 0x93a854, 0x6b843e, 0xa8b262]), 0.56 * scale, "point", rand, 3);
+    }
+    for (let p = 0; p < 4; p++) {
+      const a = rand() * TAU;
+      const ph = range(1.35, 1.95) * scale;
+      const tx = x + Math.cos(a) * 0.28 * scale;
+      const tz = z + Math.sin(a) * 0.28 * scale;
+      ch.stalk([[x, gy, z], [(x + tx) * 0.5, gy + ph * 0.55, (z + tz) * 0.5], [tx, gy + ph, tz]], [0.022 * scale, 0.015 * scale, 0.010 * scale], 0xa5aa62, 4, 0.50 * scale);
+      // Tall silky pure-white feathery Kans plume
+      ch.oval(tx, gy + ph + 0.16 * scale, tz, 0.068 * scale, 0.29 * scale, 0.068 * scale, 0xf6f3ea, 6, 3, 0.54 * scale);
+    }
+    trailField.dab(x, z, 0.9 * scale, 1, 0.36);
+  }
+
+  // --- NEW UNDERSTORY 2: Wetland Cattails / Typha Reeds (Chaurs, Jheels, Gaggarā Lake) ---
+  function addCattailReeds(x, z, scale = 1) {
+    const ch = getChunk(x, z, "flora");
+    const gy = Math.max(waterLevel - 0.15, getTerrainHeight(x, z));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + rand() * 0.4;
+      ch.leaf(x + range(-0.18, 0.18), gy, z + range(-0.18, 0.18), a, range(0.95, 1.48) * scale, 0.052 * scale, range(0.95, 1.42) * scale, 0.09 * scale, pick([0x4c7834, 0x5c863c, 0x3e662a]), 0.44 * scale, "point", rand, 2);
+    }
+    for (let c = 0; c < 3; c++) {
+      const ox = x + range(-0.18, 0.18) * scale;
+      const oz = z + range(-0.18, 0.18) * scale;
+      const h = range(1.15, 1.56) * scale;
+      ch.stalk([[ox, gy, oz], [ox, gy + h, oz]], [0.02 * scale, 0.014 * scale], 0x5b7e34, 4, 0.42 * scale);
+      ch.oval(ox, gy + h - 0.14 * scale, oz, 0.048 * scale, 0.19 * scale, 0.048 * scale, 0x4b2e1d, 6, 3, 0.42 * scale);
+    }
+  }
+
+  // --- NEW UNDERSTORY 3: Thorny Badara Scrub & Golden Dry Tussock Grass (Doab / Rajgir) ---
+  function addDryScrubAndTussock(x, z, scale = 1) {
+    const ch = getChunk(x, z, "flora");
+    const gy = getTerrainHeight(x, z);
+    if (rand() < 0.48) {
+      // Woody dry thorny bush (Badara / Ziziphus)
+      for (let b = 0; b < 5; b++) {
+        const a = (b / 5) * TAU + rand() * 0.4;
+        const len = range(0.45, 0.85) * scale;
+        const tx = x + Math.cos(a) * len;
+        const tz = z + Math.sin(a) * len;
+        const ty = gy + range(0.32, 0.68) * scale;
+        ch.stalk([[x, gy, z], [tx, ty, tz]], [0.032 * scale, 0.012 * scale], 0x705840, 4, 0.12);
+        for (let l = 0; l < 4; l++) {
+          ch.leaf(tx, ty, tz, a + (l - 1.5) * 0.7, 0.24 * scale, 0.11 * scale, 0.04, 0.04, pick([0x7b8544, 0x8f8e48, 0x6c7538]), 0.14, "round", rand, 2);
+        }
+      }
+    } else {
+      // Sun-bleached golden-straw tussock clump
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * TAU + rand() * 0.3;
+        ch.leaf(x + range(-0.14, 0.14), gy + 0.01, z + range(-0.14, 0.14), a, range(0.45, 0.88) * scale, 0.042 * scale, range(0.28, 0.64) * scale, 0.18 * scale, pick([0xc8aa5e, 0xb8964e, 0x9b924a, 0xd8be72]), 0.36 * scale, "point", rand, 2);
+      }
+    }
+    trailField.dab(x, z, 0.55 * scale, 1, 0.32);
+  }
+
+  // --- NEW UNDERSTORY 4: Fallen Blossom Petal Carpet (Twin Sāla / Lumbinī / Palāsa) ---
+  function addBlossomCarpet(x, z, radius, paletteHex, count = 140) {
+    const ch = getChunk(x, z, "flora");
+    for (let i = 0; i < count; i++) {
+      const a = rand() * TAU;
+      const d = Math.sqrt(rand()) * radius;
+      const px = x + Math.cos(a) * d;
+      const pz = z + Math.sin(a) * d;
+      if (getRiverSignedDistance(px, pz) < 0.4) continue;
+      const py = getTerrainHeight(px, pz) + 0.036;
+      const col = typeof paletteHex[0] === "string"
+        ? parseInt(pick(paletteHex).replace("#", ""), 16)
+        : pick(paletteHex);
+      ch.leaf(px, py, pz, rand() * TAU, range(0.11, 0.22), range(0.06, 0.11), 0.015, 0.02, col, 0, "petal", rand, 1);
+    }
+  }
+
   // --- Mossy Fallen Sāla Log with Shelf Bracket Fungi & Fern Collar ---
   function addFallenLog(x, z, yaw, len, r) {
     const barkCh = getChunk(x, z, "bark");
@@ -1364,17 +1875,30 @@ export function buildBotanicalWorld({
     }
   }
 
-  // 1. Build all 5 hero Ancient Indian tree species
+  // 1. Build all 10+ hero Ancient Indian tree species
   for (const t of heroTrees) {
     if (t.species === "banyan") addBanyanTree(t.x, t.z, t.h, Boolean(t.grand));
     else if (t.species === "sala") addSalaTree(t.x, t.z, t.h);
     else if (t.species === "mango") addMangoTree(t.x, t.z, t.h);
     else if (t.species === "bamboo") addBambooClump(t.x, t.z, t.h);
     else if (t.species === "palmyra") addPalmyraPalm(t.x, t.z, t.h);
-    addBotanicalCollar(t.x, t.z, t.species === "banyan" ? 2.4 : 1.5, false);
+    else if (t.species === "pipal") addPipalTree(t.x, t.z, t.h, Boolean(t.grand));
+    else if (t.species === "palasa") addPalasaTree(t.x, t.z, t.h);
+    else if (t.species === "nimba") addNimbaTree(t.x, t.z, t.h);
+    else if (t.species === "acacia") addAcaciaTree(t.x, t.z, t.h);
+    else if (t.species === "campaka") addCampakaOrSimsapaTree(t.x, t.z, t.h, "campaka");
+    else if (t.species === "simsapa") addCampakaOrSimsapaTree(t.x, t.z, t.h, "simsapa");
+    addBotanicalCollar(t.x, t.z, (t.species === "banyan" || t.species === "pipal") ? 2.4 : 1.5, false);
   }
 
-  // 2. Mossy Fallen Logs (~18)
+  // Golden-cream Sāla blossom carpet at Kusinārā Twin Sāla & Lumbinī Birth Grove
+  if (recipe?.overrides?.twinSala) {
+    addBlossomCarpet(-18, -6, 9.5, recipe.overrides.blossomColors || ["#f6ebc2", "#eedca0", "#fbf4dc"], 260);
+  } else if (recipe?.overrides?.birthSalaAndTank) {
+    addBlossomCarpet(-8, 12, 8.5, recipe.overrides.blossomColors || ["#f6ecc0", "#eee0a8", "#faf4d8"], 220);
+  }
+
+  // 2. Mossy Fallen Logs
   for (const log of fallenLogs) {
     addFallenLog(log.x, log.z, log.yaw, log.len, log.r);
   }
@@ -1384,7 +1908,7 @@ export function buildBotanicalWorld({
     addVammikaMound(vm.x, vm.z, vm.scale);
   }
 
-  // 4. Sandstone Boulder Clusters (~28)
+  // 4. Sandstone Boulder Clusters
   for (const b of boulders) {
     addBoulder(b.x, b.z, b.sc * 1.1, true);
     for (let k = 0; k < 4; k++) {
@@ -1394,76 +1918,133 @@ export function buildBotanicalWorld({
     addBotanicalCollar(b.x, b.z, b.sc * 1.1, true);
   }
 
-  // 5. Dress Jetavana Lotus Tank rim + Aciravatī riverbank
-  for (let i = 0; i < 48; i++) {
-    const a = (TAU * i) / 48;
-    const wob = 1 + Math.sin(a * 3 + 0.8) * 0.08 + Math.cos(a * 2 - 0.4) * 0.06;
-    const px = pondCenter.x + Math.cos(a) * (pondCenter.rx + range(0.2, 0.95)) * wob;
-    const pz = pondCenter.z + Math.sin(a) * (pondCenter.rz + range(0.2, 0.95)) * wob;
-    if (i % 3 !== 0) addBoulder(px, pz, range(0.32, 0.78), false);
-    if (rand() < 0.65) addKusaGrass(px, pz, range(0.75, 1.08));
-    if (i % 7 === 1) addIndianWildflowerCluster(px, pz, i % 2 === 0 ? "marigold" : "jasmine", 1.05);
-  }
-  // ~26 lotuses in Jetavana Lotus Tank
-  for (let i = 0; i < 26; i++) {
-    const a = rand() * TAU;
-    const rr = 0.22 + rand() * 0.62;
-    addLotus(pondCenter.x + Math.cos(a) * pondCenter.rx * rr, pondCenter.z + Math.sin(a) * pondCenter.rz * rr, range(0.45, 0.88), i % 2 === 0);
-  }
-  // ~20 lotuses + shoreline boulders & kusa reeds along Aciravatī River
-  for (let z = -54; z <= 66; z += 6.0) {
-    const off = (rand() - 0.5) * getRiverHalfWidth(z) * 1.15;
-    addLotus(getRiverCenterX(z) + off, z + range(-1.8, 1.8), range(0.42, 0.85), rand() > 0.35);
-  }
-  for (let z = -66; z <= 72; z += 4.2) {
-    const rx = getRiverCenterX(z) - (getRiverHalfWidth(z) + range(0.1, 1.2));
-    if (rand() < 0.75) addBoulder(rx, z, range(0.38, 0.88), false);
-    if (rand() < 0.75) addKusaGrass(rx - 1.1, z, range(0.8, 1.2));
+  const uCfg = recipe?.understory || {
+    turf: 4200, kusa: 140, kans_reeds: 50, cattails: 30, ferns: 360, wildflowers: 400, dry_scrub: 20,
+  };
+  const hasPond = Boolean(pondCenter);
+  const canPlaceDry = (x, z, minWater = 1.1, maxPath = 0.45) => {
+    if (getRiverSignedDistance(x, z) < minWater) return false;
+    if (hasPond && getPondSignedDistance(x, z) < minWater) return false;
+    if (trailField.get(x, z, 0) > maxPath) return false;
+    if (terrainField && terrainField.getSlope(x, z) > 0.34) return false;
+    return true;
+  };
+
+  // 5. Dress Tank/Chaur/Lake rim (when present) + Riverbank
+  if (hasPond) {
+    const rimCount = recipe?.water?.tankStyle === "chaur_lake" ? 56 : 48;
+    for (let i = 0; i < rimCount; i++) {
+      const a = (TAU * i) / rimCount;
+      const wob = 1 + Math.sin(a * 3 + 0.8) * 0.08 + Math.cos(a * 2 - 0.4) * 0.06;
+      const px = pondCenter.x + Math.cos(a) * (pondCenter.rx + range(0.2, 0.95)) * wob;
+      const pz = pondCenter.z + Math.sin(a) * (pondCenter.rz + range(0.2, 0.95)) * wob;
+      if (i % 3 !== 0 && recipe?.water?.tankStyle !== "stepped_brick") addBoulder(px, pz, range(0.32, 0.78), false);
+      if (rand() < 0.55) addKusaGrass(px, pz, range(0.75, 1.08));
+      else if (rand() < 0.45 && (uCfg.cattails || 0) > 20) addCattailReeds(px, pz, range(0.85, 1.18));
+      if (i % 7 === 1) addIndianWildflowerCluster(px, pz, i % 2 === 0 ? "marigold" : "jasmine", 1.05);
+    }
+    const lotusCount = recipe?.water?.tankStyle === "hot_spring" ? 0 : 28;
+    for (let i = 0; i < lotusCount; i++) {
+      const a = rand() * TAU;
+      const rr = 0.22 + rand() * 0.62;
+      addLotus(pondCenter.x + Math.cos(a) * pondCenter.rx * rr, pondCenter.z + Math.sin(a) * pondCenter.rz * rr, range(0.45, 0.88), i % 2 === 0);
+    }
   }
 
-  // 6. Pinnate Ferns (~380 across forest & shaded groves)
-  for (let i = 0; i < 380; i++) {
-    const inForest = i < 240;
+  // Riverbank boulders, reeds, and calm-cove lotuses (skip deep mega-river center)
+  const rhw = getRiverHalfWidth(0);
+  const calmRiver = recipe?.water?.mode !== "braided_channels" && recipe?.water?.mode !== "dry_nullah_or_tanks";
+  if (calmRiver) {
+    for (let z = -54; z <= 66; z += 7.0) {
+      const edgeSide = -1;
+      const rx = getRiverCenterX(z) + edgeSide * (getRiverHalfWidth(z) - range(2.2, 5.2));
+      if (recipe?.water?.mode === "mega_river_diara") addCattailReeds(rx, z, range(0.9, 1.25));
+      else addLotus(rx, z + range(-1.8, 1.8), range(0.42, 0.85), rand() > 0.35);
+    }
+  }
+  for (let z = -66; z <= 72; z += 4.6) {
+    const rx = getRiverCenterX(z) - (getRiverHalfWidth(z) + range(0.2, 1.3));
+    if (rand() < 0.72 && recipe?.water?.mode !== "braided_channels") addBoulder(rx, z, range(0.38, 0.88), false);
+    if (rand() < 0.68) addKansReedClump(rx - 1.3, z, range(0.75, 1.15));
+    else if (rand() < 0.45) addKusaGrass(rx - 1.1, z, range(0.8, 1.2));
+  }
+
+  // Braided sandbar Kans reed islands (Uruvelā / Nerañjarā)
+  if (recipe?.water?.mode === "braided_channels") {
+    for (let i = 0; i < 42; i++) {
+      const z = -58 + rand() * 116;
+      const cx = getRiverCenterX(z) + (rand() - 0.5) * rhw * 1.65;
+      if (getTerrainHeight(cx, z) > waterLevel + 0.08) {
+        addKansReedClump(cx, z, range(0.78, 1.18));
+      }
+    }
+  }
+
+  // 6. Pinnate Ferns
+  const fernCount = uCfg.ferns ?? 320;
+  for (let i = 0; i < fernCount; i++) {
+    const inForest = recipe?.archetypeId === "kosala_monastery_park" && i < fernCount * 0.6;
     const x = inForest ? -86 + rand() * 116 : -88 + rand() * 150;
     const z = inForest ? 16 + rand() * 62 : -68 + rand() * 140;
-    if (getRiverSignedDistance(x, z) < 1.2 || getPondSignedDistance(x, z) < 1.2) continue;
-    if (trailField.get(x, z, 0) > 0.45) continue;
+    if (!canPlaceDry(x, z, 1.2, 0.45)) continue;
     addPinnateFern(x, z, range(0.82, 1.45));
   }
 
-  // 7. Human-Scale Indian Wildflower Clusters (~420)
-  for (let i = 0; i < 420; i++) {
+  // 7. Human-Scale Indian Wildflower Clusters
+  const flowerCount = uCfg.wildflowers ?? 360;
+  for (let i = 0; i < flowerCount; i++) {
     const x = -88 + rand() * 154;
     const z = -68 + rand() * 142;
-    if (getRiverSignedDistance(x, z) < 1.3 || getPondSignedDistance(x, z) < 1.3) continue;
-    if (trailField.get(x, z, 0) > 0.42) continue;
+    if (!canPlaceDry(x, z, 1.3, 0.42)) continue;
     const kind = z < -10 && x > -25 ? (rand() < 0.55 ? "indigo" : "marigold") : rand() < 0.45 ? "marigold" : rand() < 0.8 ? "jasmine" : "indigo";
     addIndianWildflowerCluster(x, z, kind, range(0.82, 1.22));
   }
 
-  // 8. Plumed Kusa / Munja Grass Clumps (~140)
-  for (let i = 0; i < 140; i++) {
+  // 8. Plumed Kusa / Munja Grass Clumps + Kans Reeds + Cattails + Dry Scrub
+  const kusaCount = uCfg.kusa ?? 120;
+  for (let i = 0; i < kusaCount; i++) {
     const x = -86 + rand() * 152;
     const z = -70 + rand() * 144;
-    if (getRiverSignedDistance(x, z) < 1.0 || getPondSignedDistance(x, z) < 1.0) continue;
-    if (trailField.get(x, z, 0) > 0.45) continue;
+    if (!canPlaceDry(x, z, 1.0, 0.45)) continue;
     addKusaGrass(x, z, range(0.82, 1.22));
   }
+  const kansCount = uCfg.kans_reeds ?? 40;
+  for (let i = 0; i < kansCount; i++) {
+    const x = -86 + rand() * 152;
+    const z = -70 + rand() * 144;
+    if (!canPlaceDry(x, z, 0.6, 0.45)) continue;
+    addKansReedClump(x, z, range(0.75, 1.15));
+  }
+  const cattailCount = uCfg.cattails ?? 20;
+  for (let i = 0; i < cattailCount; i++) {
+    const z = -62 + rand() * 124;
+    const x = getRiverCenterX(z) - getRiverHalfWidth(z) - range(0.1, 2.8);
+    if (trailField.get(x, z, 0) > 0.42) continue;
+    addCattailReeds(x, z, range(0.82, 1.22));
+  }
+  const scrubCount = uCfg.dry_scrub ?? 20;
+  for (let i = 0; i < scrubCount; i++) {
+    const x = -86 + rand() * 152;
+    const z = -70 + rand() * 144;
+    if (!canPlaceDry(x, z, 1.6, 0.42)) continue;
+    addDryScrubAndTussock(x, z, range(0.85, 1.32));
+  }
 
-  // 9. Fine Short Turf Grass Micro-Carpet (~4,500 tufts across expanded walkable basin!)
-  for (let i = 0; i < 4500; i++) {
+  // 9. Fine Short Turf Grass Micro-Carpet
+  const turfCount = uCfg.turf ?? 3600;
+  for (let i = 0; i < turfCount; i++) {
     const x = -92 + rand() * 164;
     const z = -74 + rand() * 152;
-    if (getRiverSignedDistance(x, z) < 0.8 || getPondSignedDistance(x, z) < 0.8) continue;
-    if (trailField.get(x, z, 0) > 0.58) continue;
+    if (!canPlaceDry(x, z, 0.8, 0.58)) continue;
     addGrassTuft(x, z, range(0.32, 0.68), 4);
   }
 
-  // 10. Curled 3D Fallen Ochre/Russet Leaves (~2,200)
-  for (let i = 0; i < 2200; i++) {
+  // 10. Curled 3D Fallen Ochre/Russet Leaves
+  const leafCount = aridity > 0.6 ? 900 : 1900;
+  for (let i = 0; i < leafCount; i++) {
     const x = -90 + rand() * 160;
     const z = -72 + rand() * 148;
-    if (getRiverSignedDistance(x, z) < 0.5 || getPondSignedDistance(x, z) < 0.5) continue;
+    if (!canPlaceDry(x, z, 0.5, 0.99)) continue;
     const ch = getChunk(x, z, "flora");
     const gy = getTerrainHeight(x, z) + 0.032;
     const len = range(0.16, 0.30);

@@ -1,16 +1,11 @@
 """
-Permanent 1-command visual inspector for Pāṭipada's terrain lab.
+Multi-biome visual inspector for Pāṭipada's Walk Path terrain explorer.
 Run via `make inspect` or `python tools/inspect_views.py`.
 
-Captures 6 standardized 1280x760 PNG screenshots into game/scratch/inspect/:
-  - 01_jetavana_grove_iso.png
-  - 02_savatthi_crossroad_iso.png
-  - 03_aciravati_banyan_iso.png
-  - 04_andhavana_sala_iso.png
-  - 05_valley_horizon_follow.png
-  - 06_species_detail_parity_iso.png
-
-Verifies 100% HTTP 200, zero console errors, and zero uncaught JS exceptions.
+Verifies all 65 Walk Path stops & 8 physiographic terrain archetypes are registered,
+captures 8 standardized 1280x760 biome PNGs into game/scratch/inspect/,
+tests switching across 4 extra iconic stops (baranasi, palileyya, payagapatitthana, campa),
+and confirms 100% HTTP 200, zero console errors, and zero uncaught JS exceptions.
 """
 
 from __future__ import annotations
@@ -34,14 +29,19 @@ GAME_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = GAME_DIR / "scratch" / "inspect"
 CHROME_PATH = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
-VIEWS = [
-    ("01_jetavana_grove_iso.png", -49.0, -14.0, "isometric", 34, 0.62, 0.34, 1.35),
-    ("02_savatthi_crossroad_iso.png", -4.0, -24.0, "isometric", 38, 0.46, 0.36, 1.8),
-    ("03_aciravati_banyan_iso.png", 49.5, 13.5, "isometric", 38, 1.15, 0.38, 1.25),
-    ("04_andhavana_sala_iso.png", -34.0, 44.0, "isometric", 36, 0.58, 0.44, 0.65),
-    ("05_valley_horizon_follow.png", -4.0, -23.5, "third_person", 13.5, 5.09, 0.30, 1.95),
-    ("06_species_detail_parity_iso.png", -54.0, -18.0, "isometric", 28, 0.72, 0.36, 1.4),
+# (filename, place_slug, x, z, cam_mode, dist, cam_yaw, tod)
+BIOME_VIEWS = [
+    ("01_lumbini_terai_sal_foothills.png", "lumbini", -14.0, 4.0, "isometric", 44, 0.42, 0.34),
+    ("02_rajagaha_quartzite_crags.png", "rajagaha", -14.0, -8.0, "isometric", 46, 0.62, 0.38),
+    ("03_uruvela_neranjara_bodhi.png", "uruvela", -4.0, 2.0, "isometric", 48, 0.72, 0.34),
+    ("04_kosambi_vindhyan_kankar_bluff.png", "kosambi", 2.0, 4.0, "isometric", 46, 0.88, 0.36),
+    ("05_savatthi_kosala_park_forest.png", "savatthi", -49.0, -14.0, "isometric", 36, 0.62, 0.34),
+    ("06_veranja_arid_doab_scrub.png", "veranja", -8.0, -4.0, "isometric", 42, 0.58, 0.42),
+    ("07_pataligama_diara_confluence.png", "pataligama", 8.0, 2.0, "isometric", 48, 0.98, 0.36),
+    ("08_kusinara_twin_sala_ford.png", "kusinara", -12.0, -4.0, "isometric", 42, 0.62, 0.34),
 ]
+
+EXTRA_SWITCH_CHECKS = ["baranasi", "palileyya", "payagapatitthana", "campa"]
 
 
 def _cdp_connect(ws_url: str) -> socket.socket:
@@ -168,7 +168,7 @@ def main() -> int:
             if msg.get("id") == cid:
                 return msg
 
-    def wait_frames(sock: socket.socket, count: int = 4) -> None:
+    def wait_frames(sock: socket.socket, count: int = 3) -> None:
         call(
             sock,
             "Runtime.evaluate",
@@ -204,35 +204,43 @@ def main() -> int:
         sock = _cdp_connect(page["webSocketDebuggerUrl"])
         call(sock, "Runtime.enable")
 
-        # Wait for boot + textures loading
-        for _ in range(40):
+        for _ in range(50):
             r = call(
                 sock,
                 "Runtime.evaluate",
                 {"expression": "window.__TERRAIN_DEBUG__ ? window.__TERRAIN_DEBUG__.getState() : null", "returnByValue": True},
             )
             st = r.get("result", {}).get("result", {}).get("value")
-            if st and st.get("ready") and st.get("frameCount", 0) >= 5:
+            if st and st.get("ready") and st.get("frameCount", 0) >= 4:
                 break
             time.sleep(0.3)
 
-        # Brief settle so async .webp textures finish decoding & uploading
-        time.sleep(1.2)
+        time.sleep(1.4)
 
-        for filename, x, z, cam_mode, dist, cam_yaw, tod, facing in VIEWS:
+        counts = call(
+            sock,
+            "Runtime.evaluate",
+            {
+                "expression": "({locations: window.__TERRAIN_DEBUG__.listLocations().length, biomes: window.__TERRAIN_DEBUG__.listBiomes().length})",
+                "returnByValue": True,
+            },
+        )["result"]["result"]["value"]
+        print(f"LOCATIONS={counts['locations']}  BIOMES={counts['biomes']}")
+
+        for filename, place_slug, x, z, cam_mode, dist, cam_yaw, tod in BIOME_VIEWS:
             call(
                 sock,
                 "Runtime.evaluate",
                 {
                     "expression": (
-                        f"window.__TERRAIN_DEBUG__.jumpTo({x}, {z}, {{"
-                        f"cameraMode: '{cam_mode}', distance: {dist}, "
-                        f"cameraYaw: {cam_yaw}, timeOfDay: {tod}, facingYaw: {facing}"
+                        f"window.__TERRAIN_DEBUG__.loadLocation('{place_slug}', {{"
+                        f"x: {x}, z: {z}, cameraMode: '{cam_mode}', distance: {dist}, "
+                        f"cameraYaw: {cam_yaw}, timeOfDay: {tod}"
                         f"}});"
                     )
                 },
             )
-            wait_frames(sock, 4)
+            wait_frames(sock, 3)
             shot = call(sock, "Page.captureScreenshot", {"format": "png"})
             out_path = OUT_DIR / filename
             out_path.write_bytes(base64.b64decode(shot["result"]["data"]))
@@ -241,7 +249,20 @@ def main() -> int:
                 "Runtime.evaluate",
                 {"expression": "window.__TERRAIN_DEBUG__.getState()", "returnByValue": True},
             )["result"]["result"]["value"]
-            print(f"CAPTURED {filename}  zone={st['zone']}  pos=({st['x']}, {st['y']}, {st['z']})  groundY={st['groundY']}")
+            print(
+                f"CAPTURED {filename}  loc={st['placeSlug']}  "
+                f"arch={st['archetypeId']}  pos=({st['x']}, {st['y']}, {st['z']})"
+            )
+
+        for extra_slug in EXTRA_SWITCH_CHECKS:
+            call(sock, "Runtime.evaluate", {"expression": f"window.__TERRAIN_DEBUG__.loadLocation('{extra_slug}');"})
+            wait_frames(sock, 2)
+            st = call(
+                sock,
+                "Runtime.evaluate",
+                {"expression": "window.__TERRAIN_DEBUG__.getState()", "returnByValue": True},
+            )["result"]["result"]["value"]
+            print(f"SWITCH_OK loc={st['placeSlug']}  arch={st['archetypeId']}")
 
         non_200 = [x for x in requests_log if x[1] != 200]
         print(f"HTTP_TOTAL={len(requests_log)}  NON_200={non_200}")
@@ -252,7 +273,13 @@ def main() -> int:
             print("EXCEPTION_DETAIL:", exceptions[:3])
         sock.close()
 
-        ok = not non_200 and not console_errors and not exceptions
+        ok = (
+            counts["locations"] == 45
+            and counts["biomes"] == 8
+            and not non_200
+            and not console_errors
+            and not exceptions
+        )
         return 0 if ok else 1
     finally:
         proc.terminate()

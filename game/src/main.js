@@ -1,18 +1,20 @@
 /**
- * Minimal terrain inspection sandbox for Pāṭipada (expanded 760x760 Ancient India world).
- * Clean slate: zero scenarios, zero dialogue — cohesive terrain, water, flora, fauna & lighting.
+ * Multi-biome Ancient India terrain explorer for Pāṭipada (760x760 world).
+ * Single clean selector lists all 45 unique canonical locations from buddha_map.db,
+ * grouped by their 8 physiographic terrain regions.
  */
 import * as THREE from "three";
 import { GameController } from "./engine/controller.js";
 import { GameRenderer } from "./engine/renderer.js";
-import { buildWorldTerrain, getZoneAt } from "./engine/terrain.js";
-
-const BIOME_JUMPS = {
-  jetavana: { x: -49.0, z: -14.0, yaw: 0.62, dist: 34 },
-  savatthi: { x: -4.0, z: -24.0, yaw: 0.46, dist: 38 },
-  riverbank: { x: 49.5, z: 13.5, yaw: 1.15, dist: 38 },
-  andhavana: { x: -34.0, z: 44.0, yaw: 0.58, dist: 36 },
-};
+import { buildWorldTerrain } from "./engine/terrain.js";
+import { Minimap } from "./engine/minimap.js";
+import {
+  TERRAIN_ARCHETYPES,
+  FLAGSHIP_BIOME_STOPS,
+  WALK_PATH_LOCATIONS,
+  getLocationRecipe,
+  getStopRecipe,
+} from "./data/walk_path_recipes.js";
 
 function timeLabel(t) {
   if (t < 0.22) return "Dawn";
@@ -24,17 +26,34 @@ function timeLabel(t) {
 
 function boot() {
   const canvas = document.getElementById("canvas");
+  const locationSelect = document.getElementById("location-select");
+  const landmarkChips = document.getElementById("landmark-chips");
   const zoneLabel = document.getElementById("zone-label");
   const timeText = document.getElementById("time-label");
   const timeSlider = document.getElementById("time-slider");
   const btnCamera = document.getElementById("btn-camera");
-  const jumpButtons = Array.from(document.querySelectorAll("[data-jump]"));
+  const minimapCanvas = document.getElementById("minimap");
+  const minimapLabel = document.getElementById("minimap-label");
+
+  // Populate single selector with the 45 unique actual locations grouped by terrain region
+  const regionGroups = new Map();
+  for (const arch of Object.values(TERRAIN_ARCHETYPES)) {
+    const og = document.createElement("optgroup");
+    og.label = arch.label;
+    locationSelect.appendChild(og);
+    regionGroups.set(arch.id, og);
+  }
+  for (const loc of WALK_PATH_LOCATIONS) {
+    const opt = document.createElement("option");
+    opt.value = loc.placeSlug;
+    opt.textContent = loc.placeName;
+    const og = regionGroups.get(loc.archetypeId) || locationSelect;
+    og.appendChild(opt);
+  }
 
   const renderer = new GameRenderer(canvas, "isometric");
-  const world = buildWorldTerrain(renderer.scene);
-  renderer.setTerrainMesh(world.terrainMesh);
 
-  // Subtle human-scale (1.75m) saffron-robed monk/nun reference figure
+  // Human-scale (1.75m) saffron-robed monk/nun reference figure
   const walker = new THREE.Group();
   const shadow = new THREE.Mesh(
     new THREE.CircleGeometry(0.68, 22),
@@ -51,11 +70,9 @@ function boot() {
   head.position.y = 1.62;
   head.castShadow = true;
   walker.add(shadow, cloak, head);
-  walker.position.set(-49.0, world.getTerrainHeight(-49.0, -14.0), -14.0);
   walker.rotation.y = Math.PI * 0.5;
   renderer.scene.add(walker);
 
-  // Soft click-to-walk destination ring
   const marker = new THREE.Mesh(
     new THREE.RingGeometry(0.35, 0.52, 24),
     new THREE.MeshBasicMaterial({ color: 0xf4dca0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
@@ -63,12 +80,19 @@ function boot() {
   marker.rotation.x = -Math.PI / 2;
   renderer.scene.add(marker);
 
+  let world = null;
+  let activeRecipe = null;
   let timeOfDay = parseFloat(timeSlider.value);
   let frameCount = 0;
+
+  const minimap = new Minimap(minimapCanvas, {
+    onJump: (wx, wz) => jumpTo(wx, wz),
+  });
 
   const controller = new GameController(canvas, {
     screenToGround: (x, y) => renderer.screenToGround(x, y),
     onWalkMarker: (x, z) => {
+      if (!world) return;
       marker.position.set(x, world.getTerrainHeight(x, z) + 0.07, z);
       marker.material.opacity = 0.78;
     },
@@ -81,7 +105,38 @@ function boot() {
     },
   });
 
+  function shortChipLabel(label) {
+    const cleaned = String(label || "").replace(/\s*&\s*$/, "").trim();
+    if (cleaned.length <= 18) return cleaned;
+    const words = cleaned.split(/\s+/).filter(Boolean);
+    const keep = [];
+    for (const w of words) {
+      if (keep.length >= 1 && (w === "&" || w === "of" || w === "and")) break;
+      const next = [...keep, w].join(" ");
+      if (next.length > 18 && keep.length >= 1) break;
+      keep.push(w);
+    }
+    return keep.join(" ").replace(/\s*&\s*$/, "");
+  }
+
+  function renderLandmarkChips(recipe) {
+    landmarkChips.innerHTML = "";
+    const zones = recipe.zones || [];
+    for (const zObj of zones) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip";
+      btn.textContent = shortChipLabel(zObj.label);
+      btn.title = zObj.label;
+      btn.addEventListener("click", () => {
+        jumpTo(zObj.x, zObj.z, { cameraYaw: zObj.yaw, distance: zObj.dist });
+      });
+      landmarkChips.appendChild(btn);
+    }
+  }
+
   function jumpTo(x, z, opts = {}) {
+    if (!world) return;
     controller.clearWalkTarget();
     const res = world.resolveCollision(x, z);
     walker.position.set(res.x, world.getTerrainHeight(res.x, res.z), res.z);
@@ -104,10 +159,46 @@ function boot() {
       timeSlider.value = String(timeOfDay);
       timeText.textContent = timeLabel(timeOfDay);
     }
-    const zInfo = getZoneAt(res.x, res.z);
+    const zInfo = world.getZoneAt(res.x, res.z);
     zoneLabel.textContent = zInfo.label;
     renderer.update(0.016, walker.position, walker.rotation.y, timeOfDay, zInfo.id, true);
   }
+
+  function mountRecipe(recipe, cameraOpts = {}) {
+    if (world) world.dispose();
+    activeRecipe = recipe;
+    world = buildWorldTerrain(renderer.scene, recipe);
+    renderer.setTerrainMesh(world.terrainMesh);
+    renderer.setAtmosphereProfile(recipe.atmosphere);
+
+    locationSelect.value = recipe.placeSlug;
+    minimapLabel.textContent = recipe.placeName;
+    minimap.bake(world.minimapData);
+    renderLandmarkChips(recipe);
+
+    const z0 = (recipe.zones && recipe.zones[0]) || { x: -12, z: -6, yaw: 0.62, dist: 38 };
+    jumpTo(
+      cameraOpts.x ?? z0.x,
+      cameraOpts.z ?? z0.z,
+      {
+        cameraMode: cameraOpts.cameraMode ?? "isometric",
+        distance: cameraOpts.distance ?? z0.dist ?? 38,
+        cameraYaw: cameraOpts.cameraYaw ?? z0.yaw ?? 0.62,
+        timeOfDay: cameraOpts.timeOfDay ?? timeOfDay,
+        facingYaw: cameraOpts.facingYaw,
+      }
+    );
+  }
+
+  function loadLocation(slug, cameraOpts = {}) {
+    mountRecipe(getLocationRecipe(slug), cameraOpts);
+  }
+
+  function loadStop(key, cameraOpts = {}) {
+    mountRecipe(getStopRecipe(key), cameraOpts);
+  }
+
+  locationSelect.addEventListener("change", () => loadLocation(locationSelect.value));
 
   timeSlider.addEventListener("input", () => {
     timeOfDay = parseFloat(timeSlider.value);
@@ -120,38 +211,44 @@ function boot() {
     btnCamera.textContent = m === "isometric" ? "Iso" : "Follow";
   });
 
-  jumpButtons.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = BIOME_JUMPS[btn.dataset.jump];
-      if (target) jumpTo(target.x, target.z, { cameraYaw: target.yaw, distance: target.dist });
-    });
-  });
-
   // Read-only debug & automated visual-inspection hook (`make inspect`)
   window.__TERRAIN_DEBUG__ = {
     ready: true,
+    listLocations: () => WALK_PATH_LOCATIONS.map((l) => ({ placeSlug: l.placeSlug, placeName: l.placeName, archetypeId: l.archetypeId })),
+    listBiomes: () => Object.values(TERRAIN_ARCHETYPES).map((a) => ({ id: a.id, label: a.label, flagshipStop: FLAGSHIP_BIOME_STOPS[a.id] })),
+    loadLocation,
+    loadStop,
+    jumpTo,
     getState: () => {
       const p = walker.position;
       return {
-        ready: true,
+        ready: Boolean(world),
         frameCount,
-        zone: getZoneAt(p.x, p.z).id,
+        stopOrder: activeRecipe?.order ?? 0,
+        placeSlug: activeRecipe?.placeSlug ?? "",
+        placeName: activeRecipe?.placeName ?? "",
+        archetypeId: activeRecipe?.archetypeId ?? "",
+        zone: world ? world.getZoneAt(p.x, p.z).id : "",
         cameraMode: renderer.cameraMode,
         isoDistance: Number(renderer.isoDistance.toFixed(1)),
         timeOfDay: Number(timeOfDay.toFixed(2)),
         x: Number(p.x.toFixed(2)),
         y: Number(p.y.toFixed(3)),
         z: Number(p.z.toFixed(2)),
-        groundY: Number(world.getTerrainHeight(p.x, p.z).toFixed(3)),
+        groundY: world ? Number(world.getTerrainHeight(p.x, p.z).toFixed(3)) : 0,
         canvasWidth: canvas.width,
         canvasHeight: canvas.height,
       };
     },
-    jumpTo,
   };
 
-  // Snap initial camera cleanly over Jetavana Grove & Lotus Tank
-  jumpTo(-49.0, -14.0, { cameraMode: "isometric", distance: 34, cameraYaw: 0.62, timeOfDay: 0.34 });
+  // Honor URL query deep-links (?location=uruvela | ?stop=10)
+  const params = new URLSearchParams(window.location.search);
+  const qLocation = params.get("location");
+  const qStop = params.get("stop");
+  if (qLocation) loadLocation(qLocation, { timeOfDay: 0.34 });
+  else if (qStop) loadStop(qStop, { timeOfDay: 0.34 });
+  else loadLocation("savatthi", { timeOfDay: 0.34 });
 
   let last = performance.now();
   let elapsed = 0;
@@ -161,6 +258,8 @@ function boot() {
     last = now;
     elapsed += dt;
     frameCount += 1;
+
+    if (!world || !activeRecipe) return;
 
     const orbit = controller.getOrbitDelta(dt);
     if (orbit !== 0) renderer.orbit(orbit);
@@ -184,13 +283,14 @@ function boot() {
       marker.material.opacity = Math.max(0, marker.material.opacity - dt * 1.15);
     }
 
-    const zInfo = getZoneAt(walker.position.x, walker.position.z);
+    const zInfo = world.getZoneAt(walker.position.x, walker.position.z);
     zoneLabel.textContent = zInfo.label;
 
-    const baseContrast = 0.72 + Math.sin(timeOfDay * Math.PI) * 0.25 + (zInfo.id === "andhavana" ? 0.16 : 0.0);
+    const baseContrast = (activeRecipe.atmosphere.dappleContrast ?? 0.85) * (0.82 + Math.sin(timeOfDay * Math.PI) * 0.22);
     world.update(elapsed, Math.min(1.05, baseContrast));
     renderer.update(dt, walker.position, walker.rotation.y, timeOfDay, zInfo.id, false);
     renderer.render();
+    minimap.render(walker.position, walker.rotation.y, renderer.cameraYaw, controller.walkTarget);
   }
 
   requestAnimationFrame(tick);
