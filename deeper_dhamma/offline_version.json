@@ -1,6 +1,6 @@
 {
-  "release_version": 2,
-  "release_tag": "offline-v2",
-  "content_sha256": "a89aa30c79aa0605b03acf4dde5fdf834a26145599cd0021d4deaa77994aa919",
-  "build_date": "2026-12-27"
+  "release_version": 3,
+  "release_tag": "offline-v3",
+  "content_sha256": "7303105d9a562967f133b0e13356f00d38ab817d52f037ff254f5840e4db421d",
+  "build_date": "2026-12-31"
 }
