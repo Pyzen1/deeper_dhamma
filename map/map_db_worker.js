@@ -208,7 +208,7 @@ function getBundle() {
 
 function getPlaceSuttas({ placeSlug, collection = 'all', query = '' }) {
   const params = [placeSlug];
-  let sql = `SELECT sutta_id, acronym, collection, title, root_title, opening_setting, sc_url
+  let sql = `SELECT sutta_id, acronym, collection, title, root_title, opening_setting, sc_url, setting_type
              FROM v_sutta_locations WHERE place_slug = ?`;
   if (collection && collection !== 'all') {
     sql += ' AND collection = ?';

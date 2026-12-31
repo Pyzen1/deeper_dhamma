@@ -44,6 +44,9 @@
   function openSidebar() {
     elSidebar.classList.add('open');
     if (elSidebarBackdrop) elSidebarBackdrop.hidden = false;
+    if (state.activeTab === 'timeline') {
+      scrollActiveStopIntoView(true);
+    }
   }
 
   function closeSidebar() {
@@ -159,7 +162,7 @@
         const active = timelinePlayer && state.bundle.stops[timelinePlayer.currentIndex]?.slug === s.slug;
         const meta = [s.age != null ? `Age ${s.age}` : 'Tour', s.vassa != null ? `Vassa ${s.vassa}` : null].filter(Boolean).join(' · ');
         return `
-          <button type="button" class="list-card ${active ? 'active' : ''}" data-stop-slug="${escHtml(s.slug)}">
+          <button type="button" class="list-card ${active ? 'active' : ''}" data-stop-slug="${escHtml(s.slug)}" ${active ? 'aria-current="true"' : ''}>
             <div class="list-card-top">
               <span class="phase-chip"><span class="phase-dot" style="background:${escHtml(s.phase_color)}"></span>#${s.sequence_order} ${escHtml(meta)}</span>
               <span>${escHtml(s.place_name)}</span>
@@ -249,6 +252,49 @@
     }
   }
 
+  function scrollActiveStopIntoView(instant = false) {
+    if (state.activeTab !== 'timeline' || !elList) return;
+    window.requestAnimationFrame(() => {
+      const activeEl = elList.querySelector('.list-card.active');
+      if (!activeEl) return;
+      const maxScroll = Math.max(0, elList.scrollHeight - elList.clientHeight);
+      const itemTop = activeEl.offsetTop;
+      const itemHeight = activeEl.offsetHeight || activeEl.getBoundingClientRect().height;
+      const targetTop = Math.min(maxScroll, Math.max(0, itemTop - (elList.clientHeight - itemHeight) / 2));
+      if (instant) {
+        elList.scrollTop = targetTop;
+      } else if (typeof elList.scrollTo === 'function') {
+        elList.scrollTo({ top: targetTop, behavior: 'smooth' });
+      } else {
+        elList.scrollTop = targetTop;
+      }
+    });
+  }
+
+  function syncActiveTimelineCard(stopSlug, instant = false) {
+    if (state.activeTab !== 'timeline' || !elList) return;
+    const cards = elList.querySelectorAll('[data-stop-slug]');
+    if (!cards.length) {
+      renderSidebar();
+      scrollActiveStopIntoView(instant);
+      return;
+    }
+    let found = false;
+    for (const card of cards) {
+      const isMatch = card.dataset.stopSlug === stopSlug;
+      card.classList.toggle('active', isMatch);
+      if (isMatch) {
+        card.setAttribute('aria-current', 'true');
+        found = true;
+      } else {
+        card.removeAttribute('aria-current');
+      }
+    }
+    if (found) {
+      scrollActiveStopIntoView(instant);
+    }
+  }
+
   function selectStop(index, stop, options = {}) {
     state.activeRouteSlug = null;
     const place = state.placesBySlug.get(stop.place_slug);
@@ -281,7 +327,9 @@
       }
     );
     location.hash = `stop=${encodeURIComponent(stop.slug)}`;
-    if (state.activeTab === 'timeline') renderSidebar();
+    if (state.activeTab === 'timeline') {
+      syncActiveTimelineCard(stop.slug, Boolean(walkOpts.instant));
+    }
     return walkInfo;
   }
 
@@ -336,6 +384,7 @@
           mapEngine.resetRouteHighlight(state.bundle.routes);
         }
         renderSidebar();
+        if (state.activeTab === 'timeline') scrollActiveStopIntoView(true);
       });
     });
 
@@ -405,7 +454,30 @@
     document.getElementById('btn-close-sidebar').addEventListener('click', closeSidebar);
     if (elSidebarBackdrop) elSidebarBackdrop.addEventListener('click', closeSidebar);
 
+    const elAboutModal = document.getElementById('about-modal');
+    const elOpenAbout = document.getElementById('btn-open-about');
+    const elCloseAbout = document.getElementById('btn-close-about');
+    const closeAbout = () => { if (elAboutModal) elAboutModal.hidden = true; };
+    if (elOpenAbout && elAboutModal) {
+      elOpenAbout.addEventListener('click', () => {
+        closeSidebar();
+        elAboutModal.hidden = false;
+        if (elCloseAbout) elCloseAbout.focus();
+      });
+    }
+    if (elCloseAbout) elCloseAbout.addEventListener('click', closeAbout);
+    if (elAboutModal) {
+      elAboutModal.addEventListener('click', (e) => {
+        if (e.target === elAboutModal) closeAbout();
+      });
+    }
+
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && elAboutModal && !elAboutModal.hidden) {
+        closeAbout();
+        return;
+      }
+      if (elAboutModal && !elAboutModal.hidden) return;
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
       if (e.key === '/' || (e.ctrlKey && e.key.toLowerCase() === 'k')) {
         e.preventDefault();
@@ -509,7 +581,10 @@
       renderSidebar();
 
       if (elDbStatus) {
-        elDbStatus.textContent = `${bundle.places.length} sites · ${bundle.stops.length} stops · ${bundle.metadata.suttas_count || 1848} suttas`;
+        const sCount = bundle.metadata.sutta_settings_count || bundle.metadata.suttas_count || 1848;
+        const uCount = bundle.metadata.unique_suttas_count;
+        const sLabel = uCount ? `${Number(sCount).toLocaleString()} settings · ${Number(uCount).toLocaleString()} texts` : `${sCount} suttas`;
+        elDbStatus.textContent = `${bundle.places.length} sites · ${bundle.stops.length} stops · ${sLabel}`;
       }
 
       applyHashRoute();

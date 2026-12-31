@@ -242,6 +242,19 @@ def test_build_map_database_and_export_map_site(tmp_path: Path, monkeypatch):
     export_map_site(output_dir=out_dir, static_only=True)
     assert (exported / "db_manifest.json").exists()
 
+    # Verify site_data snapshot archiving on content change
+    archive_dir = tmp_path / "site_data_map"
+    places_path = src_dir / "ancient_india_places.geojson"
+    places_doc = json.loads(places_path.read_text(encoding="utf-8"))
+    places_doc["features"][0]["properties"]["identification_notes"] = "Updated note"
+    places_path.write_text(json.dumps(places_doc), encoding="utf-8")
+    export_map_site(output_dir=out_dir, snapshot_archive_dir=archive_dir, max_snapshots=5)
+    snaps = [p for p in archive_dir.iterdir() if p.is_dir()]
+    assert len(snaps) == 1
+    assert (snaps[0] / "buddha_map.db.gz").exists()
+    assert (snaps[0] / "db_manifest.json").exists()
+    assert (snaps[0] / "snapshot_meta.json").exists()
+
 
 def test_export_portal_site_includes_map_card_and_local_port(tmp_path: Path):
     dd_dir = tmp_path / "dd"

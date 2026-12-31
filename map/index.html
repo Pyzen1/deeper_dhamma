@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ancient India Map — Buddha's Path, 45 Vassas &amp; Localized Suttas | Deeper Dhamma</title>
-  <meta name="description" content="Offline-first interactive historical map of Ancient India tracing Gotama Buddha's chronological path, 45 rains retreats (vassas), Mahājanapadas, and 1,848 localized Pāli Canon discourses.">
+  <meta name="description" content="Offline-first interactive historical map of Ancient India tracing Gotama Buddha's chronological path, 45 rains retreats (vassas), Mahājanapadas, and 1,863 localized Pāli Canon settings.">
   <meta name="theme-color" content="#f4ecda">
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./icons/ios_apple_touch_icon.png">
@@ -42,6 +42,9 @@
           </div>
         </div>
         <div class="brand-actions">
+          <button type="button" class="icon-btn" id="btn-open-about" title="About &amp; Acknowledgements" aria-label="About and Acknowledgements" aria-haspopup="dialog" aria-controls="about-modal">
+            <span class="material-symbols-outlined" aria-hidden="true">info</span>
+          </button>
           <a class="icon-link-btn" id="portal-nav-link" href="https://deeperdhamma.com/" title="Back to Deeper Dhamma Portal">
             <span class="material-symbols-outlined" aria-hidden="true">apps</span>
           </a>
@@ -218,6 +221,60 @@
       <div class="tl-readout-title" id="tl-readout-title">Loading...</div>
     </div>
   </footer>
+
+  <!-- About & Acknowledgements Modal -->
+  <div class="map-about-backdrop" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-modal-title" hidden>
+    <div class="map-about-dialog">
+      <div class="map-about-header">
+        <div>
+          <h2 id="about-modal-title" class="map-about-title">About &amp; Acknowledgements</h2>
+          <p class="map-about-subtitle">Unofficial community study atlas &middot; Deeper Dhamma suite</p>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-about" aria-label="Close About dialog">
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <div class="map-about-body">
+        <section class="map-about-section">
+          <h3>About This Map</h3>
+          <p>
+            An offline-first interactive historical atlas of Ancient India (<em>Majjhimadesa</em>) tracing Gotama Buddha's life timeline, 45 rains retreats (<em>vassas</em>), ancient <em>Mahājanapadas</em> and republics, river networks, documented routes, and localized Pāli Canon and Vinaya discourse settings.
+          </p>
+        </section>
+
+        <section class="map-about-section map-about-thanks" id="about-acknowledgements">
+          <h3><span aria-hidden="true">🙏</span> Thanks &amp; Acknowledgements</h3>
+          <div class="map-thanks-highlight">
+            <h4>Venerable Bhante Kimbila &amp; the BSWA Articles and Transcriptions Team</h4>
+            <p class="map-thanks-meta">Scholarly Audit &amp; Pāli Tooling &middot; December 2026</p>
+            <p>
+              Deepest gratitude to Bhante Kimbila and the Articles and Transcriptions volunteer team for checking the map's data against the Mahāsaṅgīti and Chaṭṭha Saṅgāyana Pāli texts, commentaries (<em>Madhuratthavilāsinī</em>, <em>Samantapāsādikā</em>, <em>Dhammapada-aṭṭhakathā</em>), and the Dictionary of Pāli Proper Names — auditing 1,848 discourse settings, 270 timeline and rains-retreat links, 45 <em>vassas</em>, routes, rivers, polities, and Pāli spellings, and generously contributing <strong>81 detailed corrections</strong> and <strong>30 missing canonical settings</strong> (26 pinned).
+            </p>
+            <p>
+              With warm thanks as well for the team's Pāli tooling, editing notes, and Whisper findings shared for the companion Deeper Dhamma (<code>dd</code>) and BSWA Podcast (<code>bp</code>) transcript archives.
+            </p>
+          </div>
+          <p>
+            Thank you also to <strong>Ajahn Brahmali</strong>, <strong>Elle Langley</strong>, and the <strong>BSWA Spiritual Education Group (SEG)</strong> for their encouragement and guidance on keeping these community tools clearly independent.
+          </p>
+        </section>
+
+        <section class="map-about-section">
+          <h3>Sources &amp; Open Projects</h3>
+          <ul class="map-about-list">
+            <li><strong>SuttaCentral</strong> — English Nikāya (Bhikkhu Sujato) and Vinaya (Ajahn Brahmali) editions, <code>map_data.json</code>, and DPPN (G.P. Malalasekera).</li>
+            <li><strong>Digital Pāḷi Dictionary (DPD)</strong> — Ven. Bodhirasa &amp; contributors.</li>
+            <li><strong>Ancient Buddhist Texts</strong> — Ānandajoti Bhikkhu's <em>Maps of Ancient Buddhist Asia</em> and B.C. Law's <em>Geography of Early Buddhism</em>.</li>
+            <li><strong>Cartography</strong> — Natural Earth vectors and Mapzen Terrarium elevation tiles (compiled for offline use).</li>
+          </ul>
+        </section>
+
+        <p class="map-about-disclaimer">
+          Independent community study project — not officially affiliated with or endorsed by the BSWA. Visit the <a href="https://bswa.org/teachings/" target="_blank" rel="noopener noreferrer">official BSWA Teachings Archive &nearr;</a>.
+        </p>
+      </div>
+    </div>
+  </div>
 
   <script src="./vendor/leaflet.js?v={{db_version}}"></script>
   <script src="./map_db.js?v={{db_version}}"></script>

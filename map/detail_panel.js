@@ -150,6 +150,8 @@ class DetailPanel {
 
   _stratumLabel(stratum) {
     if (!stratum) return 'Source';
+    if (stratum.includes('traditional_location')) return 'Canon Event · Trad. Location';
+    if (stratum.includes('traditional_timing')) return 'Canon Event · Trad. Timing';
     if (stratum.includes('canon') && stratum.includes('commentary')) return 'Canon + Commentary';
     if (stratum.includes('canon')) return 'Pāli Canon';
     if (stratum.includes('cosmological')) return 'Commentary (Cosmological)';
@@ -424,10 +426,13 @@ class DetailPanel {
 
   _renderSuttaCard(s) {
     const ddUrl = this._ddSearchUrl(s.acronym || s.sutta_id);
+    const mentionBadge = s.setting_type === 'mention'
+      ? ' <span class="badge" style="font-size:0.65rem;padding:0.05rem 0.35rem;opacity:0.8;" title="Biographical mention rather than discourse setting">Mention</span>'
+      : '';
     return `
       <div class="sutta-item">
         <div class="sutta-item-head">
-          <span class="sutta-acronym">${escHtml(s.acronym || s.sutta_id.toUpperCase())}</span>
+          <span class="sutta-acronym">${escHtml(s.acronym || s.sutta_id.toUpperCase())}${mentionBadge}</span>
           <span class="sutta-links">
             <a href="${escHtml(ddUrl)}" target="_blank" rel="noopener noreferrer">Deeper Dhamma ↗</a>
             ${s.sc_url ? `<a href="${escHtml(s.sc_url)}" target="_blank" rel="noopener noreferrer">SuttaCentral ↗</a>` : ''}

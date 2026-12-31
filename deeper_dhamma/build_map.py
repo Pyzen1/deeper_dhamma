@@ -159,6 +159,7 @@ CREATE TABLE sutta_locations (
     root_title TEXT NOT NULL DEFAULT '',
     opening_setting TEXT NOT NULL DEFAULT '',
     sc_url TEXT NOT NULL,
+    setting_type TEXT NOT NULL DEFAULT 'setting',
     UNIQUE(place_id, sutta_id)
 );
 
@@ -269,7 +270,8 @@ SELECT
     sl.title,
     sl.root_title,
     sl.opening_setting,
-    sl.sc_url
+    sl.sc_url,
+    sl.setting_type
 FROM sutta_locations sl
 JOIN places pl ON pl.id = sl.place_id;
 
@@ -617,8 +619,8 @@ def build_map_database(
                 continue
             conn.execute(
                 """INSERT OR IGNORE INTO sutta_locations (
-                       place_id, sutta_id, acronym, collection, title, root_title, opening_setting, sc_url
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                       place_id, sutta_id, acronym, collection, title, root_title, opening_setting, sc_url, setting_type
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     pl_fk,
                     rec["sutta_id"],
@@ -628,6 +630,7 @@ def build_map_database(
                     rec.get("root_title") or "",
                     rec.get("opening_setting") or "",
                     rec["sc_url"],
+                    rec.get("setting_type") or "setting",
                 ),
             )
             conn.execute(
@@ -660,14 +663,26 @@ def build_map_database(
                 ),
             )
 
+        sutta_records = suttas_doc["records"]
+        unique_sutta_ids = {r["sutta_id"] for r in sutta_records}
+        setting_records = [r for r in sutta_records if (r.get("setting_type") or "setting") == "setting"]
+        mention_records = [r for r in sutta_records if r.get("setting_type") == "mention"]
+        vinaya_ids = {r["sutta_id"] for r in sutta_records if r.get("collection") == "pli-tv-vi"}
+        nikaya_ids = unique_sutta_ids - vinaya_ids
+
         meta_pairs = {
-            "schema_version": "2",
+            "schema_version": "3",
             "content_sha256": content_sha256,
             "built_at": str(int(time.time())),
             "places_count": str(len(place_id_by_slug)),
             "stops_count": str(len(timeline["stops"])),
             "vassas_count": str(len(vassas["vassas"])),
-            "suttas_count": str(len(suttas_doc["records"])),
+            "suttas_count": str(len(sutta_records)),
+            "sutta_settings_count": str(len(setting_records)),
+            "sutta_mentions_count": str(len(mention_records)),
+            "unique_suttas_count": str(len(unique_sutta_ids)),
+            "nikaya_texts_count": str(len(nikaya_ids)),
+            "vinaya_texts_count": str(len(vinaya_ids)),
             "polities_count": str(len(polities_gj["features"])),
             "routes_count": str(len(routes_gj["features"])),
             "rivers_count": str(len(rivers_gj["features"])),

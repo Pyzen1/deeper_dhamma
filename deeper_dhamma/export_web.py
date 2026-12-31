@@ -2070,11 +2070,114 @@ def _format_map_stats_badge(manifest_dir: Path) -> str:
     return f"{places:,} sites · {stops:,} stops · {suttas:,} suttas"
 
 
+def _archive_previous_map_snapshot(
+    out_dir: Path,
+    archive_dir: Path,
+    new_content_sha256: str,
+    max_snapshots: int = SITE_DATA_SNAPSHOT_RETENTION,
+) -> Dict:
+    """
+    Copies the outgoing Ancient India Map bundle (db_manifest.json + buddha_map.db.gz)
+    from out_dir into archive_dir before overwriting, deduplicating by content_sha256
+    and retaining at most max_snapshots unique prior versions.
+    """
+    if max_snapshots <= 0:
+        return {"archived": False, "reason": "disabled"}
+
+    manifest_path = out_dir / "db_manifest.json"
+    if not manifest_path.exists():
+        return {"archived": False, "reason": "no_prior_bundle"}
+
+    try:
+        old_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"archived": False, "reason": "no_prior_bundle"}
+    if not isinstance(old_manifest, dict):
+        return {"archived": False, "reason": "no_prior_bundle"}
+
+    db_file = str(old_manifest.get("db_file") or "buddha_map.db.gz")
+    if not (out_dir / db_file).exists():
+        return {"archived": False, "reason": "no_prior_bundle"}
+
+    old_sha = str(old_manifest.get("content_sha256") or "").strip()
+    if old_sha and old_sha == new_content_sha256:
+        return {"archived": False, "reason": "unchanged_corpus", "corpus_sha256": old_sha}
+
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    for snap in _list_site_data_snapshots(archive_dir):
+        if old_sha and snap["corpus_sha256"] == old_sha:
+            return {
+                "archived": False,
+                "reason": "already_archived",
+                "corpus_sha256": old_sha,
+                "existing_path": str(snap["path"]),
+            }
+
+    try:
+        old_version = int(old_manifest.get("version") or 0)
+    except (TypeError, ValueError):
+        old_version = 0
+
+    existing_names = {p.name for p in archive_dir.iterdir()}
+    snap_name = _format_snapshot_dirname(old_version, old_sha or "map", existing_names)
+    target_dir = archive_dir / snap_name
+    stage_snap_dir = archive_dir / f".snapshot_stage_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    stage_snap_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        files_to_copy = ["db_manifest.json", db_file]
+        for fname in files_to_copy:
+            shutil.copy2(out_dir / fname, stage_snap_dir / fname)
+
+        snapshot_meta = {
+            "version": old_version,
+            "archived_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            "corpus_sha256": old_sha,
+            "db_version": old_manifest.get("db_version"),
+            "places_count": old_manifest.get("places_count"),
+            "stops_count": old_manifest.get("stops_count"),
+            "vassas_count": old_manifest.get("vassas_count"),
+            "suttas_count": old_manifest.get("suttas_count"),
+            "sutta_settings_count": old_manifest.get("sutta_settings_count"),
+            "unique_suttas_count": old_manifest.get("unique_suttas_count"),
+            "gz_bytes": old_manifest.get("gz_bytes"),
+            "files": files_to_copy,
+        }
+        (stage_snap_dir / "snapshot_meta.json").write_text(
+            json.dumps(snapshot_meta, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        stage_snap_dir.replace(target_dir)
+    except Exception:
+        shutil.rmtree(stage_snap_dir, ignore_errors=True)
+        raise
+
+    snapshots_after = _list_site_data_snapshots(archive_dir)
+    pruned_names: List[str] = []
+    while len(snapshots_after) > max_snapshots:
+        oldest = snapshots_after.pop(0)
+        shutil.rmtree(oldest["path"])
+        pruned_names.append(oldest["name"])
+
+    return {
+        "archived": True,
+        "path": str(target_dir),
+        "version": old_version,
+        "corpus_sha256": old_sha,
+        "retained_count": len(snapshots_after),
+        "max_snapshots": max_snapshots,
+        "pruned": pruned_names,
+    }
+
+
 def export_map_site(
     output_dir: Path | str | None = None,
     static_only: bool = False,
     local_portal_port: Optional[int] = None,
     local_dd_port: Optional[int] = None,
+    snapshot_archive_dir: Optional[Path | str] = None,
+    max_snapshots: int = SITE_DATA_SNAPSHOT_RETENTION,
 ) -> Path:
     """
     Compiles the offline-first Ancient India Map (map.deeperdhamma.com) static
@@ -2109,9 +2212,27 @@ def export_map_site(
     gz_out = out_path / "buddha_map.db.gz"
     manifest_out = out_path / "db_manifest.json"
     if not static_only or not gz_out.exists() or not manifest_out.exists():
-        raw_bytes, gz_bytes, raw_sha256 = _compress_db_gzip(BUDDHA_MAP_DB_PATH, gz_out)
         with closing(sqlite3.connect(str(BUDDHA_MAP_DB_PATH))) as conn:
             meta = dict(conn.execute("SELECT key, value FROM map_metadata").fetchall())
+
+        if snapshot_archive_dir is not None:
+            resolved_map_archive_dir: Optional[Path] = Path(snapshot_archive_dir)
+        elif out_path.resolve() == _resolve_repo_path(map_cfg["dist_dir"]).resolve():
+            resolved_map_archive_dir = SITE_DATA_ARCHIVE_DIR / "map"
+        else:
+            resolved_map_archive_dir = None
+
+        if resolved_map_archive_dir is not None and manifest_out.exists() and gz_out.exists():
+            snap = _archive_previous_map_snapshot(
+                out_dir=out_path,
+                archive_dir=resolved_map_archive_dir,
+                new_content_sha256=str(meta.get("content_sha256") or ""),
+                max_snapshots=max_snapshots,
+            )
+            if snap.get("archived"):
+                print(f"[i] Archived previous map snapshot to {snap['path']}")
+
+        raw_bytes, gz_bytes, raw_sha256 = _compress_db_gzip(BUDDHA_MAP_DB_PATH, gz_out)
         manifest_payload = {
             "version": version_int,
             "db_version": int(meta.get("schema_version") or 1),
@@ -2124,15 +2245,16 @@ def export_map_site(
             "stops_count": int(meta.get("stops_count") or 0),
             "vassas_count": int(meta.get("vassas_count") or 0),
             "suttas_count": int(meta.get("suttas_count") or 0),
+            "sutta_settings_count": int(meta.get("sutta_settings_count") or meta.get("suttas_count") or 0),
+            "unique_suttas_count": int(meta.get("unique_suttas_count") or 0),
             "built_at": int(time.time()),
         }
         manifest_out.write_text(json.dumps(manifest_payload, indent=2), encoding="utf-8", newline="\n")
     else:
-        try:
-            existing_manifest = json.loads(manifest_out.read_text(encoding="utf-8"))
-            version_int = int(existing_manifest.get("version") or version_int)
-        except Exception:
-            pass
+        # Keep db_manifest.json intact on static_only rebuilds, but use a fresh
+        # timestamp for shell asset query params and svc_worker.js CACHE_NAME so
+        # browsers pick up HTML/CSS/JS updates immediately (matching dd/bp).
+        pass
 
     # Copy SQLite WASM assets (reuse static_src_dir if available, else ensure_wasm_assets)
     for wasm_name in ("sqlite3.js", "sqlite3.wasm"):

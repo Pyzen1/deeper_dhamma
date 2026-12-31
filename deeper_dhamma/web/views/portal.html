@@ -548,6 +548,39 @@
       word-break: break-all;
     }
 
+    .portal-thanks-card {
+      padding: 1.15rem 1.4rem;
+      border-radius: 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    .portal-thanks-title {
+      font-family: var(--font-serif);
+      font-size: 1.02rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .portal-thanks-card strong {
+      color: var(--text-primary);
+    }
+
+    .portal-thanks-note {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
     @media (max-width: 960px) {
       .portal-grid {
         grid-template-columns: 1fr;
@@ -656,6 +689,19 @@
           <p class="offline-sha-row">SHA-256: <span id="portal-offline-sha256">{{offline_sha256}}</span></p>
         </div>
       </details>
+    </section>
+
+    <section class="portal-thanks-card" id="portal-acknowledgements" aria-label="Thanks and acknowledgements">
+      <h2 class="portal-thanks-title"><span aria-hidden="true">🙏</span> Thanks &amp; Acknowledgements</h2>
+      <p>
+        With heartfelt gratitude to <strong>Venerable Bhante Kimbila</strong> and the <strong>BSWA Articles and Transcriptions Team</strong> for their generous review of our transcripts, sharing their editing process and Pāḷi tooling (aligned with DPD and <em>The Word of the Buddha</em>), and conducting a comprehensive canonical and geographical audit of the Ancient India Map (81 corrections and 30 missing settings).
+      </p>
+      <p>
+        Warm thanks also to <strong>Ajahn Brahmali</strong>, <strong>Elle Langley</strong>, and the <strong>BSWA Spiritual Education Group (SEG)</strong> for their encouragement and guidance, and to the open Buddhist projects that make these tools possible: <strong>SuttaCentral</strong>, the <strong>Digital Pāḷi Dictionary</strong>, and <strong>Ānandajoti Bhikkhu</strong>'s <em>Maps of Ancient Buddhist Asia</em>.
+      </p>
+      <p class="portal-thanks-note">
+        Feedback and reference files were shared generously to help improve these independent study tools, and do not imply official affiliation with or endorsement by the BSWA.
+      </p>
     </section>
 
     <footer class="portal-footer">
