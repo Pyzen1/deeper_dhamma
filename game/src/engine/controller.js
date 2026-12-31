@@ -1,0 +1,123 @@
+/**
+ * Minimal, silky inspection movement & camera controls:
+ *   WASD / Arrows  walk smoothly
+ *   Shift          faster glide
+ *   Left click/tap click-to-walk on sculpted terrain
+ *   Right drag / Q,E  orbit camera
+ *   Mouse wheel    zoom
+ *   C              toggle Iso / Follow camera
+ */
+
+export class GameController {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {object} callbacks
+   */
+  constructor(canvas, callbacks) {
+    this.canvas = canvas;
+    this.callbacks = callbacks;
+    this.keys = new Set();
+    /** @type {{x:number, z:number}|null} */
+    this.walkTarget = null;
+    this.draggingOrbit = false;
+    this.lastDragX = 0;
+
+    this._onKeyDown = (e) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+        e.preventDefault();
+      }
+      this.keys.add(e.code);
+      if (!e.repeat && e.code === "KeyC") {
+        this.callbacks.onToggleCamera?.();
+      }
+    };
+    this._onKeyUp = (e) => this.keys.delete(e.code);
+    this._onPointerDown = (e) => {
+      if (e.button === 2) {
+        this.draggingOrbit = true;
+        this.lastDragX = e.clientX;
+        return;
+      }
+      if (e.button === 0 || e.pointerType === "touch") {
+        const hit = this.callbacks.screenToGround?.(e.clientX, e.clientY);
+        if (hit) {
+          this.walkTarget = { x: hit.x, z: hit.z };
+          this.callbacks.onWalkMarker?.(hit.x, hit.z);
+        }
+      }
+    };
+    this._onPointerMove = (e) => {
+      if (!this.draggingOrbit) return;
+      const dx = e.clientX - this.lastDragX;
+      this.lastDragX = e.clientX;
+      this.callbacks.onOrbit?.(-dx * 0.008);
+    };
+    this._onPointerUp = () => {
+      this.draggingOrbit = false;
+    };
+    this._onWheel = (e) => {
+      e.preventDefault();
+      this.callbacks.onZoom?.(e.deltaY * 0.02);
+    };
+    this._onContextMenu = (e) => e.preventDefault();
+
+    window.addEventListener("keydown", this._onKeyDown);
+    window.addEventListener("keyup", this._onKeyUp);
+    canvas.addEventListener("pointerdown", this._onPointerDown);
+    window.addEventListener("pointermove", this._onPointerMove);
+    window.addEventListener("pointerup", this._onPointerUp);
+    canvas.addEventListener("wheel", this._onWheel, { passive: false });
+    canvas.addEventListener("contextmenu", this._onContextMenu);
+  }
+
+  clearWalkTarget() {
+    this.walkTarget = null;
+  }
+
+  /**
+   * @param {number} cameraYaw
+   * @param {number} curX
+   * @param {number} curZ
+   * @param {boolean} isIso
+   */
+  getMovementInput(cameraYaw, curX, curZ, isIso) {
+    let forward = 0;
+    let right = 0;
+    if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) forward += 1;
+    if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) forward -= 1;
+    if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) right += 1;
+    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) right -= 1;
+    const fast = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
+
+    if (forward !== 0 || right !== 0) {
+      this.walkTarget = null;
+      const sin = Math.sin(isIso ? cameraYaw : 0);
+      const cos = Math.cos(isIso ? cameraYaw : 0);
+      const dx = -sin * forward + cos * right;
+      const dz = -cos * forward - sin * right;
+      const len = Math.hypot(dx, dz) || 1;
+      return { dx: dx / len, dz: dz / len, fast };
+    }
+
+    if (this.walkTarget) {
+      const dx = this.walkTarget.x - curX;
+      const dz = this.walkTarget.z - curZ;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.45) {
+        this.walkTarget = null;
+        return { dx: 0, dz: 0, fast };
+      }
+      return { dx: dx / dist, dz: dz / dist, fast };
+    }
+
+    return { dx: 0, dz: 0, fast };
+  }
+
+  /** @param {number} dt */
+  getOrbitDelta(dt) {
+    let d = 0;
+    if (this.keys.has("KeyQ")) d -= 1.4 * dt;
+    if (this.keys.has("KeyE")) d += 1.4 * dt;
+    return d;
+  }
+}

@@ -1,0 +1,5 @@
+All PBR textures in this directory are derived from Poly Haven CC0 1.0 (Public Domain) assets:
+- ochre_earth(.webp/_n.webp): forest_ground_04 (https://polyhaven.com/a/forest_ground_04)
+- meadow_duff(.webp/_n.webp): forest_leaves_02 (https://polyhaven.com/a/forest_leaves_02)
+- bark_sal(.webp/_n.webp): bark_brown_02 (https://polyhaven.com/a/bark_brown_02)
+- mossy_rock(.webp/_n.webp): mossy_rock (https://polyhaven.com/a/mossy_rock)
