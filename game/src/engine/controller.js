@@ -75,12 +75,13 @@ export class GameController {
   }
 
   /**
+   * Computes normalized world XZ movement relative to the active camera yaw
+   * so W/A/S/D and Arrow keys always match screen perspective in both Iso and Follow modes.
    * @param {number} cameraYaw
    * @param {number} curX
    * @param {number} curZ
-   * @param {boolean} isIso
    */
-  getMovementInput(cameraYaw, curX, curZ, isIso) {
+  getMovementInput(cameraYaw, curX, curZ) {
     let forward = 0;
     let right = 0;
     if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) forward += 1;
@@ -91,8 +92,8 @@ export class GameController {
 
     if (forward !== 0 || right !== 0) {
       this.walkTarget = null;
-      const sin = Math.sin(isIso ? cameraYaw : 0);
-      const cos = Math.cos(isIso ? cameraYaw : 0);
+      const sin = Math.sin(cameraYaw);
+      const cos = Math.cos(cameraYaw);
       const dx = -sin * forward + cos * right;
       const dz = -cos * forward - sin * right;
       const len = Math.hypot(dx, dz) || 1;

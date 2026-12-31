@@ -252,15 +252,17 @@ export class GameRenderer {
         cz + Math.cos(this.cameraYaw) * dist * 0.88
       );
     } else {
+      const fwdX = -Math.sin(this.cameraYaw);
+      const fwdZ = -Math.cos(this.cameraYaw);
       desiredPos.set(
-        cx - Math.sin(targetFacing) * this.followDistance,
+        cx - fwdX * this.followDistance,
         targetPos.y + 5.2,
-        cz - Math.cos(targetFacing) * this.followDistance
+        cz - fwdZ * this.followDistance
       );
       desiredLook.set(
-        cx + Math.sin(targetFacing) * 4.2,
+        cx + fwdX * 4.2,
         targetPos.y + 2.0,
-        cz + Math.cos(targetFacing) * 4.2
+        cz + fwdZ * 4.2
       );
     }
 

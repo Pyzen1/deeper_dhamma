@@ -76,6 +76,7 @@ function boot() {
     onZoom: (d) => renderer.zoom(d),
     onToggleCamera: () => {
       const m = renderer.toggleCameraMode();
+      if (m === "third_person") renderer.cameraYaw = walker.rotation.y + Math.PI;
       btnCamera.textContent = m === "isometric" ? "Iso" : "Follow";
     },
   });
@@ -93,7 +94,11 @@ function boot() {
       if (renderer.cameraMode === "isometric") renderer.isoDistance = opts.distance;
       else renderer.followDistance = opts.distance;
     }
-    if (opts.cameraYaw !== undefined) renderer.cameraYaw = opts.cameraYaw;
+    if (opts.cameraYaw !== undefined) {
+      renderer.cameraYaw = opts.cameraYaw;
+    } else if (renderer.cameraMode === "third_person" && opts.facingYaw !== undefined) {
+      renderer.cameraYaw = opts.facingYaw + Math.PI;
+    }
     if (opts.timeOfDay !== undefined) {
       timeOfDay = Math.max(0, Math.min(1, opts.timeOfDay));
       timeSlider.value = String(timeOfDay);
@@ -111,6 +116,7 @@ function boot() {
 
   btnCamera.addEventListener("click", () => {
     const m = renderer.toggleCameraMode();
+    if (m === "third_person") renderer.cameraYaw = walker.rotation.y + Math.PI;
     btnCamera.textContent = m === "isometric" ? "Iso" : "Follow";
   });
 
@@ -159,8 +165,7 @@ function boot() {
     const orbit = controller.getOrbitDelta(dt);
     if (orbit !== 0) renderer.orbit(orbit);
 
-    const isIso = renderer.cameraMode === "isometric";
-    const move = controller.getMovementInput(renderer.cameraYaw, walker.position.x, walker.position.z, isIso);
+    const move = controller.getMovementInput(renderer.cameraYaw, walker.position.x, walker.position.z);
     if (Math.abs(move.dx) > 0.01 || Math.abs(move.dz) > 0.01) {
       const speed = move.fast ? 15.0 : 8.5;
       const res = world.resolveCollision(

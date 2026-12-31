@@ -39,7 +39,7 @@ VIEWS = [
     ("02_savatthi_crossroad_iso.png", -4.0, -24.0, "isometric", 38, 0.46, 0.36, 1.8),
     ("03_aciravati_banyan_iso.png", 49.5, 13.5, "isometric", 38, 1.15, 0.38, 1.25),
     ("04_andhavana_sala_iso.png", -34.0, 44.0, "isometric", 36, 0.58, 0.44, 0.65),
-    ("05_valley_horizon_follow.png", -4.0, -23.5, "third_person", 13.5, 0.4, 0.30, 1.95),
+    ("05_valley_horizon_follow.png", -4.0, -23.5, "third_person", 13.5, 5.09, 0.30, 1.95),
     ("06_species_detail_parity_iso.png", -54.0, -18.0, "isometric", 28, 0.72, 0.36, 1.4),
 ]
 
