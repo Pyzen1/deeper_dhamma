@@ -1,13 +1,14 @@
 /**
- * Multi-biome Ancient India terrain explorer for Pāṭipada (760x760 world).
+ * Multi-biome Ancient India terrain explorer for The Awakened One: Path of the Buddha (760x760 world).
  * Single clean selector lists all 45 unique canonical locations from buddha_map.db,
  * grouped by their 8 physiographic terrain regions.
  */
 import * as THREE from "three";
-import { GameController } from "./engine/controller.js";
-import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/renderer.js";
+import { GameController } from "./engine/controller.js?v=6";
+import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/renderer.js?v=6";
 import { buildWorldTerrain } from "./engine/terrain.js";
-import { Minimap, renderCompass, renderPitchDial } from "./engine/minimap.js";
+import { Minimap, renderCompass, renderPitchDial } from "./engine/minimap.js?v=6";
+import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar_builder.js?v=13";
 import {
   TERRAIN_ARCHETYPES,
   FLAGSHIP_BIOME_STOPS,
@@ -31,7 +32,10 @@ function boot() {
   const zoneLabel = document.getElementById("zone-label");
   const timeText = document.getElementById("time-label");
   const timeSlider = document.getElementById("time-slider");
+  const postureSelect = document.getElementById("posture-select");
+  const btnRole = document.getElementById("btn-role");
   const btnCamera = document.getElementById("btn-camera");
+  const linkPoseStudio = document.getElementById("link-pose-studio");
   const minimapCanvas = document.getElementById("minimap");
   const minimapLabel = document.getElementById("minimap-label");
   const btnCompass = document.getElementById("btn-compass");
@@ -57,25 +61,75 @@ function boot() {
 
   const renderer = new GameRenderer(canvas, "isometric");
 
-  // Human-scale (1.75m) saffron-robed monk/nun reference figure
-  const walker = new THREE.Group();
-  const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.68, 22),
-    new THREE.MeshBasicMaterial({ color: 0x0e0905, transparent: true, opacity: 0.34, depthWrite: false })
-  );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.04;
-  const robeMat = new THREE.MeshStandardMaterial({ color: "#b86424", roughness: 0.88 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: "#b47c54", roughness: 0.78 });
-  const cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.39, 1.44, 12), robeMat);
-  cloak.position.y = 0.74;
-  cloak.castShadow = true;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), skinMat);
-  head.position.y = 1.62;
-  head.castShadow = true;
-  walker.add(shadow, cloak, head);
+  const params = new URLSearchParams(window.location.search);
+  const qRoleRaw = (params.get("role") || "").toLowerCase();
+  const initialRole = qRoleRaw === "nun" || qRoleRaw === "bhikkhuni" ? "bhikkhuni" : "bhikkhu";
+  const qPostureRaw = (params.get("posture") || "").toLowerCase();
+  const initialPosture = POSTURE_LIST.some((p) => p.id === qPostureRaw) ? qPostureRaw : "stand";
+
+  if (postureSelect) {
+    for (const p of POSTURE_LIST) {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.label;
+      postureSelect.appendChild(opt);
+    }
+    postureSelect.value = initialPosture;
+  }
+
+  // Procedural 3D monastic avatar (Bhikkhu / Bhikkhunī) with robes, postures & locomotion rig
+  const avatar = createMonasticAvatar({ role: initialRole, posture: initialPosture });
+  const walker = avatar.group;
   walker.rotation.y = Math.PI * 0.5;
   renderer.scene.add(walker);
+  if (btnRole) btnRole.textContent = avatar.getLabel();
+
+  function updatePoseStudioLink() {
+    if (!linkPoseStudio) return;
+    const roleQ = avatar.getRole() === "bhikkhuni" ? "nun" : "monk";
+    linkPoseStudio.href = `./pose_editor.html?role=${roleQ}&posture=${encodeURIComponent(avatar.getPosture())}`;
+  }
+
+  function setRole(roleName) {
+    avatar.setRole(roleName);
+    if (btnRole) btnRole.textContent = avatar.getLabel();
+    updatePoseStudioLink();
+  }
+
+  function toggleRole() {
+    avatar.toggleRole();
+    if (btnRole) btnRole.textContent = avatar.getLabel();
+    updatePoseStudioLink();
+  }
+
+  function setPosture(postureId) {
+    const active = avatar.setPosture(postureId);
+    if (postureSelect) postureSelect.value = active;
+    if (active !== "stand" && active !== "alms") {
+      controller.clearWalkTarget();
+      velX = 0;
+      velZ = 0;
+      currentSpeed = 0;
+      currentGait = active;
+    }
+    updatePoseStudioLink();
+    return active;
+  }
+
+  function cyclePosture() {
+    const active = avatar.cyclePosture();
+    if (postureSelect) postureSelect.value = active;
+    if (active !== "stand" && active !== "alms") {
+      controller.clearWalkTarget();
+      velX = 0;
+      velZ = 0;
+      currentSpeed = 0;
+      currentGait = active;
+    }
+    updatePoseStudioLink();
+    return active;
+  }
+  updatePoseStudioLink();
 
   const marker = new THREE.Mesh(
     new THREE.RingGeometry(0.35, 0.52, 24),
@@ -88,6 +142,12 @@ function boot() {
   let activeRecipe = null;
   let timeOfDay = parseFloat(timeSlider.value);
   let frameCount = 0;
+  let velX = 0;
+  let velZ = 0;
+  let currentSpeed = 0;
+  let currentWaterDepth = 0;
+  let currentGait = "idle";
+  let previewPoseActive = false;
 
   const minimap = new Minimap(minimapCanvas, {
     onPan: (wx, wz) => renderer.setCameraFocus(wx, wz),
@@ -112,6 +172,8 @@ function boot() {
       if (m === "third_person") renderer.cameraYaw = walker.rotation.y + Math.PI;
       btnCamera.textContent = m === "isometric" ? "Iso" : "Follow";
     },
+    onToggleRole: () => toggleRole(),
+    onCyclePosture: () => cyclePosture(),
   });
 
   function shortChipLabel(label) {
@@ -148,8 +210,15 @@ function boot() {
     if (!world) return;
     controller.clearWalkTarget();
     renderer.clearCameraFocus();
+    velX = 0;
+    velZ = 0;
+    currentSpeed = 0;
+    currentGait = "idle";
+    previewPoseActive = false;
+    avatar.resetMotion();
     const res = world.resolveCollision(x, z);
     walker.position.set(res.x, world.getTerrainHeight(res.x, res.z), res.z);
+    currentWaterDepth = world.getWaterDepthAt ? world.getWaterDepthAt(res.x, res.z) : 0;
     if (opts.facingYaw !== undefined) walker.rotation.y = opts.facingYaw;
     if (opts.cameraMode) {
       renderer.setCameraMode(opts.cameraMode);
@@ -163,6 +232,9 @@ function boot() {
       renderer.cameraYaw = opts.cameraYaw;
     } else if (renderer.cameraMode === "third_person" && opts.facingYaw !== undefined) {
       renderer.cameraYaw = opts.facingYaw + Math.PI;
+    }
+    if (opts.cameraPitch !== undefined) {
+      renderer.cameraPitch = Math.max(MIN_CAMERA_PITCH, Math.min(MAX_CAMERA_PITCH, opts.cameraPitch));
     }
     if (opts.timeOfDay !== undefined) {
       timeOfDay = Math.max(0, Math.min(1, opts.timeOfDay));
@@ -216,6 +288,10 @@ function boot() {
     timeText.textContent = timeLabel(timeOfDay);
   });
 
+  postureSelect?.addEventListener("change", () => setPosture(postureSelect.value));
+
+  btnRole?.addEventListener("click", () => toggleRole());
+
   btnCamera.addEventListener("click", () => {
     const m = renderer.toggleCameraMode();
     if (m === "third_person") renderer.cameraYaw = walker.rotation.y + Math.PI;
@@ -227,20 +303,37 @@ function boot() {
     ready: true,
     listLocations: () => WALK_PATH_LOCATIONS.map((l) => ({ placeSlug: l.placeSlug, placeName: l.placeName, archetypeId: l.archetypeId })),
     listBiomes: () => Object.values(TERRAIN_ARCHETYPES).map((a) => ({ id: a.id, label: a.label, flagshipStop: FLAGSHIP_BIOME_STOPS[a.id] })),
+    listPostures: () => POSTURE_LIST.map((p) => ({ ...p })),
     loadLocation,
     loadStop,
     jumpTo,
+    setRole,
+    setPosture,
+    setAvatarPose: (poseOpts) => {
+      if (!poseOpts) {
+        previewPoseActive = false;
+        avatar.resetMotion();
+        return;
+      }
+      previewPoseActive = true;
+      avatar.setPreviewPose(poseOpts);
+    },
     orbit: (yaw) => { renderer.cameraYaw = yaw; },
     getState: () => {
       const p = walker.position;
       return {
-        ready: Boolean(world),
+        ready: Boolean(world && avatar.isReady()),
         frameCount,
         stopOrder: activeRecipe?.order ?? 0,
         placeSlug: activeRecipe?.placeSlug ?? "",
         placeName: activeRecipe?.placeName ?? "",
         archetypeId: activeRecipe?.archetypeId ?? "",
         zone: world ? world.getZoneAt(p.x, p.z).id : "",
+        role: avatar.getRole(),
+        posture: avatar.getPosture(),
+        speed: Number(currentSpeed.toFixed(2)),
+        gait: currentGait,
+        waterDepth: Number(currentWaterDepth.toFixed(3)),
         cameraMode: renderer.cameraMode,
         cameraYaw: Number(renderer.cameraYaw.toFixed(3)),
         cameraPitchDeg: Number(THREE.MathUtils.radToDeg(renderer.cameraPitch).toFixed(1)),
@@ -259,8 +352,7 @@ function boot() {
     },
   };
 
-  // Honor URL query deep-links (?location=uruvela | ?stop=10)
-  const params = new URLSearchParams(window.location.search);
+  // Honor URL query deep-links (?location=uruvela | ?stop=10 | ?role=nun)
   const qLocation = params.get("location");
   const qStop = params.get("stop");
   if (qLocation) loadLocation(qLocation, { timeOfDay: 0.34 });
@@ -282,19 +374,87 @@ function boot() {
     if (orbit !== 0) renderer.orbit(orbit);
 
     const move = controller.getMovementInput(renderer.cameraYaw, walker.position.x, walker.position.z);
-    if (Math.abs(move.dx) > 0.01 || Math.abs(move.dz) > 0.01) {
+    const hasInput = Math.abs(move.dx) > 0.01 || Math.abs(move.dz) > 0.01;
+    let targetVx = 0;
+    let targetVz = 0;
+    if (hasInput) {
+      previewPoseActive = false;
       renderer.clearCameraFocus();
-      const speed = move.fast ? 15.0 : 8.5;
-      const res = world.resolveCollision(
-        walker.position.x + move.dx * speed * dt,
-        walker.position.z + move.dz * speed * dt
-      );
-      walker.position.set(res.x, world.getTerrainHeight(res.x, res.z), res.z);
-      const targetYaw = Math.atan2(move.dx, move.dz);
-      let diff = targetYaw - walker.rotation.y;
+      const curPosture = avatar.getPosture();
+      if (curPosture !== "stand" && (curPosture !== "alms" || move.fast)) {
+        setPosture("stand");
+      }
+      const baseSpeed = move.fast ? 9.6 : 4.2;
+      const arriveScale = Number.isFinite(move.targetDist) ? Math.min(1, Math.max(0.28, move.targetDist / 1.4)) : 1;
+      const targetSpeed = baseSpeed * arriveScale;
+      targetVx = move.dx * targetSpeed;
+      targetVz = move.dz * targetSpeed;
+    }
+
+    const rate = hasInput ? 12 : 14;
+    const blend = 1 - Math.exp(-rate * dt);
+    velX += (targetVx - velX) * blend;
+    velZ += (targetVz - velZ) * blend;
+    if (!hasInput && Math.hypot(velX, velZ) < 0.04) {
+      velX = 0;
+      velZ = 0;
+    }
+
+    const prevX = walker.position.x;
+    const prevZ = walker.position.z;
+    const prevYaw = walker.rotation.y;
+    const res = world.resolveCollision(prevX + velX * dt, prevZ + velZ * dt);
+    const actualDist = Math.hypot(res.x - prevX, res.z - prevZ);
+    const actualSpeed = dt > 1e-4 ? actualDist / dt : 0;
+    currentSpeed = actualSpeed;
+    walker.position.set(res.x, world.getTerrainHeight(res.x, res.z), res.z);
+
+    let turnRate = 0;
+    if (actualSpeed > 0.08) {
+      const targetYaw = Math.atan2(velX, velZ);
+      let diff = targetYaw - prevYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      walker.rotation.y += diff * Math.min(1, dt * 10);
+      const stepYaw = diff * (1 - Math.exp(-10 * dt));
+      walker.rotation.y = prevYaw + stepYaw;
+      turnRate = dt > 1e-4 ? stepYaw / dt : 0;
+    }
+
+    // Sample local terrain slope & shallow water wading depth under avatar
+    const sinY = Math.sin(walker.rotation.y);
+    const cosY = Math.cos(walker.rotation.y);
+    const sampleD = 0.35;
+    const hFront = world.getTerrainHeight(res.x + sinY * sampleD, res.z + cosY * sampleD);
+    const hBack = world.getTerrainHeight(res.x - sinY * sampleD, res.z - cosY * sampleD);
+    const hLeft = world.getTerrainHeight(res.x + cosY * sampleD, res.z - sinY * sampleD);
+    const hRight = world.getTerrainHeight(res.x - cosY * sampleD, res.z + sinY * sampleD);
+    const slopePitch = Math.atan2(hFront - hBack, sampleD * 2);
+    const slopeRoll = Math.atan2(hRight - hLeft, sampleD * 2);
+    currentWaterDepth = world.getWaterDepthAt ? world.getWaterDepthAt(res.x, res.z) : 0;
+
+    currentGait =
+      actualSpeed >= 6.8
+        ? "run"
+        : move.fast && actualSpeed > 4.6
+          ? "hurry"
+          : actualSpeed >= 0.15
+            ? "walk"
+            : avatar.getPosture() === "stand"
+              ? "idle"
+              : avatar.getPosture();
+
+    if (!previewPoseActive) {
+      avatar.update({
+        dt,
+        elapsed,
+        distanceDelta: actualDist,
+        speed: actualSpeed,
+        hurry: move.fast,
+        turnRate,
+        slopePitch,
+        slopeRoll,
+        waterDepth: currentWaterDepth,
+      });
     }
 
     if (marker.material.opacity > 0) {

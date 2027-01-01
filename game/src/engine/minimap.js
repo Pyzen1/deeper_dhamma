@@ -1,5 +1,5 @@
 /**
- * Fixed north-up proportional topographic minimap for Pāṭipada:
+ * Fixed north-up proportional topographic minimap for The Awakened One: Path of the Buddha:
  *   - Calm non-spinning atlas locked 1:1 to playable world bounds (166 x 152 m)
  *   - Crisp square-cornered upright white camera view box clamped to map edges
  *   - External toolbar compass (circle + radial camera-heading line + N/E/S/W)
@@ -423,18 +423,29 @@ export function renderPitchDial(canvas, pitchRad, defaultPitchRad, minPitchRad, 
   const ax = cx - qr * 0.48;
   const ay = h * 0.58;
 
+  const bottomArc = Math.max(0, -minPitchRad);
+
   ctx.save();
   ctx.fillStyle = isDefault ? "rgba(20, 15, 10, 0.85)" : "rgba(76, 50, 20, 0.9)";
   ctx.beginPath();
   ctx.moveTo(ax, ay);
-  ctx.lineTo(ax + qr, ay);
-  ctx.arc(ax, ay, qr, 0, -Math.PI * 0.5, true);
+  ctx.lineTo(ax + Math.cos(bottomArc) * qr, ay + Math.sin(bottomArc) * qr);
+  ctx.arc(ax, ay, qr, bottomArc, -Math.PI * 0.5, true);
   ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = isDefault ? "rgba(232, 196, 116, 0.6)" : "#f6dfa4";
   ctx.lineWidth = w * 0.028;
   ctx.lineJoin = "round";
   ctx.stroke();
+
+  if (bottomArc > 0) {
+    ctx.strokeStyle = "rgba(232, 196, 116, 0.26)";
+    ctx.lineWidth = w * 0.016;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(ax + qr * 0.96, ay);
+    ctx.stroke();
+  }
 
   // Subtle highlight showing allowed pitch range [minPitchRad, maxPitchRad] along rim
   ctx.strokeStyle = "rgba(242, 160, 61, 0.42)";

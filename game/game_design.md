@@ -1,7 +1,7 @@
-# Pāṭipada: Footsteps in the Dhamma — Game Design Document
+# The Awakened One: Path of the Buddha — Game Design Document
 
 > **Status:** Terrain Lab Active (`2026-12-31`) — see [terrain_design.md](terrain_design.md) & [readme.md](readme.md)  
-> **Working Title:** *Pāṭipada: Footsteps in the Dhamma* (provisional)  
+> **Title:** *The Awakened One: Path of the Buddha*  
 > **Location:** `deeper_dhamma/game/game_design.md`  
 > **Ecosystem:** Companion interactive experience for [deeperdhamma.com](https://deeperdhamma.com/) and [map.deeperdhamma.com](https://map.deeperdhamma.com/)
 
@@ -9,7 +9,7 @@
 
 ## 1. High-Concept Pitch
 
-***Pāṭipada: Footsteps in the Dhamma*** is a meditative, tactile, browser-native **3D diorama game** set in 5th-century BCE Ancient India. You step into the ochre robes of a **Bhikkhu (monk)** or **Bhikkhunī (nun)** and live out the quiet daily rhythm and decisive moments recorded in the Pāli Canon (*Nikāyas*) — starting with a single, richly crafted playable scenario set in **Sāvatthī** and the **Dark Forest (Andhavana)**.
+***The Awakened One: Path of the Buddha*** is a meditative, tactile, browser-native **3D diorama game** set in 5th-century BCE Ancient India. You step into the ochre robes of a **Bhikkhu (monk)** or **Bhikkhunī (nun)** and live out the quiet daily rhythm and decisive moments recorded in the Pāli Canon (*Nikāyas*) — starting with a single, richly crafted playable scenario set in **Sāvatthī** and the **Dark Forest (Andhavana)**.
 
 ### Design Pillars
 
@@ -37,7 +37,7 @@ Online research into [`ants-of-empire.vercel.app`](https://ants-of-empire.vercel
 
 ### Adopt vs. Invert
 
-| Dimension | *Ants of Empire* Pattern | **Adopt** or **Invert** for *Pāṭipada* | How *Pāṭipada* Applies It |
+| Dimension | *Ants of Empire* Pattern | **Adopt** or **Invert** for *The Awakened One* | How *The Awakened One* Applies It |
 | :--- | :--- | :--- | :--- |
 | **Rendering** | Three.js / WebGL angled 3D diorama | **Adopt** | Sunlit Ancient Indian diorama with stylized low-poly forms, soft shadows, and animated sunlight arcs. |
 | **Surface Art** | Hand-painted battlefield aesthetic | **Adopt** | Procedural `Canvas2D` brush-stroke textures (ochre earth, terracotta, woven grass, bark, saffron fabric) mapped onto crisp meshes. |

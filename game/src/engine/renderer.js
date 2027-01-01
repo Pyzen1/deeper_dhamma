@@ -1,5 +1,5 @@
 /**
- * Three.js renderer for Pāṭipada's expanded 760x760 Ancient India world:
+ * Three.js renderer for The Awakened One: Path of the Buddha's expanded 760x760 Ancient India world:
  *   - Camera-following texel-snapped 2048x2048 shadow map (sharp, zero shimmer)
  *   - Horizon-matched gradient sky dome shader (radius 460)
  *   - Linear distance fog fading seamlessly before the 760x760 terrain edge
@@ -17,8 +17,9 @@ import {
   MINIMAP_HEIGHT,
 } from "./minimap.js";
 
-export const MIN_CAMERA_PITCH = Math.atan2(3.2, 17.7); // ~10.2 deg (same low ray angle as Follow / pressing C)
-export const MAX_CAMERA_PITCH = THREE.MathUtils.degToRad(60); // 60 deg top-down high point
+export const MIN_CAMERA_PITCH = THREE.MathUtils.degToRad(-5); // -5 deg low upward-looking orbit limit
+export const MAX_CAMERA_PITCH = THREE.MathUtils.degToRad(85); // 85 deg near-overhead top limit
+export const DEFAULT_FOLLOW_PITCH = Math.atan2(3.2, 17.7); // ~10.2 deg default Follow mode elevation
 export const DEFAULT_ISO_PITCH = Math.atan2(0.66, 0.88); // ~36.9 deg default isometric angle
 
 export class GameRenderer {
@@ -30,7 +31,7 @@ export class GameRenderer {
     this.canvas = canvas;
     this.cameraMode = initialCameraMode;
     this.cameraYaw = 0.52;
-    this.cameraPitch = initialCameraMode === "third_person" ? MIN_CAMERA_PITCH : DEFAULT_ISO_PITCH;
+    this.cameraPitch = initialCameraMode === "third_person" ? DEFAULT_FOLLOW_PITCH : DEFAULT_ISO_PITCH;
     this.isoDistance = 34;
     this.followDistance = 13.5;
 
@@ -263,14 +264,14 @@ export class GameRenderer {
   setCameraMode(mode) {
     this.cameraMode = mode === "third_person" ? "third_person" : "isometric";
     this.camera.fov = this.cameraMode === "third_person" ? 48 : 34;
-    this.cameraPitch = this.cameraMode === "third_person" ? MIN_CAMERA_PITCH : DEFAULT_ISO_PITCH;
+    this.cameraPitch = this.cameraMode === "third_person" ? DEFAULT_FOLLOW_PITCH : DEFAULT_ISO_PITCH;
     this._targetPitch = null;
     this.camera.updateProjectionMatrix();
   }
 
   /** @returns {number} Active mode's default elevation angle in radians. */
   getDefaultPitch() {
-    return this.cameraMode === "third_person" ? MIN_CAMERA_PITCH : DEFAULT_ISO_PITCH;
+    return this.cameraMode === "third_person" ? DEFAULT_FOLLOW_PITCH : DEFAULT_ISO_PITCH;
   }
 
   toggleCameraMode() {
@@ -319,10 +320,10 @@ export class GameRenderer {
   zoom(deltaZoom) {
     if (this.cameraMode === "isometric") {
       const scale = Math.max(1, this.isoDistance / 36);
-      this.isoDistance = Math.max(18, Math.min(180, this.isoDistance + deltaZoom * scale));
+      this.isoDistance = Math.max(10, Math.min(180, this.isoDistance + deltaZoom * scale));
     } else {
       const scale = Math.max(1, this.followDistance / 16);
-      this.followDistance = Math.max(8, Math.min(48, this.followDistance + deltaZoom * 0.45 * scale));
+      this.followDistance = Math.max(4.5, Math.min(48, this.followDistance + deltaZoom * 0.45 * scale));
     }
     if (this.cameraFocus) {
       this.cameraFocus = this._clampCameraCenter(this.cameraFocus.x, this.cameraFocus.z);
@@ -488,7 +489,7 @@ export class GameRenderer {
     }
     if (this.getTerrainHeight) {
       const camGroundY = this.getTerrainHeight(desiredPos.x, desiredPos.z);
-      if (desiredPos.y < camGroundY + 1.8) desiredPos.y = camGroundY + 1.8;
+      if (desiredPos.y < camGroundY + 0.28) desiredPos.y = camGroundY + 0.28;
     }
 
     const doSnap = snap || this._snapNextFrame || rotatingToReset;
@@ -503,12 +504,16 @@ export class GameRenderer {
     // Camera-following texel-snapped directional shadow map (zero shimmer)
     const span =
       this.cameraMode === "third_person"
-        ? Math.max(36, Math.min(72, this.followDistance * 2.2))
-        : this.isoDistance < 28
-          ? 40
-          : this.isoDistance < 65
-            ? 58
-            : Math.min(140, Math.round(this.isoDistance * 0.9));
+        ? this.followDistance < 9
+          ? 24
+          : Math.max(36, Math.min(72, this.followDistance * 2.2))
+        : this.isoDistance < 18
+          ? 24
+          : this.isoDistance < 28
+            ? 40
+            : this.isoDistance < 65
+              ? 58
+              : Math.min(140, Math.round(this.isoDistance * 0.9));
     this._setShadowSpan(span);
     const texelSize = (2 * span) / this.sunLight.shadow.mapSize.x;
     this._sunRight.set(0, 1, 0).cross(this._sunOffset).normalize();

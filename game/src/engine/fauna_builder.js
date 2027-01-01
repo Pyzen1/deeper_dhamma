@@ -1,5 +1,5 @@
 /**
- * Living 5th-century BCE Ancient India fauna builder for Pāṭipada:
+ * Living 5th-century BCE Ancient India fauna builder for The Awakened One: Path of the Buddha:
  *   - Cittalā Migā (Spotted Chital deer herds — grazing & alert head-lift cycles)
  *   - Balākā / Koñca (White river egrets wading in river & tank shoals)
  *   - Mora (Indian peafowl with iridescent neck, crest & eye-spotted train)

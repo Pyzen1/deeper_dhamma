@@ -1,6 +1,6 @@
-# Pāṭipada: Footsteps in the Dhamma — Walk Path Terrain Explorer (`game/`)
+# The Awakened One: Path of the Buddha — Walk Path Terrain Explorer (`game/`)
 
-Browser-native, zero-build Three.js (`r170`) 3D terrain and ecology explorer for **Pāṭipada: Footsteps in the Dhamma**, generating distinct human-scale 5th-century BCE **Majjhimadesa** landscapes for **all 65 Walk Path stops (45 unique places)** from `databases/buddha_map.db`.
+Browser-native, zero-build Three.js (`r170`) 3D terrain and ecology explorer for **The Awakened One: Path of the Buddha**, generating distinct human-scale 5th-century BCE **Majjhimadesa** landscapes for **all 65 Walk Path stops (45 unique places)** from `databases/buddha_map.db`.
 
 ## Documents
 
@@ -12,27 +12,35 @@ Browser-native, zero-build Three.js (`r170`) 3D terrain and ecology explorer for
 
 ```text
 game/
-├── index.html                        # Location selector, minimap, landmarks & camera HUD
+├── index.html                        # Terrain View: location selector, minimap, HUD & Pose Studio link
+├── pose_editor.html                  # Pose Studio: interactive 25-bone & alms-bowl editor
 ├── style.css                         # Translucent teak & antique-gold HUD theme
-├── makefile                          # help, run, textures, recipes, inspect
+├── makefile                          # help, run, textures, recipes, avatars, inspect
 ├── terrain_design.md                 # Multi-biome Ancient India terrain spec
-├── assets/textures/                  # 8 CC0 Poly Haven 512x512 albedo + normal pairs
+├── assets/
+│   ├── data/poses.json               # External definitions for all 9 canonical monastic postures
+│   ├── models/                       # Exported MakeHuman CC0 SkinnedMesh binaries + avatars.json
+│   └── textures/                     # 8 CC0 Poly Haven 512x512 albedo + normal pairs
 ├── vendor/three/                     # Self-hosted Three.js r170 module
 ├── src/
-│   ├── main.js                       # Boot, URL deep-links (?location=), walker, minimap
+│   ├── main.js                       # Terrain View boot, URL deep-links, walker, minimap
+│   ├── pose_editor.js                # Pose Studio controller, orbit camera & JSON save/export
 │   ├── data/walk_path_recipes.js     # Generated 45 unique locations (8 terrain archetypes)
 │   └── engine/
-│       ├── controller.js             # WASD/Arrows, click-to-walk, yaw+pitch orbit, zoom, C
+│       ├── controller.js             # WASD/Arrows, click-to-walk, dbl-click run, yaw+pitch orbit, P/R/C
+│       ├── avatar_builder.js         # SkinnedMesh rig, poses.json loader, gaits, cloth & alms bowl
 │       ├── minimap.js                # Fixed north-up 201x184 minimap (166x152m) + compass/pitch dials
-│       ├── renderer.js               # 2048px shadows, tonemapped sky/fog, 18-180 iso zoom, smooth reset
+│       ├── renderer.js               # 2048px shadows, tonemapped sky/fog, 18-180 iso zoom, -5..85 pitch
 │       ├── terrain.js                # 760x760 seeded heightmap, real-world tree heights, shaders
 │       ├── geology_builder.js        # Crags, ledges, domes, caves, ghats, hot springs
 │       ├── flora_builder.js          # 11 varied tree species (4.5-38m), 6 perimeter archetypes
 │       └── fauna_builder.js          # Deer, egrets, Sarus cranes, peafowl, elephant, vultures
 └── tools/
+    ├── build_avatars.py              # MakeHuman CC0 + Blender 5.2.1 LTS SkinnedMesh exporter (-r/--run)
+    ├── dev_server.py                 # Local dev server with POST /api/save_poses for Pose Studio (-r/--run)
     ├── gen_textures.py               # Downloads & encodes 8 CC0 Poly Haven WebP pairs
     ├── export_walk_path_terrain.py   # Exports buddha_map.db -> walk_path_recipes.js (-r/--run)
-    └── inspect_views.py              # Headless Chrome 8-biome visual verifier
+    └── inspect_views.py              # Headless Chrome 8-biome + 18-avatar visual verifier
 ```
 
 ## Controls & Deep Links
@@ -40,9 +48,11 @@ game/
 | Action | Input |
 | :--- | :--- |
 | Walk | `WASD` / `Arrow Keys` or Left-Click ground |
-| Faster glide | Hold `Shift` |
-| Orbit & tilt camera | Right-drag (yaw left/right, pitch `10.2°–60°` up/down) or `Q` / `E` |
-| Zoom | Mouse wheel (`18–180` iso, `8–48` follow) |
+| Run | Hold `Shift` or Double-Click ground |
+| Change posture | `P` or top-right **Posture** selector (`Stand`, `Alms Bowl`, `Añjali Bow`, `Sit (Seat)`, `Meditate`, `Sit (Rest)`, `Prostrate`, `Lie (Back)`, `Lie (Lion)`) |
+| Switch Monk / Nun | `R` or top-right **Monk** / **Nun** button |
+| Orbit & tilt camera | Right-drag (yaw left/right, pitch `-5°–85°` up/down) or `Q` / `E` |
+| Zoom | Mouse wheel (`10–180` iso, `4.5–48` follow) |
 | Toggle camera (`Iso` / `Follow`) | `C` or top-right button |
 | Switch location | Top-left **Location** dropdown (45 unique locations grouped by terrain region) |
 | Jump local landmark | Right-panel dynamic landmark chips |
@@ -52,14 +62,24 @@ game/
 
 > Note: Water collision is temporarily disabled in `src/engine/terrain.js` (`resolveCollision`) so the walker can wade freely through rivers and tanks while inspecting terrain.
 
-URL deep-links are supported: `?location=uruvela`, `?location=rajagaha`, or `?location=kusinara`.
+URL deep-links are supported: `?location=uruvela`, `?location=rajagaha`, `?location=kusinara`, `?role=nun`, or `?posture=sit_meditate`.
+
+## Pose Studio (`pose_editor.html`)
+
+Use the top-bar **Pose Studio** / **Terrain View** links to switch between the explorer and the interactive rig editor (preserving active `role` and `posture`).
+
+- Loads and edits [assets/data/poses.json](assets/data/poses.json) directly against the live `THREE.SkinnedMesh` robes and alms bowl on a flat `y = 0.000` studio floor.
+- Supports all **25 bones** (`rx`/`ry`/`rz` radians + degrees), **Mirror L↔R** (`(rx, -ry, -rz)`), **Pelvis / Ground Offset**, and **Alms Bowl** (`X`, `Y`, `Yn` for Nun, `Z`).
+- **Saving**: Run `python tools/dev_server.py --run` so clicking **Save** writes directly to `assets/data/poses.json` via `POST /api/save_poses`. On a plain static `http.server`, **Save** falls back to the browser Save picker / downloading `poses.json`.
 
 ## Commands
 
 ```powershell
 cd C:\dev\deeper_dhamma\game
-make run        # Serve locally at http://127.0.0.1:34270/
-make textures   # Regenerate 8 seamless 512x512 CC0 WebP albedo + normal pairs
-make recipes    # Re-export 65 Walk Path recipes from databases/buddha_map.db
-make inspect    # Capture & verify all 8 biome PNGs in scratch/inspect/
+python tools/dev_server.py --run  # Serve at http://127.0.0.1:34270/ with direct Pose Studio saving
+make run                          # Serve static files only at http://127.0.0.1:34270/
+make avatars                      # Rebuild MakeHuman CC0 SkinnedMesh binaries via Blender 5.2
+make textures                     # Regenerate 8 seamless 512x512 CC0 WebP albedo + normal pairs
+make recipes                      # Re-export 65 Walk Path recipes from databases/buddha_map.db
+make inspect                      # Capture 8 biome PNGs + 18 avatar close-ups in scratch/inspect/
 ```

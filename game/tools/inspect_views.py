@@ -1,9 +1,10 @@
 """
-Multi-biome visual inspector for Pāṭipada's Walk Path terrain explorer.
+Multi-biome visual inspector for The Awakened One: Path of the Buddha's Walk Path terrain explorer.
 Run via `make inspect` or `python tools/inspect_views.py`.
 
-Verifies all 65 Walk Path stops & 8 physiographic terrain archetypes are registered,
+Verifies all 45 unique Walk Path stops & 8 physiographic terrain archetypes are registered,
 captures 8 standardized 1280x760 biome PNGs into game/scratch/inspect/,
+captures 18 avatar turnaround, run, & posture close-up PNGs (520x560) into game/scratch/inspect/avatars/,
 tests switching across 4 extra iconic stops (baranasi, palileyya, payagapatitthana, campa),
 and confirms 100% HTTP 200, zero console errors, and zero uncaught JS exceptions.
 """
@@ -23,10 +24,13 @@ import tempfile
 import threading
 import time
 import urllib.request
+from io import BytesIO
 from pathlib import Path
+from PIL import Image
 
 GAME_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = GAME_DIR / "scratch" / "inspect"
+AVATAR_OUT_DIR = OUT_DIR / "avatars"
 CHROME_PATH = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
 # (filename, place_slug, x, z, cam_mode, dist, cam_yaw, tod)
@@ -39,6 +43,28 @@ BIOME_VIEWS = [
     ("06_veranja_arid_doab_scrub.png", "veranja", -8.0, -4.0, "isometric", 42, 0.58, 0.42),
     ("07_pataligama_diara_confluence.png", "pataligama", 8.0, 2.0, "isometric", 48, 0.98, 0.36),
     ("08_kusinara_twin_sala_ford.png", "kusinara", -12.0, -4.0, "isometric", 42, 0.62, 0.34),
+]
+
+# (filename, role, rel_yaw, dist, cam_pitch, pose_opts)
+AVATAR_VIEWS = [
+    ("01_monk_stand_front_right.png", "bhikkhu", 0.72, 4.2, 0.21, {"posture": "stand", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("02_monk_stand_front_left.png", "bhikkhu", -0.78, 4.2, 0.21, {"posture": "stand", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("03_monk_stand_back_left.png", "bhikkhu", -2.25, 4.2, 0.21, {"posture": "stand", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("04_monk_walk_stride.png", "bhikkhu", 1.38, 4.4, 0.21, {"posture": "stand", "gaitPhase": 0.85, "moveBlend": 1.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("05_monk_run_stride.png", "bhikkhu", 1.42, 4.6, 0.20, {"posture": "stand", "gaitPhase": 0.78, "moveBlend": 1.0, "hurryBlend": 1.0, "runBlend": 1.0}),
+    ("06_monk_alms_bowl.png", "bhikkhu", 0.65, 4.1, 0.22, {"posture": "alms", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("07_monk_sit_chair.png", "bhikkhu", 0.78, 4.2, 0.24, {"posture": "sit_chair", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("08_monk_sit_meditate.png", "bhikkhu", 0.42, 4.6, 0.30, {"posture": "sit_meditate", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("09_monk_sit_rest.png", "bhikkhu", -0.52, 4.6, 0.30, {"posture": "sit_rest", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("10_monk_lie_back.png", "bhikkhu", 1.12, 4.8, 0.34, {"posture": "lie_back", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("11_monk_lie_side_lion.png", "bhikkhu", -1.25, 4.7, 0.34, {"posture": "lie_side", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("12_nun_stand_front_right.png", "bhikkhuni", 0.72, 4.1, 0.21, {"posture": "stand", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("13_nun_stand_back_left.png", "bhikkhuni", -2.25, 4.1, 0.21, {"posture": "stand", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("14_nun_run_stride.png", "bhikkhuni", 1.42, 4.5, 0.20, {"posture": "stand", "gaitPhase": 0.78, "moveBlend": 1.0, "hurryBlend": 1.0, "runBlend": 1.0}),
+    ("15_nun_anjali_bow.png", "bhikkhuni", 0.68, 4.1, 0.22, {"posture": "anjali", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("16_nun_sit_meditate.png", "bhikkhuni", 0.42, 4.6, 0.30, {"posture": "sit_meditate", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("17_nun_kneel_prostrate.png", "bhikkhuni", 1.15, 4.4, 0.30, {"posture": "kneel_bow", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
+    ("18_nun_lie_back.png", "bhikkhuni", 1.12, 4.7, 0.34, {"posture": "lie_back", "gaitPhase": 0.0, "moveBlend": 0.0, "hurryBlend": 0.0, "runBlend": 0.0}),
 ]
 
 EXTRA_SWITCH_CHECKS = ["baranasi", "palileyya", "payagapatitthana", "campa"]
@@ -104,6 +130,7 @@ def main() -> int:
         return 2
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    AVATAR_OUT_DIR.mkdir(parents=True, exist_ok=True)
     requests_log: list[tuple[str, int]] = []
 
     class Handler(http.server.SimpleHTTPRequestHandler):
@@ -114,6 +141,7 @@ def main() -> int:
             ".css": "text/css",
             ".html": "text/html",
             ".webp": "image/webp",
+            ".bin": "application/octet-stream",
         }
 
         def send_response(self, code: int, message: str | None = None) -> None:
@@ -253,6 +281,39 @@ def main() -> int:
                 f"CAPTURED {filename}  loc={st['placeSlug']}  "
                 f"arch={st['archetypeId']}  pos=({st['x']}, {st['y']}, {st['z']})"
             )
+
+        # Avatar turnaround, run & posture close-ups on a clear sunlit Savatthi patch
+        # (camera sits along cameraYaw direction, so facingYaw = cam_yaw + rel_yaw keeps exact 3/4 angles)
+        for old_png in AVATAR_OUT_DIR.glob("*.png"):
+            old_png.unlink()
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.loadLocation('savatthi');"})
+        wait_frames(sock, 2)
+        call(sock, "Runtime.evaluate", {"expression": "document.querySelector('.hint-pill')?.style.setProperty('display','none');"})
+        av_cam_yaw = 2.35
+        crop_box = (380, 95, 900, 655)  # clean 520x560 portrait frame (no HUD top/black bottom bar)
+        for av_name, role, rel_yaw, dist, cam_pitch, pose_opts in AVATAR_VIEWS:
+            pose_js = json.dumps(pose_opts)
+            facing_yaw = round(av_cam_yaw + rel_yaw, 3)
+            call(
+                sock,
+                "Runtime.evaluate",
+                {
+                    "expression": (
+                        f"window.__TERRAIN_DEBUG__.setRole('{role}');"
+                        f"window.__TERRAIN_DEBUG__.jumpTo(-49.0, -14.0, {{"
+                        f"facingYaw: {facing_yaw}, cameraMode: 'isometric', distance: {dist}, "
+                        f"cameraYaw: {av_cam_yaw}, cameraPitch: {cam_pitch}, timeOfDay: 0.44"
+                        f"}});"
+                        f"window.__TERRAIN_DEBUG__.setAvatarPose({pose_js});"
+                    )
+                },
+            )
+            wait_frames(sock, 4)
+            shot = call(sock, "Page.captureScreenshot", {"format": "png"})
+            img = Image.open(BytesIO(base64.b64decode(shot["result"]["data"]))).crop(crop_box)
+            img.save(AVATAR_OUT_DIR / av_name)
+            print(f"CAPTURED avatars/{av_name}  role={role}  size={img.size}")
+        call(sock, "Runtime.evaluate", {"expression": "document.querySelector('.hint-pill')?.style.removeProperty('display'); window.__TERRAIN_DEBUG__.setAvatarPose(null);"})
 
         for extra_slug in EXTRA_SWITCH_CHECKS:
             call(sock, "Runtime.evaluate", {"expression": f"window.__TERRAIN_DEBUG__.loadLocation('{extra_slug}');"})

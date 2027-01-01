@@ -1,6 +1,6 @@
 # Ancient India Multi-Biome Terrain & Ecology Design
 
-Unified world-building specification for **Pāṭipada: Footsteps in the Dhamma** (`deeper_dhamma/game`), driving all **65 Walk Path stops (45 unique places)** from `databases/buddha_map.db` through **8 physiographic terrain archetypes**, **8 CC0 Poly Haven PBR texture pairs**, **10+ botanical species**, **10 procedural landform builders**, and **7 living fauna types**.
+Unified world-building specification for **The Awakened One: Path of the Buddha** (`deeper_dhamma/game`), driving all **65 Walk Path stops (45 unique places)** from `databases/buddha_map.db` through **8 physiographic terrain archetypes**, **8 CC0 Poly Haven PBR texture pairs**, **10+ botanical species**, **10 procedural landform builders**, and **7 living fauna types**.
 
 ---
 
@@ -24,7 +24,7 @@ Unified world-building specification for **Pāṭipada: Footsteps in the Dhamma*
                                                        |
                                                        v
 +----------------------------------------------------------------------------+
-|               Pāṭipada 3D Terrain Engine (Zero-Build Three.js)             |
+|      The Awakened One 3D Terrain Engine (Zero-Build Three.js)              |
 | - terrain.js         : 760x760 seeded heightmap, 3-pair PBR splat, water   |
 | - geology_builder.js : crags, ledges, domes, caves, ghats, springs, walls  |
 | - flora_builder.js   : 11 varied tree species (4.5-38m), 6 archetypes      |

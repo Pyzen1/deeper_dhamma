@@ -1,0 +1,849 @@
+{
+  "schemaVersion": 1,
+  "generator": "tools/build_avatars.py (MakeHuman CC0 1.0 + Blender 5.2.1 LTS)",
+  "materials": [
+    "skin",
+    "outer_robe",
+    "shawl_accent",
+    "inner_robe",
+    "eye"
+  ],
+  "roles": {
+    "bhikkhu": {
+      "bin": "bhikkhu.bin",
+      "vertexCount": 15934,
+      "indexCount": 94338,
+      "indexType": "uint16",
+      "byteLength": 1272188,
+      "sha256": "de614c2d6125",
+      "buffers": {
+        "position": {
+          "byteOffset": 0,
+          "byteLength": 191208
+        },
+        "normal": {
+          "byteOffset": 191208,
+          "byteLength": 191208
+        },
+        "uv": {
+          "byteOffset": 382416,
+          "byteLength": 127472
+        },
+        "color": {
+          "byteOffset": 509888,
+          "byteLength": 191208
+        },
+        "skinWeight": {
+          "byteOffset": 701096,
+          "byteLength": 254944
+        },
+        "skinIndex": {
+          "byteOffset": 956040,
+          "byteLength": 127472
+        },
+        "index": {
+          "byteOffset": 1083512,
+          "byteLength": 188676
+        }
+      },
+      "groups": [
+        {
+          "start": 0,
+          "count": 64770,
+          "materialIndex": 0
+        },
+        {
+          "start": 64770,
+          "count": 19236,
+          "materialIndex": 1
+        },
+        {
+          "start": 84006,
+          "count": 6036,
+          "materialIndex": 2
+        },
+        {
+          "start": 90042,
+          "count": 3456,
+          "materialIndex": 3
+        },
+        {
+          "start": 93498,
+          "count": 840,
+          "materialIndex": 4
+        }
+      ],
+      "bones": [
+        {
+          "name": "pelvis",
+          "parent": -1,
+          "pos": [
+            0.0,
+            0.91858,
+            -0.07097
+          ],
+          "worldPos": [
+            0.0,
+            0.91858,
+            -0.07097
+          ]
+        },
+        {
+          "name": "spine",
+          "parent": 0,
+          "pos": [
+            0.0,
+            0.16949,
+            0.04563
+          ],
+          "worldPos": [
+            0.0,
+            1.08808,
+            -0.02534
+          ]
+        },
+        {
+          "name": "chest",
+          "parent": 1,
+          "pos": [
+            -0.0,
+            0.19385,
+            -0.03291
+          ],
+          "worldPos": [
+            0.0,
+            1.28192,
+            -0.05825
+          ]
+        },
+        {
+          "name": "neck",
+          "parent": 2,
+          "pos": [
+            0.0,
+            0.2092,
+            0.06528
+          ],
+          "worldPos": [
+            0.0,
+            1.49112,
+            0.00704
+          ]
+        },
+        {
+          "name": "head",
+          "parent": 3,
+          "pos": [
+            0.0,
+            0.09568,
+            0.03874
+          ],
+          "worldPos": [
+            0.0,
+            1.58679,
+            0.04578
+          ]
+        },
+        {
+          "name": "clavicle_L",
+          "parent": 2,
+          "pos": [
+            0.02284,
+            0.13352,
+            0.07569
+          ],
+          "worldPos": [
+            0.02284,
+            1.41544,
+            0.01744
+          ]
+        },
+        {
+          "name": "upper_arm_L",
+          "parent": 5,
+          "pos": [
+            0.16402,
+            -0.03056,
+            -0.00541
+          ],
+          "worldPos": [
+            0.18685,
+            1.38488,
+            0.01204
+          ]
+        },
+        {
+          "name": "forearm_L",
+          "parent": 6,
+          "pos": [
+            0.03098,
+            -0.24874,
+            0.02056
+          ],
+          "worldPos": [
+            0.21784,
+            1.13614,
+            0.0326
+          ]
+        },
+        {
+          "name": "hand_L",
+          "parent": 7,
+          "pos": [
+            0.02499,
+            -0.25059,
+            0.06176
+          ],
+          "worldPos": [
+            0.24283,
+            0.88555,
+            0.09436
+          ]
+        },
+        {
+          "name": "wrist_drape_L",
+          "parent": 7,
+          "pos": [
+            0.02124,
+            -0.183,
+            0.0275
+          ],
+          "worldPos": [
+            0.23908,
+            0.95314,
+            0.06009
+          ]
+        },
+        {
+          "name": "clavicle_R",
+          "parent": 2,
+          "pos": [
+            -0.02284,
+            0.13352,
+            0.07569
+          ],
+          "worldPos": [
+            -0.02284,
+            1.41544,
+            0.01744
+          ]
+        },
+        {
+          "name": "upper_arm_R",
+          "parent": 10,
+          "pos": [
+            -0.16402,
+            -0.03056,
+            -0.00541
+          ],
+          "worldPos": [
+            -0.18685,
+            1.38488,
+            0.01204
+          ]
+        },
+        {
+          "name": "forearm_R",
+          "parent": 11,
+          "pos": [
+            -0.03098,
+            -0.24874,
+            0.02056
+          ],
+          "worldPos": [
+            -0.21784,
+            1.13614,
+            0.0326
+          ]
+        },
+        {
+          "name": "hand_R",
+          "parent": 12,
+          "pos": [
+            -0.02499,
+            -0.25059,
+            0.06176
+          ],
+          "worldPos": [
+            -0.24283,
+            0.88555,
+            0.09436
+          ]
+        },
+        {
+          "name": "shawl_tail_L",
+          "parent": 2,
+          "pos": [
+            0.08,
+            0.06,
+            0.11
+          ],
+          "worldPos": [
+            0.08,
+            1.34192,
+            0.05175
+          ]
+        },
+        {
+          "name": "thigh_L",
+          "parent": 0,
+          "pos": [
+            0.11075,
+            0.00158,
+            0.059
+          ],
+          "worldPos": [
+            0.11075,
+            0.92016,
+            -0.01197
+          ]
+        },
+        {
+          "name": "shin_L",
+          "parent": 15,
+          "pos": [
+            0.00711,
+            -0.41662,
+            0.03455
+          ],
+          "worldPos": [
+            0.11786,
+            0.50355,
+            0.02258
+          ]
+        },
+        {
+          "name": "foot_L",
+          "parent": 16,
+          "pos": [
+            0.00178,
+            -0.43261,
+            -0.01405
+          ],
+          "worldPos": [
+            0.11964,
+            0.07094,
+            0.00853
+          ]
+        },
+        {
+          "name": "toe_L",
+          "parent": 17,
+          "pos": [
+            -0.02764,
+            -0.03704,
+            0.13921
+          ],
+          "worldPos": [
+            0.092,
+            0.0339,
+            0.14774
+          ]
+        },
+        {
+          "name": "thigh_R",
+          "parent": 0,
+          "pos": [
+            -0.11075,
+            0.00158,
+            0.059
+          ],
+          "worldPos": [
+            -0.11075,
+            0.92016,
+            -0.01197
+          ]
+        },
+        {
+          "name": "shin_R",
+          "parent": 19,
+          "pos": [
+            -0.00711,
+            -0.41662,
+            0.03455
+          ],
+          "worldPos": [
+            -0.11786,
+            0.50355,
+            0.02258
+          ]
+        },
+        {
+          "name": "foot_R",
+          "parent": 20,
+          "pos": [
+            -0.00178,
+            -0.43261,
+            -0.01405
+          ],
+          "worldPos": [
+            -0.11964,
+            0.07094,
+            0.00853
+          ]
+        },
+        {
+          "name": "toe_R",
+          "parent": 21,
+          "pos": [
+            0.02764,
+            -0.03704,
+            0.13921
+          ],
+          "worldPos": [
+            -0.092,
+            0.0339,
+            0.14774
+          ]
+        },
+        {
+          "name": "skirt_front_L",
+          "parent": 0,
+          "pos": [
+            0.11075,
+            -0.18,
+            0.16097
+          ],
+          "worldPos": [
+            0.11075,
+            0.73858,
+            0.09
+          ]
+        },
+        {
+          "name": "skirt_front_R",
+          "parent": 0,
+          "pos": [
+            -0.11075,
+            -0.18,
+            0.16097
+          ],
+          "worldPos": [
+            -0.11075,
+            0.73858,
+            0.09
+          ]
+        }
+      ],
+      "height": 1.74
+    },
+    "bhikkhuni": {
+      "bin": "bhikkhuni.bin",
+      "vertexCount": 15659,
+      "indexCount": 91848,
+      "indexType": "uint16",
+      "byteLength": 1248508,
+      "sha256": "eee199581282",
+      "buffers": {
+        "position": {
+          "byteOffset": 0,
+          "byteLength": 187908
+        },
+        "normal": {
+          "byteOffset": 187908,
+          "byteLength": 187908
+        },
+        "uv": {
+          "byteOffset": 375816,
+          "byteLength": 125272
+        },
+        "color": {
+          "byteOffset": 501088,
+          "byteLength": 187908
+        },
+        "skinWeight": {
+          "byteOffset": 688996,
+          "byteLength": 250544
+        },
+        "skinIndex": {
+          "byteOffset": 939540,
+          "byteLength": 125272
+        },
+        "index": {
+          "byteOffset": 1064812,
+          "byteLength": 183696
+        }
+      },
+      "groups": [
+        {
+          "start": 0,
+          "count": 59136,
+          "materialIndex": 0
+        },
+        {
+          "start": 59136,
+          "count": 20352,
+          "materialIndex": 1
+        },
+        {
+          "start": 79488,
+          "count": 6912,
+          "materialIndex": 2
+        },
+        {
+          "start": 86400,
+          "count": 4608,
+          "materialIndex": 3
+        },
+        {
+          "start": 91008,
+          "count": 840,
+          "materialIndex": 4
+        }
+      ],
+      "bones": [
+        {
+          "name": "pelvis",
+          "parent": -1,
+          "pos": [
+            0.0,
+            0.85492,
+            -0.06212
+          ],
+          "worldPos": [
+            0.0,
+            0.85492,
+            -0.06212
+          ]
+        },
+        {
+          "name": "spine",
+          "parent": 0,
+          "pos": [
+            0.0,
+            0.13807,
+            0.06217
+          ],
+          "worldPos": [
+            0.0,
+            0.99299,
+            4e-05
+          ]
+        },
+        {
+          "name": "chest",
+          "parent": 1,
+          "pos": [
+            0.0,
+            0.24477,
+            0.01535
+          ],
+          "worldPos": [
+            0.0,
+            1.23775,
+            0.0154
+          ]
+        },
+        {
+          "name": "neck",
+          "parent": 2,
+          "pos": [
+            0.0,
+            0.14553,
+            -0.01014
+          ],
+          "worldPos": [
+            0.0,
+            1.38329,
+            0.00525
+          ]
+        },
+        {
+          "name": "head",
+          "parent": 3,
+          "pos": [
+            0.0,
+            0.10688,
+            0.0433
+          ],
+          "worldPos": [
+            0.0,
+            1.49017,
+            0.04856
+          ]
+        },
+        {
+          "name": "clavicle_L",
+          "parent": 2,
+          "pos": [
+            0.02313,
+            0.07544,
+            0.00973
+          ],
+          "worldPos": [
+            0.02313,
+            1.31319,
+            0.02512
+          ]
+        },
+        {
+          "name": "upper_arm_L",
+          "parent": 5,
+          "pos": [
+            0.13436,
+            -0.0145,
+            0.00211
+          ],
+          "worldPos": [
+            0.15749,
+            1.29869,
+            0.02723
+          ]
+        },
+        {
+          "name": "forearm_L",
+          "parent": 6,
+          "pos": [
+            0.03875,
+            -0.2319,
+            0.02449
+          ],
+          "worldPos": [
+            0.19624,
+            1.06679,
+            0.05172
+          ]
+        },
+        {
+          "name": "hand_L",
+          "parent": 7,
+          "pos": [
+            0.0151,
+            -0.21189,
+            0.03841
+          ],
+          "worldPos": [
+            0.21134,
+            0.85489,
+            0.09013
+          ]
+        },
+        {
+          "name": "wrist_drape_L",
+          "parent": 7,
+          "pos": [
+            0.01283,
+            -0.15011,
+            0.00765
+          ],
+          "worldPos": [
+            0.20908,
+            0.91668,
+            0.05937
+          ]
+        },
+        {
+          "name": "clavicle_R",
+          "parent": 2,
+          "pos": [
+            -0.02313,
+            0.07544,
+            0.00973
+          ],
+          "worldPos": [
+            -0.02313,
+            1.31319,
+            0.02512
+          ]
+        },
+        {
+          "name": "upper_arm_R",
+          "parent": 10,
+          "pos": [
+            -0.13436,
+            -0.0145,
+            0.00211
+          ],
+          "worldPos": [
+            -0.15749,
+            1.29869,
+            0.02723
+          ]
+        },
+        {
+          "name": "forearm_R",
+          "parent": 11,
+          "pos": [
+            -0.03875,
+            -0.2319,
+            0.02449
+          ],
+          "worldPos": [
+            -0.19624,
+            1.06679,
+            0.05172
+          ]
+        },
+        {
+          "name": "hand_R",
+          "parent": 12,
+          "pos": [
+            -0.0151,
+            -0.21189,
+            0.03841
+          ],
+          "worldPos": [
+            -0.21134,
+            0.85489,
+            0.09013
+          ]
+        },
+        {
+          "name": "shawl_tail_L",
+          "parent": 2,
+          "pos": [
+            0.08,
+            0.06,
+            0.11
+          ],
+          "worldPos": [
+            0.08,
+            1.29775,
+            0.1254
+          ]
+        },
+        {
+          "name": "thigh_L",
+          "parent": 0,
+          "pos": [
+            0.097,
+            -0.01355,
+            0.08071
+          ],
+          "worldPos": [
+            0.097,
+            0.84137,
+            0.01859
+          ]
+        },
+        {
+          "name": "shin_L",
+          "parent": 15,
+          "pos": [
+            0.01096,
+            -0.37972,
+            0.03105
+          ],
+          "worldPos": [
+            0.10796,
+            0.46165,
+            0.04963
+          ]
+        },
+        {
+          "name": "foot_L",
+          "parent": 16,
+          "pos": [
+            0.00593,
+            -0.38991,
+            -0.01879
+          ],
+          "worldPos": [
+            0.11389,
+            0.07175,
+            0.03084
+          ]
+        },
+        {
+          "name": "toe_L",
+          "parent": 17,
+          "pos": [
+            -0.02487,
+            -0.04477,
+            0.12708
+          ],
+          "worldPos": [
+            0.08902,
+            0.02698,
+            0.15793
+          ]
+        },
+        {
+          "name": "thigh_R",
+          "parent": 0,
+          "pos": [
+            -0.097,
+            -0.01355,
+            0.08071
+          ],
+          "worldPos": [
+            -0.097,
+            0.84137,
+            0.01859
+          ]
+        },
+        {
+          "name": "shin_R",
+          "parent": 19,
+          "pos": [
+            -0.01096,
+            -0.37972,
+            0.03105
+          ],
+          "worldPos": [
+            -0.10796,
+            0.46165,
+            0.04963
+          ]
+        },
+        {
+          "name": "foot_R",
+          "parent": 20,
+          "pos": [
+            -0.00593,
+            -0.38991,
+            -0.01879
+          ],
+          "worldPos": [
+            -0.11389,
+            0.07175,
+            0.03084
+          ]
+        },
+        {
+          "name": "toe_R",
+          "parent": 21,
+          "pos": [
+            0.02487,
+            -0.04477,
+            0.12708
+          ],
+          "worldPos": [
+            -0.08902,
+            0.02698,
+            0.15793
+          ]
+        },
+        {
+          "name": "skirt_front_L",
+          "parent": 0,
+          "pos": [
+            0.097,
+            -0.18,
+            0.15212
+          ],
+          "worldPos": [
+            0.097,
+            0.67492,
+            0.09
+          ]
+        },
+        {
+          "name": "skirt_front_R",
+          "parent": 0,
+          "pos": [
+            -0.097,
+            -0.18,
+            0.15212
+          ],
+          "worldPos": [
+            -0.097,
+            0.67492,
+            0.09
+          ]
+        }
+      ],
+      "height": 1.63
+    }
+  }
+}

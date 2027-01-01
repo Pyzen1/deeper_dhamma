@@ -1,5 +1,5 @@
 /**
- * Multi-biome continuous 760x760 Ancient India terrain engine for Pāṭipada.
+ * Multi-biome continuous 760x760 Ancient India terrain engine for The Awakened One: Path of the Buddha.
  * Driven by declarative TerrainRecipes exported from databases/buddha_map.db
  * (all 65 Walk Path stops across 45 unique places & 8 physiographic archetypes).
  *
@@ -1204,6 +1204,14 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     return { x: rx, z: rz };
   }
 
+  function getWaterDepthAt(x, z) {
+    const hasRiver = recipe.water.mode !== "dry_nullah_or_tanks" || recipe.archetypeId === "western_doab_arid_scrub";
+    const inRiver = hasRiver && terrainField.getRiverSignedDistance(x, z) < 3.0;
+    const inPond = Boolean(terrainField.tank) && terrainField.getPondSignedDistance(x, z) < 1.8;
+    if (!inRiver && !inPond) return 0;
+    return Math.max(0, terrainField.waterLevel - terrainField.getTerrainHeight(x, z));
+  }
+
   function update(elapsed, dappleContrast = recipe.atmosphere.dappleContrast ?? 0.85) {
     sharedUniforms.tForest.value = elapsed;
     sharedUniforms.uDappleContrast.value = dappleContrast;
@@ -1228,6 +1236,8 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     recipe,
     terrainMesh,
     getTerrainHeight: terrainField.getTerrainHeight,
+    getWaterDepthAt,
+    waterLevel: terrainField.waterLevel,
     getZoneAt: terrainField.getZoneAt,
     resolveCollision,
     update,

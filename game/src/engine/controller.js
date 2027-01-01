@@ -19,6 +19,8 @@ export class GameController {
     this.keys = new Set();
     /** @type {{x:number, z:number}|null} */
     this.walkTarget = null;
+    this.walkTargetFast = false;
+    this.lastClickTime = 0;
     this.draggingOrbit = false;
     this.lastDragX = 0;
     this.lastDragY = 0;
@@ -30,6 +32,12 @@ export class GameController {
       this.keys.add(e.code);
       if (!e.repeat && e.code === "KeyC") {
         this.callbacks.onToggleCamera?.();
+      }
+      if (!e.repeat && e.code === "KeyR") {
+        this.callbacks.onToggleRole?.();
+      }
+      if (!e.repeat && e.code === "KeyP") {
+        this.callbacks.onCyclePosture?.();
       }
     };
     this._onKeyUp = (e) => this.keys.delete(e.code);
@@ -43,6 +51,9 @@ export class GameController {
       if (e.button === 0 || e.pointerType === "touch") {
         const hit = this.callbacks.screenToGround?.(e.clientX, e.clientY);
         if (hit) {
+          const now = performance.now();
+          this.walkTargetFast = now - this.lastClickTime < 320;
+          this.lastClickTime = now;
           this.walkTarget = { x: hit.x, z: hit.z };
           this.callbacks.onWalkMarker?.(hit.x, hit.z);
         }
@@ -76,6 +87,7 @@ export class GameController {
 
   clearWalkTarget() {
     this.walkTarget = null;
+    this.walkTargetFast = false;
   }
 
   /**
@@ -92,30 +104,33 @@ export class GameController {
     if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) forward -= 1;
     if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) right += 1;
     if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) right -= 1;
-    const fast = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
+    const shiftHeld = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
 
     if (forward !== 0 || right !== 0) {
       this.walkTarget = null;
+      this.walkTargetFast = false;
       const sin = Math.sin(cameraYaw);
       const cos = Math.cos(cameraYaw);
       const dx = -sin * forward + cos * right;
       const dz = -cos * forward - sin * right;
       const len = Math.hypot(dx, dz) || 1;
-      return { dx: dx / len, dz: dz / len, fast };
+      return { dx: dx / len, dz: dz / len, fast: shiftHeld, targetDist: Infinity };
     }
 
     if (this.walkTarget) {
       const dx = this.walkTarget.x - curX;
       const dz = this.walkTarget.z - curZ;
       const dist = Math.hypot(dx, dz);
-      if (dist < 0.45) {
+      if (dist < 0.20) {
         this.walkTarget = null;
-        return { dx: 0, dz: 0, fast };
+        this.walkTargetFast = false;
+        return { dx: 0, dz: 0, fast: false, targetDist: 0 };
       }
-      return { dx: dx / dist, dz: dz / dist, fast };
+      const fast = shiftHeld || this.walkTargetFast;
+      return { dx: dx / dist, dz: dz / dist, fast, targetDist: dist };
     }
 
-    return { dx: 0, dz: 0, fast };
+    return { dx: 0, dz: 0, fast: shiftHeld, targetDist: 0 };
   }
 
   /** @param {number} dt */
