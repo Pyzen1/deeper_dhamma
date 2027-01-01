@@ -39,7 +39,15 @@
     </header>
 
     <aside class="minimap-wrap" aria-label="Location minimap">
-      <canvas id="minimap" width="184" height="184" title="Click minimap to jump"></canvas>
+      <div class="minimap-toolbar">
+        <button type="button" id="btn-compass" class="dial-btn" title="Click to face North" aria-label="Reset camera to North">
+          <canvas id="compass" width="112" height="112"></canvas>
+        </button>
+        <button type="button" id="btn-pitch" class="dial-btn" title="Click to reset camera pitch" aria-label="Reset camera pitch to default">
+          <canvas id="pitch-dial" width="112" height="112"></canvas>
+        </button>
+      </div>
+      <canvas id="minimap" width="201" height="184" title="Click/drag to pan camera · Double-click to re-center"></canvas>
       <span id="minimap-label" class="minimap-caption">Sāvatthī</span>
     </aside>
 

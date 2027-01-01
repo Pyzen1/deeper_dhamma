@@ -7,6 +7,19 @@
  *   - Dual camera profiles: "isometric" (default) + "third_person" (follow)
  */
 import * as THREE from "three";
+import {
+  MINIMAP_MIN_X,
+  MINIMAP_MAX_X,
+  MINIMAP_MIN_Z,
+  MINIMAP_MAX_Z,
+  MINIMAP_VIEW_PAD,
+  MINIMAP_WIDTH,
+  MINIMAP_HEIGHT,
+} from "./minimap.js";
+
+export const MIN_CAMERA_PITCH = Math.atan2(3.2, 17.7); // ~10.2 deg (same low ray angle as Follow / pressing C)
+export const MAX_CAMERA_PITCH = THREE.MathUtils.degToRad(60); // 60 deg top-down high point
+export const DEFAULT_ISO_PITCH = Math.atan2(0.66, 0.88); // ~36.9 deg default isometric angle
 
 export class GameRenderer {
   /**
@@ -17,6 +30,7 @@ export class GameRenderer {
     this.canvas = canvas;
     this.cameraMode = initialCameraMode;
     this.cameraYaw = 0.52;
+    this.cameraPitch = initialCameraMode === "third_person" ? MIN_CAMERA_PITCH : DEFAULT_ISO_PITCH;
     this.isoDistance = 34;
     this.followDistance = 13.5;
 
@@ -82,10 +96,13 @@ export class GameRenderer {
         varying vec3 vWorldDir;
         void main() {
           float h = clamp(vWorldDir.y, 0.0, 1.0);
-          vec3 col = mix(uHorizonColor, uZenithColor, pow(h, 0.54));
+          float skyT = smoothstep(0.02, 0.85, pow(h, 0.72));
+          vec3 col = mix(uHorizonColor, uZenithColor, skyT);
           float sunDot = max(dot(normalize(vWorldDir), normalize(uSunDir)), 0.0);
-          col += uSunColor * (pow(sunDot, 10.0) * 0.22 + pow(sunDot, 80.0) * 0.42);
+          col += uSunColor * (pow(sunDot, 10.0) * 0.18 + pow(sunDot, 80.0) * 0.34);
           gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
     });
@@ -99,6 +116,11 @@ export class GameRenderer {
     this.pointerNdc = new THREE.Vector2();
     this.currentLookAt = new THREE.Vector3(-8, 0.8, -18);
     this.currentCamPos = new THREE.Vector3(10, 26, 8);
+    this.cameraFocus = null;
+    this._snapNextFrame = false;
+    this._targetYaw = null;
+    this._targetPitch = null;
+    this.getTerrainHeight = null;
     this.forestBlend = 0;
 
     // Reusable colors
@@ -141,6 +163,79 @@ export class GameRenderer {
     this.terrainMesh = mesh;
   }
 
+  /** @param {((x:number, z:number)=>number)|null} fn */
+  setTerrainHeightFn(fn) {
+    this.getTerrainHeight = fn;
+  }
+
+  /**
+   * Computes the current isometric/follow view half-extents at the active zoom distance.
+   * @returns {{halfW:number, halfH:number}}
+   */
+  _getViewHalfExtents() {
+    const dist =
+      this.cameraMode === "isometric"
+        ? Math.hypot(this.isoDistance * 0.88, this.isoDistance * 0.66)
+        : Math.hypot(this.followDistance, 3.2);
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const visH = 2 * Math.tan(vFovRad * 0.5) * dist;
+    const visW = visH * this.camera.aspect;
+    return {
+      halfW: Math.max(8, visW * 0.5),
+      halfH: Math.max(5, visH * 0.5),
+    };
+  }
+
+  /**
+   * Computes camera clamp bounds in world space matching minimap.js view-box padding.
+   * When the view box is as wide/tall as the padded map, lo >= hi and the axis locks to center.
+   */
+  _getCameraClampBounds() {
+    const { halfW, halfH } = this._getViewHalfExtents();
+    const padMX = MINIMAP_VIEW_PAD * ((MINIMAP_MAX_X - MINIMAP_MIN_X) / MINIMAP_WIDTH);
+    const padMZ = MINIMAP_VIEW_PAD * ((MINIMAP_MAX_Z - MINIMAP_MIN_Z) / MINIMAP_HEIGHT);
+    return {
+      loX: MINIMAP_MIN_X + halfW + padMX,
+      hiX: MINIMAP_MAX_X - halfW - padMX,
+      loZ: MINIMAP_MIN_Z + halfH + padMZ,
+      hiZ: MINIMAP_MAX_Z - halfH - padMZ,
+      centerX: (MINIMAP_MIN_X + MINIMAP_MAX_X) * 0.5,
+      centerZ: (MINIMAP_MIN_Z + MINIMAP_MAX_Z) * 0.5,
+    };
+  }
+
+  /**
+   * Clamps a world camera center so the minimap view box AND the 3D camera stop
+   * together at the exact padded playable world edge (-92..74, -74..78).
+   * @param {number} x
+   * @param {number} z
+   */
+  _clampCameraCenter(x, z) {
+    const { loX, hiX, loZ, hiZ, centerX, centerZ } = this._getCameraClampBounds();
+    return {
+      x: loX >= hiX ? centerX : Math.max(loX, Math.min(hiX, x)),
+      z: loZ >= hiZ ? centerZ : Math.max(loZ, Math.min(hiZ, z)),
+    };
+  }
+
+  /**
+   * Pans the camera independently of the character (clamped so view box & camera stop together).
+   * Ignored when both axes are already locked at map center (view fills entire minimap).
+   * @param {number} x
+   * @param {number} z
+   */
+  setCameraFocus(x, z) {
+    const { loX, hiX, loZ, hiZ } = this._getCameraClampBounds();
+    if (loX >= hiX && loZ >= hiZ) return;
+    this.cameraFocus = this._clampCameraCenter(x, z);
+    this._snapNextFrame = true;
+  }
+
+  clearCameraFocus() {
+    if (this.cameraFocus) this._snapNextFrame = true;
+    this.cameraFocus = null;
+  }
+
   /**
    * Adapts sky horizon/zenith colors, fog distances, and forest mist to the active biome.
    * @param {object} profile
@@ -168,7 +263,14 @@ export class GameRenderer {
   setCameraMode(mode) {
     this.cameraMode = mode === "third_person" ? "third_person" : "isometric";
     this.camera.fov = this.cameraMode === "third_person" ? 48 : 34;
+    this.cameraPitch = this.cameraMode === "third_person" ? MIN_CAMERA_PITCH : DEFAULT_ISO_PITCH;
+    this._targetPitch = null;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** @returns {number} Active mode's default elevation angle in radians. */
+  getDefaultPitch() {
+    return this.cameraMode === "third_person" ? MIN_CAMERA_PITCH : DEFAULT_ISO_PITCH;
   }
 
   toggleCameraMode() {
@@ -176,9 +278,41 @@ export class GameRenderer {
     return this.cameraMode;
   }
 
-  /** @param {number} deltaYaw */
-  orbit(deltaYaw) {
-    this.cameraYaw += deltaYaw;
+  /**
+   * @param {number} deltaYaw
+   * @param {number} [deltaPitch=0]
+   */
+  orbit(deltaYaw, deltaPitch = 0) {
+    if (deltaYaw !== 0) {
+      this._targetYaw = null;
+      this.cameraYaw += deltaYaw;
+    }
+    if (deltaPitch !== 0) {
+      this._targetPitch = null;
+      this.cameraPitch = Math.max(MIN_CAMERA_PITCH, Math.min(MAX_CAMERA_PITCH, this.cameraPitch + deltaPitch));
+    }
+  }
+
+  /** Smoothly rotates camera pitch back to the active mode's default elevation. */
+  resetPitch() {
+    const defPitch = this.getDefaultPitch();
+    if (Math.abs(this.cameraPitch - defPitch) < 0.004) {
+      this.cameraPitch = defPitch;
+      this._targetPitch = null;
+      return;
+    }
+    this._targetPitch = defPitch;
+  }
+
+  /** Smoothly rotates camera along the shortest arc back to face straight North (yaw = 0). */
+  resetNorth() {
+    this.cameraYaw = Math.atan2(Math.sin(this.cameraYaw), Math.cos(this.cameraYaw));
+    if (Math.abs(this.cameraYaw) < 0.004) {
+      this.cameraYaw = 0;
+      this._targetYaw = null;
+      return;
+    }
+    this._targetYaw = 0;
   }
 
   /** @param {number} deltaZoom */
@@ -189,6 +323,9 @@ export class GameRenderer {
     } else {
       const scale = Math.max(1, this.followDistance / 16);
       this.followDistance = Math.max(8, Math.min(48, this.followDistance + deltaZoom * 0.45 * scale));
+    }
+    if (this.cameraFocus) {
+      this.cameraFocus = this._clampCameraCenter(this.cameraFocus.x, this.cameraFocus.z);
     }
   }
 
@@ -208,6 +345,21 @@ export class GameRenderer {
     }
     const hit = new THREE.Vector3();
     return this.raycaster.ray.intersectPlane(this.groundPlane, hit) ? hit : null;
+  }
+
+  /**
+   * Returns a clean axis-aligned camera view rectangle centered on the current
+   * look target, sized proportionally to the live zoom distance and screen aspect.
+   * @returns {{cx:number, cz:number, halfW:number, halfH:number}}
+   */
+  getGroundViewRect() {
+    const { halfW, halfH } = this._getViewHalfExtents();
+    return {
+      cx: this.currentLookAt.x,
+      cz: this.currentLookAt.z,
+      halfW,
+      halfH,
+    };
   }
 
   /**
@@ -261,35 +413,87 @@ export class GameRenderer {
     this.skyUniforms.uZenithColor.value.copy(this._tmpZ);
     this.hemiLight.intensity = 1.28 - this.forestBlend * 0.24;
 
-    // Clamped camera target inside expanded walkable basin
-    const cx = Math.max(-88, Math.min(68, targetPos.x));
-    const cz = Math.max(-70, Math.min(74, targetPos.z));
-    const desiredLook = new THREE.Vector3(cx, targetPos.y + 1.4, cz);
+    // Smoothly rotate camera yaw/pitch along true circular arcs when resetting via toolbar dials
+    let rotatingToReset = false;
+    if (snap) {
+      this._targetYaw = null;
+      this._targetPitch = null;
+    } else {
+      if (this._targetYaw !== null) {
+        const diff = Math.atan2(
+          Math.sin(this._targetYaw - this.cameraYaw),
+          Math.cos(this._targetYaw - this.cameraYaw)
+        );
+        if (Math.abs(diff) < 0.004) {
+          this.cameraYaw = this._targetYaw;
+          this._targetYaw = null;
+        } else {
+          this.cameraYaw += diff * Math.min(1, dt * 6.5);
+        }
+        rotatingToReset = true;
+      }
+      if (this._targetPitch !== null) {
+        const pDiff = this._targetPitch - this.cameraPitch;
+        if (Math.abs(pDiff) < 0.004) {
+          this.cameraPitch = this._targetPitch;
+          this._targetPitch = null;
+        } else {
+          this.cameraPitch += pDiff * Math.min(1, dt * 6.5);
+        }
+        rotatingToReset = true;
+      }
+    }
+
+    // Clamp camera center so the white view box and the actual 3D camera stop together
+    const rawX = this.cameraFocus ? this.cameraFocus.x : targetPos.x;
+    const rawZ = this.cameraFocus ? this.cameraFocus.z : targetPos.z;
+    const clamped = this._clampCameraCenter(rawX, rawZ);
+    if (this.cameraFocus) {
+      this.cameraFocus.x = clamped.x;
+      this.cameraFocus.z = clamped.z;
+    }
+    const cx = clamped.x;
+    const cz = clamped.z;
+    const focusY = this.cameraFocus
+      ? (this.getTerrainHeight ? this.getTerrainHeight(cx, cz) : targetPos.y)
+      : targetPos.y;
+    const desiredLook = new THREE.Vector3(cx, focusY + 1.4, cz);
     const desiredPos = new THREE.Vector3();
 
     if (this.cameraMode === "isometric") {
-      const dist = this.isoDistance;
+      const r = this.isoDistance * 1.1; // matches Math.hypot(0.88, 0.66) * isoDistance
+      const cosP = Math.cos(this.cameraPitch);
+      const sinP = Math.sin(this.cameraPitch);
       desiredPos.set(
-        cx + Math.sin(this.cameraYaw) * dist * 0.88,
-        targetPos.y + dist * 0.66,
-        cz + Math.cos(this.cameraYaw) * dist * 0.88
+        cx + Math.sin(this.cameraYaw) * cosP * r,
+        focusY + 1.4 + sinP * r,
+        cz + Math.cos(this.cameraYaw) * cosP * r
       );
     } else {
       const fwdX = -Math.sin(this.cameraYaw);
       const fwdZ = -Math.cos(this.cameraYaw);
-      desiredPos.set(
-        cx - fwdX * this.followDistance,
-        targetPos.y + 5.2,
-        cz - fwdZ * this.followDistance
-      );
       desiredLook.set(
         cx + fwdX * 4.2,
-        targetPos.y + 2.0,
+        focusY + 2.0,
         cz + fwdZ * 4.2
       );
+      const r = Math.hypot(this.followDistance + 4.2, 3.2);
+      const cosP = Math.cos(this.cameraPitch);
+      const sinP = Math.sin(this.cameraPitch);
+      desiredPos.set(
+        desiredLook.x - fwdX * cosP * r,
+        desiredLook.y + sinP * r,
+        desiredLook.z - fwdZ * cosP * r
+      );
+    }
+    if (this.getTerrainHeight) {
+      const camGroundY = this.getTerrainHeight(desiredPos.x, desiredPos.z);
+      if (desiredPos.y < camGroundY + 1.8) desiredPos.y = camGroundY + 1.8;
     }
 
-    const damp = snap ? 1 : Math.min(1, dt * 5.2);
+    const doSnap = snap || this._snapNextFrame || rotatingToReset;
+    this._snapNextFrame = false;
+    const damp = doSnap ? 1 : Math.min(1, dt * 5.2);
     this.currentLookAt.lerp(desiredLook, damp);
     this.currentCamPos.lerp(desiredPos, damp);
     this.camera.position.copy(this.currentCamPos);

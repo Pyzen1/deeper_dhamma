@@ -21,6 +21,7 @@ export class GameController {
     this.walkTarget = null;
     this.draggingOrbit = false;
     this.lastDragX = 0;
+    this.lastDragY = 0;
 
     this._onKeyDown = (e) => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
@@ -36,6 +37,7 @@ export class GameController {
       if (e.button === 2) {
         this.draggingOrbit = true;
         this.lastDragX = e.clientX;
+        this.lastDragY = e.clientY;
         return;
       }
       if (e.button === 0 || e.pointerType === "touch") {
@@ -49,8 +51,10 @@ export class GameController {
     this._onPointerMove = (e) => {
       if (!this.draggingOrbit) return;
       const dx = e.clientX - this.lastDragX;
+      const dy = e.clientY - this.lastDragY;
       this.lastDragX = e.clientX;
-      this.callbacks.onOrbit?.(-dx * 0.008);
+      this.lastDragY = e.clientY;
+      this.callbacks.onOrbit?.(-dx * 0.008, dy * 0.007);
     };
     this._onPointerUp = () => {
       this.draggingOrbit = false;

@@ -156,21 +156,49 @@ function pickWeightedSpecies(weights, r) {
   return entries[0]?.[0] || "sala";
 }
 
+// Real-world botanical height ranges (meters) for Gangetic Plain & Terai species
+// Sources: Wikipedia, World Agroforestry, FAO, PFAF, Flowers of India, Useful Tropical Plants
+// Tuple: [min_young_m, max_mature_m]
+export const SPECIES_HEIGHT_RANGES = {
+  sala:    [7.0, 38.0], // Shorea robusta: avg 18-32 m, max 35-50 m
+  banyan:  [6.5, 28.0], // Ficus benghalensis: up to 20-30 m (vast spread)
+  pipal:   [6.5, 32.0], // Ficus religiosa: up to 25-30 m (occ. 35 m)
+  mango:   [5.0, 26.0], // Mangifera indica: unpruned up to 20-30 m
+  bamboo:  [6.0, 26.0], // D. strictus (8-16 m) to Bambusa bambos (25-35 m)
+  palmyra: [7.0, 30.0], // Borassus flabellifer: frequently 20-30 m
+  palasa:  [4.5, 17.5], // Butea monosperma: typically 10-15 m, max 15-20 m
+  nimba:   [5.5, 24.0], // Azadirachta indica: 15-20 m, occ. up to 30 m
+  acacia:  [4.5, 17.0], // Vachellia nilotica / Senegalia catechu: 5-20 m (avg 10-15 m)
+  campaka: [6.5, 36.0], // Magnolia champaca: canopy tree up to 30-50 m
+  simsapa: [6.0, 26.0], // Dalbergia sissoo: typically 20-25 m, occ. 30 m
+};
+
+// Skewed multi-aged woodland distribution:
+//   25% young saplings (0.0-0.28), 55% mature canopy (0.28-0.78), 20% towering emergents (0.78-1.0)
+function sampleHeightT(r) {
+  if (r < 0.25) return (r / 0.25) * 0.28;
+  if (r < 0.80) return 0.28 + ((r - 0.25) / 0.55) * 0.50;
+  return 0.78 + ((r - 0.80) / 0.20) * 0.22;
+}
+
 function treeHeightForSpecies(species, r) {
-  switch (species) {
-    case "sala": return 11.4 + r * 3.0;
-    case "banyan": return 10.6 + r * 2.6;
-    case "pipal": return 10.8 + r * 2.8;
-    case "mango": return 8.0 + r * 1.9;
-    case "bamboo": return 8.4 + r * 2.2;
-    case "palmyra": return 10.8 + r * 2.6;
-    case "palasa": return 7.4 + r * 2.0;
-    case "nimba": return 9.0 + r * 2.2;
-    case "acacia": return 6.2 + r * 1.8;
-    case "campaka": return 9.6 + r * 2.2;
-    case "simsapa": return 9.2 + r * 2.2;
-    default: return 10.0 + r * 2.0;
+  const [lo, hi] = SPECIES_HEIGHT_RANGES[species] || [6.0, 24.0];
+  return lo + (hi - lo) * sampleHeightT(r);
+}
+
+function treeTraits(rFn, landmark = false) {
+  if (landmark) {
+    return {
+      girth: 0.96 + rFn() * 0.24,
+      foliage: 1.04 + rFn() * 0.28,
+      spread: 0.96 + rFn() * 0.18,
+    };
   }
+  return {
+    girth: 0.68 + rFn() * 0.72,
+    foliage: 0.55 + rFn() * 0.90,
+    spread: 0.78 + rFn() * 0.46,
+  };
 }
 
 /**
@@ -633,8 +661,13 @@ export function buildWorldTerrain(scene, recipeInput = null) {
           `
             : ""
         }
-        vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+        #ifdef USE_INSTANCING
+          vWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+          vWorldNormal = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
+        #else
+          vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+        #endif
         `
       );
       if (kind === "flora") {
@@ -803,30 +836,30 @@ export function buildWorldTerrain(scene, recipeInput = null) {
   const heroTrees = [];
   const ov = recipe.overrides || {};
   if (ov.bodhiTree) {
-    heroTrees.push({ x: -18, z: -6, h: 14.2, species: "pipal", grand: true });
+    heroTrees.push({ x: -18, z: -6, h: 24.5, species: "pipal", grand: true, ...treeTraits(rand, true) });
   }
   if (ov.twinSala) {
-    heroTrees.push({ x: -22, z: -6, h: 14.6, species: "sala" });
-    heroTrees.push({ x: -14, z: -6, h: 14.4, species: "sala" });
+    heroTrees.push({ x: -22, z: -6, h: 28.5, species: "sala", ...treeTraits(rand, true) });
+    heroTrees.push({ x: -14, z: -6, h: 25.0, species: "sala", ...treeTraits(rand, true) });
   }
   if (ov.birthSalaAndTank) {
-    heroTrees.push({ x: -8, z: 12, h: 14.2, species: "sala" });
-    heroTrees.push({ x: -16, z: 15, h: 13.4, species: "sala" });
+    heroTrees.push({ x: -8, z: 12, h: 27.0, species: "sala", ...treeTraits(rand, true) });
+    heroTrees.push({ x: -16, z: 15, h: 22.5, species: "sala", ...treeTraits(rand, true) });
   }
   if (ov.bhaddasalaTree) {
-    heroTrees.push({ x: -12, z: -4, h: 14.4, species: "sala" });
+    heroTrees.push({ x: -12, z: -4, h: 26.5, species: "sala", ...treeTraits(rand, true) });
   }
   if (ov.naleruNimba) {
-    heroTrees.push({ x: -10, z: -8, h: 11.8, species: "nimba" });
+    heroTrees.push({ x: -10, z: -8, h: 18.5, species: "nimba", ...treeTraits(rand, true) });
   }
   if (recipe.archetypeId === "kosala_monastery_park") {
     heroTrees.push(
-      { x: 46, z: 18, h: 13.8, species: "banyan", grand: true },
-      { x: -72, z: -22, h: 12.2, species: "banyan" },
-      { x: -74, z: -4, h: 13.0, species: "sala" },
-      { x: -66, z: 11, h: 9.2, species: "mango" },
-      { x: -42, z: -12, h: 9.5, species: "bamboo" },
-      { x: -58, z: -26, h: 11.8, species: "palmyra" }
+      { x: 46, z: 18, h: 24.0, species: "banyan", grand: true, ...treeTraits(rand, true) },
+      { x: -72, z: -22, h: 17.5, species: "banyan", ...treeTraits(rand) },
+      { x: -74, z: -4, h: 25.5, species: "sala", ...treeTraits(rand) },
+      { x: -66, z: 11, h: 13.5, species: "mango", ...treeTraits(rand) },
+      { x: -42, z: -12, h: 15.8, species: "bamboo", ...treeTraits(rand) },
+      { x: -58, z: -26, h: 23.0, species: "palmyra", ...treeTraits(rand) }
     );
   }
   if (ov.gaggaraCampakaLake) {
@@ -835,7 +868,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
       const cx = -42 + Math.cos(a) * 19.5;
       const cz = 16 + Math.sin(a) * 14.5;
       if (terrainField.getWaterSignedDistance(cx, cz) > 2.2) {
-        heroTrees.push({ x: cx, z: cz, h: 10.6 + rand() * 1.8, species: "campaka" });
+        heroTrees.push({ x: cx, z: cz, h: treeHeightForSpecies("campaka", rand()), species: "campaka", ...treeTraits(rand) });
       }
     }
   }
@@ -862,10 +895,12 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     }
     if (tooClose) continue;
     const species = pickWeightedSpecies(recipe.speciesWeights, rand());
-    heroTrees.push({ x, z, h: treeHeightForSpecies(species, rand()), species });
+    heroTrees.push({ x, z, h: treeHeightForSpecies(species, rand()), species, ...treeTraits(rand) });
   }
   for (const t of heroTrees) {
-    solidColliders.push({ x: t.x, z: t.z, r: t.species === "banyan" || t.species === "pipal" ? 2.1 : t.species === "bamboo" ? 1.5 : 1.05 });
+    const baseCol = t.species === "banyan" || t.species === "pipal" ? 2.0 : t.species === "bamboo" ? 1.45 : 0.95;
+    const gScale = Math.max(0.70, Math.min(1.45, (t.girth ?? 1) * Math.pow(t.h / 12.5, 0.35)));
+    solidColliders.push({ x: t.x, z: t.z, r: baseCol * gScale });
   }
 
   // Fallen logs, vammika mounds & boulders sampled safely per recipe
@@ -970,11 +1005,17 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     if (isNear && nearCount >= nearMax) continue;
     if (!isNear && farCount >= farMax) continue;
     const kind = pickWeightedSpecies(perimWeights, rand());
+    // Scale perimeter archetypes against real species base heights (~10.5m sala, ~8.5m banyan, ~11.4m palm, ~6.4m acacia)
+    const perimBase = { sala: 10.6, banyan: 8.4, palmyra: 11.4, pipal: 9.2, acacia: 6.4, palasa: 7.4 }[kind] || 9.0;
+    const targetH = treeHeightForSpecies(kind, rand());
+    const sY = Math.max(0.55, Math.min(3.35, targetH / perimBase));
+    const sXZ = Math.pow(sY, 0.58) * (0.82 + rand() * 0.36);
     const entry = {
       x,
       y: terrainField.getTerrainHeight(x, z),
       z,
-      scale: 0.86 + rand() * 0.52,
+      scaleXZ: sXZ,
+      scaleY: sY,
       yaw: rand() * Math.PI * 2,
       tint: neutralTints[Math.floor(rand() * neutralTints.length)],
     };
@@ -1127,7 +1168,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
       list.forEach((tr, i) => {
         dummy.position.set(tr.x, tr.y - 0.15, tr.z);
         dummy.rotation.set(0, tr.yaw, 0);
-        dummy.scale.set(tr.scale, tr.scale * (0.9 + (i % 5) * 0.045), tr.scale);
+        dummy.scale.set(tr.scaleXZ, tr.scaleY, tr.scaleXZ);
         dummy.updateMatrix();
         tMesh.setMatrixAt(i, dummy.matrix);
         cMesh.setMatrixAt(i, dummy.matrix);
@@ -1159,22 +1200,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
         rz = c.z + (dz / dist) * c.r;
       }
     }
-    if (!terrainField.isWalkableWaterFord(rx, rz) && recipe.water.mode !== "dry_nullah_or_tanks") {
-      if (terrainField.getRiverSignedDistance(rx, rz) < 1.2) {
-        const edge = terrainField.getWaterCenterX(rz) - terrainField.getWaterHalfWidth(rz) - 1.2;
-        if (rx > edge) rx = edge;
-      }
-    }
-    if (terrainField.tank) {
-      const psd = terrainField.getPondSignedDistance(rx, rz);
-      if (psd < 2.2) {
-        const dx = rx - terrainField.tank.x;
-        const dz = rz - terrainField.tank.z;
-        const len = Math.hypot(dx, dz) || 1;
-        rx += (dx / len) * (2.2 - psd);
-        rz += (dz / len) * (2.2 - psd);
-      }
-    }
+    // Water collision temporarily disabled so the walker can wade freely through rivers & tanks
     return { x: rx, z: rz };
   }
 

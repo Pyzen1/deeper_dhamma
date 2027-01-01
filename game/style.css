@@ -158,20 +158,63 @@ body,
   flex-direction: column;
   align-items: center;
   padding: 5px;
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--teak);
   border: 1px solid var(--gold);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
   backdrop-filter: blur(6px);
 }
 
+.minimap-toolbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 2px 0 4px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(212, 168, 92, 0.24);
+}
+
+.dial-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.dial-btn:hover {
+  background: rgba(68, 52, 34, 0.55);
+  border-color: rgba(232, 196, 116, 0.45);
+}
+
+#compass,
+#pitch-dial {
+  display: block;
+  width: 56px;
+  height: 56px;
+  pointer-events: none;
+}
+
 #minimap {
   display: block;
-  width: 184px;
+  width: 201px;
   height: 184px;
-  border-radius: 6px;
+  border-radius: 0;
   border: 1px solid rgba(212, 168, 92, 0.25);
-  cursor: crosshair;
+  cursor: grab;
+  touch-action: none;
+}
+
+#minimap:active {
+  cursor: grabbing;
 }
 
 .minimap-caption {
@@ -223,8 +266,15 @@ body,
   }
 
   #minimap {
-    width: 124px;
+    width: 136px;
     height: 124px;
+  }
+
+  .dial-btn,
+  #compass,
+  #pitch-dial {
+    width: 44px;
+    height: 44px;
   }
 
   .hint-pill {

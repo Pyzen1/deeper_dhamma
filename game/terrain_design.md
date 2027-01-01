@@ -27,16 +27,18 @@ Unified world-building specification for **Pāṭipada: Footsteps in the Dhamma*
 |               Pāṭipada 3D Terrain Engine (Zero-Build Three.js)             |
 | - terrain.js         : 760x760 seeded heightmap, 3-pair PBR splat, water   |
 | - geology_builder.js : crags, ledges, domes, caves, ghats, springs, walls  |
-| - flora_builder.js   : 10+ hero tree species, 6 perimeter archetypes       |
+| - flora_builder.js   : 11 varied tree species (4.5-38m), 6 archetypes      |
 | - fauna_builder.js   : deer, egrets, cranes, peafowl, elephant, vultures   |
-| - minimap.js         : hillshaded 184x184 interactive topographic minimap  |
-| - renderer.js        : 2048px shadows, dynamic sky/fog, 18-180 iso zoom    |
+| - minimap.js         : north-up 201x184 minimap + compass & pitch dials    |
+| - renderer.js        : 2048px shadows, tonemapped sky/fog, 18-180 zoom     |
 +----------------------------------------------------------------------------+
 ```
 
 ### Key Runtime Guarantees
 - **Deterministic Fixed Maps:** Every location stores a fixed integer seed (`place_id * 7919 + sequence_order * 131`) driving a single `mulberry32` PRNG across relief, rivers, geology, flora, fauna, and perimeter trees (zero runtime `Math.random()`). Shared `noiseTex` (`918273`) and distant tree archetypes (`1041`–`6421`) also use fixed seeds.
-- **Wide Aerial Camera & Minimap:** Isometric zoom spans `18–180` (`8–48` follow) with zoom-scaled fog boost, extended camera/shadow far planes (`860` / `320`), and a cached `184×184` click-to-jump topographic minimap with camera wedge and heading chevron.
+- **Wide Aerial Camera & Fixed North-Up Minimap:** Isometric zoom spans `18–180` (`8–48` follow) with vertical right-drag pitch (`~10.2°` Follow low angle to `60°` overhead, terrain-clearance floor `camGroundY + 1.8`), zoom-scaled fog boost, extended camera/shadow far planes (`860` / `320`), and a cached `201×184` proportional north-up minimap locked 1:1 to playable world edges (`X ∈ [-92, 74]`, `Z ∈ [-74, 78]`, `166×152 m`). Clicking/dragging pans instantaneously (no lerp lag); the square-cornered axis-aligned white view box and 3D camera share exact `MINIMAP_*` clamp constants so both stop flush at the padded border (with zero drag slack when zoomed wider than the map). A slim toolbar above the minimap holds two matching `56×56` (`112×112` backing) dials: a clickable **`N/E/S/W` compass** and a **quarter-circle pitch dial** with degree readout; both smoothly ease back to default along constant-distance circular arcs on click and cancel immediately on manual input.
+- **Tonemapped Sky & Instanced World Shading:** `skyDome` applies `#include <tonemapping_fragment>` and `#include <colorspace_fragment>` with a smoothed horizon ramp (`smoothstep(0.02, 0.85, pow(h, 0.72))`) so distant trees dissolve naturally into the horizon mist instead of appearing as stark white cutouts. Instanced perimeter meshes compute `vWorldPos` and `vWorldNormal` with `instanceMatrix` (`#ifdef USE_INSTANCING`) for accurate world-space dappled sunlight.
+- **Temporary Water Traversal:** River and tank/pond blocks are temporarily disabled in `resolveCollision()` so the walker can wade freely through water during exploration (world bounds and solid object colliders remain active).
 - **WebGL Sampler Safety:** Although 8 Poly Haven CC0 512×512 albedo+normal pairs are cached globally (`getSharedTerrainAssets()`), each built terrain binds only the active archetype's **3 ground pairs (`primary`, `secondary`, `cliff` = 6 samplers)** plus `trailMap` and `noiseForest`, staying well below WebGL's 16-sampler limit.
 - **Clean Disposal Across Switches:** Switching Walk Path stops or biomes disposes per-scene geometries, custom shader materials, and `TrailField` `DataTexture` while reusing immutable textures and the 6 distant perimeter tree archetypes.
 - **World-Space Slope Rock Blending:** Floor shader passes `varying vec3 vWorldNormal;` so steep folded quartzite ridges, Vindhyan ledges, granite domes, and kankar ravine walls blend cleanly into normal-mapped cliff texture without UV stretching.
@@ -89,7 +91,9 @@ Unified world-building specification for **Pāṭipada: Footsteps in the Dhamma*
 - `cracked_arid_earth` (`cracked_red_ground`) — semi-arid Doab & Kuru steppe
 - `cliff_quartzite` (`cliff_side`) — Rajgir quartzite crags & Vindhyan ledges
 
-### 10+ Hero Tree Species (`src/engine/flora_builder.js`)
+### 11 Hero Tree Species (`src/engine/flora_builder.js`) & Real-World Height Ranges
+All hero trees use a skewed multi-aged distribution (`25%` saplings, `55%` mature canopy, `20%` towering emergents) grounded in botanical height ranges (`SPECIES_HEIGHT_RANGES` in `terrain.js`: *Shorea robusta* `7–38 m`, *Ficus benghalensis* `6.5–28 m`, *Ficus religiosa* `6.5–32 m`, *Mangifera indica* `5–26 m`, *D. strictus*/*Bambusa bambos* `6–26 m`, *Borassus flabellifer* `7–30 m`, *Butea monosperma* `4.5–17.5 m`, *Azadirachta indica* `5.5–24 m`, *V. nilotica*/*S. catechu* `4.5–17 m`, *Magnolia champaca* `6.5–36 m`, *Dalbergia sissoo* `6–26 m`) with independent `girth`, `foliage`, and `spread` traits and sublinear allometric trunk/crown scaling (`alloR`, `alloSpan`).
+
 1. `Sāla` (*Shorea robusta*) — straight fluted bole, cream-gold blossom panicles
 2. `Nigrodha` (Banyan) — wide spreading crown, cascading fluted aerial prop-roots
 3. `Assattha` / `Pipal` (*Ficus religiosa*) — pale silver-ash bole, zero prop-roots, fluttering heart leaves

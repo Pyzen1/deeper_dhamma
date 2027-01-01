@@ -5,9 +5,9 @@
  */
 import * as THREE from "three";
 import { GameController } from "./engine/controller.js";
-import { GameRenderer } from "./engine/renderer.js";
+import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/renderer.js";
 import { buildWorldTerrain } from "./engine/terrain.js";
-import { Minimap } from "./engine/minimap.js";
+import { Minimap, renderCompass, renderPitchDial } from "./engine/minimap.js";
 import {
   TERRAIN_ARCHETYPES,
   FLAGSHIP_BIOME_STOPS,
@@ -34,6 +34,10 @@ function boot() {
   const btnCamera = document.getElementById("btn-camera");
   const minimapCanvas = document.getElementById("minimap");
   const minimapLabel = document.getElementById("minimap-label");
+  const btnCompass = document.getElementById("btn-compass");
+  const compassCanvas = document.getElementById("compass");
+  const btnPitch = document.getElementById("btn-pitch");
+  const pitchCanvas = document.getElementById("pitch-dial");
 
   // Populate single selector with the 45 unique actual locations grouped by terrain region
   const regionGroups = new Map();
@@ -86,8 +90,13 @@ function boot() {
   let frameCount = 0;
 
   const minimap = new Minimap(minimapCanvas, {
-    onJump: (wx, wz) => jumpTo(wx, wz),
+    onPan: (wx, wz) => renderer.setCameraFocus(wx, wz),
+    onResetFocus: () => renderer.clearCameraFocus(),
+    onZoom: (d) => renderer.zoom(d),
   });
+
+  btnCompass?.addEventListener("click", () => renderer.resetNorth());
+  btnPitch?.addEventListener("click", () => renderer.resetPitch());
 
   const controller = new GameController(canvas, {
     screenToGround: (x, y) => renderer.screenToGround(x, y),
@@ -96,7 +105,7 @@ function boot() {
       marker.position.set(x, world.getTerrainHeight(x, z) + 0.07, z);
       marker.material.opacity = 0.78;
     },
-    onOrbit: (d) => renderer.orbit(d),
+    onOrbit: (dYaw, dPitch = 0) => renderer.orbit(dYaw, dPitch),
     onZoom: (d) => renderer.zoom(d),
     onToggleCamera: () => {
       const m = renderer.toggleCameraMode();
@@ -138,6 +147,7 @@ function boot() {
   function jumpTo(x, z, opts = {}) {
     if (!world) return;
     controller.clearWalkTarget();
+    renderer.clearCameraFocus();
     const res = world.resolveCollision(x, z);
     walker.position.set(res.x, world.getTerrainHeight(res.x, res.z), res.z);
     if (opts.facingYaw !== undefined) walker.rotation.y = opts.facingYaw;
@@ -169,6 +179,7 @@ function boot() {
     activeRecipe = recipe;
     world = buildWorldTerrain(renderer.scene, recipe);
     renderer.setTerrainMesh(world.terrainMesh);
+    renderer.setTerrainHeightFn(world.getTerrainHeight);
     renderer.setAtmosphereProfile(recipe.atmosphere);
 
     locationSelect.value = recipe.placeSlug;
@@ -219,6 +230,7 @@ function boot() {
     loadLocation,
     loadStop,
     jumpTo,
+    orbit: (yaw) => { renderer.cameraYaw = yaw; },
     getState: () => {
       const p = walker.position;
       return {
@@ -230,7 +242,12 @@ function boot() {
         archetypeId: activeRecipe?.archetypeId ?? "",
         zone: world ? world.getZoneAt(p.x, p.z).id : "",
         cameraMode: renderer.cameraMode,
+        cameraYaw: Number(renderer.cameraYaw.toFixed(3)),
+        cameraPitchDeg: Number(THREE.MathUtils.radToDeg(renderer.cameraPitch).toFixed(1)),
         isoDistance: Number(renderer.isoDistance.toFixed(1)),
+        cameraFocus: renderer.cameraFocus
+          ? { x: Number(renderer.cameraFocus.x.toFixed(2)), z: Number(renderer.cameraFocus.z.toFixed(2)) }
+          : null,
         timeOfDay: Number(timeOfDay.toFixed(2)),
         x: Number(p.x.toFixed(2)),
         y: Number(p.y.toFixed(3)),
@@ -266,6 +283,7 @@ function boot() {
 
     const move = controller.getMovementInput(renderer.cameraYaw, walker.position.x, walker.position.z);
     if (Math.abs(move.dx) > 0.01 || Math.abs(move.dz) > 0.01) {
+      renderer.clearCameraFocus();
       const speed = move.fast ? 15.0 : 8.5;
       const res = world.resolveCollision(
         walker.position.x + move.dx * speed * dt,
@@ -290,7 +308,15 @@ function boot() {
     world.update(elapsed, Math.min(1.05, baseContrast));
     renderer.update(dt, walker.position, walker.rotation.y, timeOfDay, zInfo.id, false);
     renderer.render();
-    minimap.render(walker.position, walker.rotation.y, renderer.cameraYaw, controller.walkTarget);
+    minimap.render(
+      walker.position,
+      walker.rotation.y,
+      controller.walkTarget,
+      renderer.cameraFocus,
+      renderer.getGroundViewRect()
+    );
+    renderCompass(compassCanvas, renderer.cameraYaw);
+    renderPitchDial(pitchCanvas, renderer.cameraPitch, renderer.getDefaultPitch(), MIN_CAMERA_PITCH, MAX_CAMERA_PITCH);
   }
 
   requestAnimationFrame(tick);

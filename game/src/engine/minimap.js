@@ -1,14 +1,18 @@
 /**
- * Illustrated topographic minimap for Pāṭipada's 760x760 Ancient India world.
- * Bakes elevation hillshade, water/fords, ochre paths, and hero tree canopies once
- * per loaded location into an offscreen canvas; draws live walker arrow, camera wedge,
- * and landmark markers every frame.
+ * Fixed north-up proportional topographic minimap for Pāṭipada:
+ *   - Calm non-spinning atlas locked 1:1 to playable world bounds (166 x 152 m)
+ *   - Crisp square-cornered upright white camera view box clamped to map edges
+ *   - External toolbar compass (circle + radial camera-heading line + N/E/S/W)
  */
 
-export const MINIMAP_MIN_X = -112;
-export const MINIMAP_MAX_X = 96;
-export const MINIMAP_MIN_Z = -96;
-export const MINIMAP_MAX_Z = 100;
+// Canonical playable world edges: minimap frame = exact world boundary (166 x 152 m)
+export const MINIMAP_MIN_X = -92;
+export const MINIMAP_MAX_X = 74;
+export const MINIMAP_MIN_Z = -74;
+export const MINIMAP_MAX_Z = 78;
+export const MINIMAP_VIEW_PAD = 1.5;
+export const MINIMAP_WIDTH = 201;
+export const MINIMAP_HEIGHT = 184;
 
 function hexToRgb(hex, fallback = [140, 120, 90]) {
   if (!hex || typeof hex !== "string") return fallback;
@@ -45,46 +49,101 @@ export class Minimap {
   /**
    * @param {HTMLCanvasElement} canvas
    * @param {object} callbacks
-   * @param {(wx:number, wz:number)=>void} callbacks.onJump
+   * @param {(wx:number, wz:number)=>void} [callbacks.onPan]
+   * @param {()=>void} [callbacks.onResetFocus]
+   * @param {(deltaZoom:number)=>void} [callbacks.onZoom]
    */
-  constructor(canvas, { onJump } = {}) {
+  constructor(canvas, { onPan, onResetFocus, onZoom } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
-    this.onJump = onJump;
-    this.res = canvas.width;
+    this.onPan = onPan;
+    this.onResetFocus = onResetFocus;
+    this.onZoom = onZoom;
+    this.width = canvas.width;
+    this.height = canvas.height;
     this.baseCanvas = document.createElement("canvas");
-    this.baseCanvas.width = this.res;
-    this.baseCanvas.height = this.res;
+    this.baseCanvas.width = this.width;
+    this.baseCanvas.height = this.height;
     this.baseCtx = this.baseCanvas.getContext("2d");
     this.zones = [];
+    this.dragging = false;
 
-    this._onClick = (e) => {
-      if (!this.onJump) return;
+    const eventToCanvasPx = (e) => {
       const rect = this.canvas.getBoundingClientRect();
-      const u = (e.clientX - rect.left) / rect.width;
-      const v = (e.clientY - rect.top) / rect.height;
-      const wx = MINIMAP_MIN_X + u * (MINIMAP_MAX_X - MINIMAP_MIN_X);
-      const wz = MINIMAP_MIN_Z + v * (MINIMAP_MAX_Z - MINIMAP_MIN_Z);
-      this.onJump(wx, wz);
+      return [
+        ((e.clientX - rect.left) / rect.width) * this.width,
+        ((e.clientY - rect.top) / rect.height) * this.height,
+      ];
     };
-    this.canvas.addEventListener("click", this._onClick);
+
+    const pxToWorld = (mx, my) => {
+      const u = Math.max(0, Math.min(1, mx / this.width));
+      const v = Math.max(0, Math.min(1, my / this.height));
+      return [
+        MINIMAP_MIN_X + u * (MINIMAP_MAX_X - MINIMAP_MIN_X),
+        MINIMAP_MIN_Z + v * (MINIMAP_MAX_Z - MINIMAP_MIN_Z),
+      ];
+    };
+
+    this._onPointerDown = (e) => {
+      if (e.button !== 0 && e.pointerType !== "touch") return;
+      e.preventDefault();
+      e.stopPropagation();
+      const [mx, my] = eventToCanvasPx(e);
+      this.dragging = true;
+      this.canvas.setPointerCapture?.(e.pointerId);
+      const [wx, wz] = pxToWorld(mx, my);
+      this.onPan?.(wx, wz);
+    };
+    this._onPointerMove = (e) => {
+      if (!this.dragging) {
+        this.canvas.style.cursor = "grab";
+        return;
+      }
+      e.preventDefault();
+      const [mx, my] = eventToCanvasPx(e);
+      const [wx, wz] = pxToWorld(mx, my);
+      this.onPan?.(wx, wz);
+    };
+    this._onPointerUp = (e) => {
+      if (!this.dragging) return;
+      this.dragging = false;
+      this.canvas.releasePointerCapture?.(e.pointerId);
+    };
+    this._onDoubleClick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.onResetFocus?.();
+    };
+    this._onWheel = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.onZoom?.(e.deltaY * 0.02);
+    };
+
+    this.canvas.addEventListener("pointerdown", this._onPointerDown);
+    this.canvas.addEventListener("pointermove", this._onPointerMove);
+    this.canvas.addEventListener("pointerup", this._onPointerUp);
+    this.canvas.addEventListener("pointercancel", this._onPointerUp);
+    this.canvas.addEventListener("dblclick", this._onDoubleClick);
+    this.canvas.addEventListener("wheel", this._onWheel, { passive: false });
   }
 
   worldToPx(wx, wz) {
     const u = (wx - MINIMAP_MIN_X) / (MINIMAP_MAX_X - MINIMAP_MIN_X);
     const v = (wz - MINIMAP_MIN_Z) / (MINIMAP_MAX_Z - MINIMAP_MIN_Z);
-    return [u * this.res, v * this.res];
+    return [u * this.width, v * this.height];
   }
 
   /**
-   * Bakes the static topographic map for the newly loaded location.
+   * Bakes the static north-up topographic map matching exact playable world edges.
    * @param {object} data
    */
   bake(data) {
     const { recipe, terrainField, trailField, heroTrees } = data;
     this.zones = recipe?.zones || [];
-    const w = this.res;
-    const h = this.res;
+    const w = this.width;
+    const h = this.height;
     const img = this.baseCtx.createImageData(w, h);
     const px = img.data;
 
@@ -117,7 +176,6 @@ export class Minimap {
         const dx = (yE - y) / 1.6;
         const dz = (yS - y) / 1.6;
         const slope = 1.0 - 1.0 / Math.sqrt(1.0 + dx * dx + dz * dz);
-        // Subtle NW directional hillshade
         const shade = Math.max(0.62, Math.min(1.24, 1.0 - dx * 0.42 - dz * 0.36));
 
         const rsd = terrainField.getRiverSignedDistance(wx, wz);
@@ -135,7 +193,7 @@ export class Minimap {
           const coverT = Math.max(0, Math.min(1, trailField.get(wx, wz, 2) * (1.0 - aridity * 0.55)));
           rgb = mixRgb(soilA, soilB, coverT * 0.85);
           const shoreT = 1.0 - Math.max(0, Math.min(1, (y - wl + 0.1) / 0.72));
-          if (!isDryNullah && rsd < 14 || psd < 8) {
+          if ((!isDryNullah && rsd < 14) || psd < 8) {
             rgb = mixRgb(rgb, shore, shoreT * 0.72);
           }
           const pathMask = trailField.get(wx, wz, 0);
@@ -159,19 +217,11 @@ export class Minimap {
     }
     this.baseCtx.putImageData(img, 0, 0);
 
-    // Subtle walkable boundary frame (X: -92..74, Z: -74..78)
-    const [bx0, bz0] = this.worldToPx(-92, -74);
-    const [bx1, bz1] = this.worldToPx(74, 78);
-    this.baseCtx.strokeStyle = "rgba(232, 198, 128, 0.34)";
-    this.baseCtx.lineWidth = 1;
-    this.baseCtx.setLineDash([4, 3]);
-    this.baseCtx.strokeRect(bx0, bz0, bx1 - bx0, bz1 - bz0);
-    this.baseCtx.setLineDash([]);
-
-    // Hero tree canopy dots
+    // Hero tree canopy dots scaled subtly by tree height & spread
     for (const t of heroTrees || []) {
       const [tx, ty] = this.worldToPx(t.x, t.z);
-      const r = t.species === "banyan" || t.species === "pipal" ? 3.2 : 2.1;
+      const baseR = t.species === "banyan" || t.species === "pipal" ? 3.0 : 1.95;
+      const r = Math.max(1.2, Math.min(5.0, baseR * Math.pow(t.h / 13.0, 0.55) * (0.78 + (t.spread ?? 1) * 0.22)));
       this.baseCtx.fillStyle = speciesDotColor(t.species);
       this.baseCtx.beginPath();
       this.baseCtx.arc(tx, ty, r, 0, Math.PI * 2);
@@ -192,13 +242,14 @@ export class Minimap {
   }
 
   /**
-   * Renders dynamic player arrow & camera view wedge over the cached map.
+   * Renders the calm north-up map, upright white view box, and walker chevron.
    * @param {{x:number, z:number}} pos
    * @param {number} facingYaw
-   * @param {number} cameraYaw
    * @param {{x:number, z:number}|null} walkTarget
+   * @param {{x:number, z:number}|null} cameraFocus
+   * @param {{cx:number, cz:number, halfW:number, halfH:number}|null} viewRect
    */
-  render(pos, facingYaw, cameraYaw, walkTarget = null) {
+  render(pos, facingYaw, walkTarget = null, cameraFocus = null, viewRect = null) {
     const ctx = this.ctx;
     ctx.drawImage(this.baseCanvas, 0, 0);
 
@@ -213,17 +264,44 @@ export class Minimap {
     }
 
     const [px, py] = this.worldToPx(pos.x, pos.z);
+    const [fx, fy] = cameraFocus ? this.worldToPx(cameraFocus.x, cameraFocus.z) : [px, py];
 
-    // Subtle camera forward look wedge
-    const lookAngle = Math.atan2(-Math.cos(cameraYaw), -Math.sin(cameraYaw));
-    ctx.fillStyle = "rgba(255, 232, 178, 0.16)";
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.arc(px, py, 20, lookAngle - 0.42, lookAngle + 0.42);
-    ctx.closePath();
-    ctx.fill();
+    // Subtle dashed tether when camera view box is panned away from character
+    if (cameraFocus) {
+      ctx.strokeStyle = "rgba(255, 240, 198, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(fx, fy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
-    // Saffron-gold walker chevron pointing along facingYaw
+    // Crisp axis-aligned square-cornered white view box clamped to minimap edges
+    if (viewRect) {
+      const [x0, y0] = this.worldToPx(viewRect.cx - viewRect.halfW, viewRect.cz - viewRect.halfH);
+      const [x1, y1] = this.worldToPx(viewRect.cx + viewRect.halfW, viewRect.cz + viewRect.halfH);
+      const pad = MINIMAP_VIEW_PAD;
+      const rw = Math.min(this.width - pad * 2, Math.max(6, x1 - x0));
+      const rh = Math.min(this.height - pad * 2, Math.max(6, y1 - y0));
+      const bx = Math.max(pad, Math.min(this.width - pad - rw, x0));
+      const by = Math.max(pad, Math.min(this.height - pad - rh, y0));
+
+      ctx.save();
+      ctx.lineJoin = "miter";
+      ctx.fillStyle = "rgba(255, 250, 232, 0.07)";
+      ctx.fillRect(bx, by, rw, rh);
+      ctx.strokeStyle = "rgba(12, 9, 6, 0.62)";
+      ctx.lineWidth = 3.6;
+      ctx.strokeRect(bx, by, rw, rh);
+      ctx.strokeStyle = "rgba(255, 251, 238, 0.96)";
+      ctx.lineWidth = 1.9;
+      ctx.strokeRect(bx, by, rw, rh);
+      ctx.restore();
+    }
+
+    // Saffron-gold walker chevron pointing along true world facingYaw
     const heading = Math.atan2(Math.cos(facingYaw), Math.sin(facingYaw));
     ctx.save();
     ctx.translate(px, py);
@@ -240,16 +318,164 @@ export class Minimap {
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-
-    // Tiny compass N indicator
-    ctx.fillStyle = "rgba(20, 15, 10, 0.72)";
-    ctx.beginPath();
-    ctx.arc(this.res * 0.5, 10, 7.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#e8c474";
-    ctx.font = "bold 9px Georgia, serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("N", this.res * 0.5, 10.5);
   }
+}
+
+/**
+ * Renders the external toolbar compass: circle with N/E/S/W cardinal references
+ * and a radial line pointing in the live camera forward direction.
+ * @param {HTMLCanvasElement} canvas
+ * @param {number} cameraYaw
+ */
+export function renderCompass(canvas, cameraYaw) {
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width;
+  const h = canvas.height;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const r = Math.min(w, h) * 0.22;
+  const labelDist = r + w * 0.14;
+
+  const normYaw = Math.abs(Math.atan2(Math.sin(cameraYaw), Math.cos(cameraYaw)));
+  const isNorth = normYaw < 0.04;
+  const lookAngle = Math.atan2(-Math.cos(cameraYaw), -Math.sin(cameraYaw));
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Dial fill & rim
+  ctx.save();
+  ctx.fillStyle = isNorth ? "rgba(20, 15, 10, 0.85)" : "rgba(76, 50, 20, 0.9)";
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = isNorth ? "rgba(232, 196, 116, 0.6)" : "#f6dfa4";
+  ctx.lineWidth = w * 0.028;
+  ctx.stroke();
+
+  // Subtle cardinal ticks inside the circle
+  ctx.strokeStyle = "rgba(232, 196, 116, 0.42)";
+  ctx.lineWidth = w * 0.02;
+  for (const a of [0, Math.PI * 0.5, Math.PI]) {
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r - w * 0.055), cy + Math.sin(a) * (r - w * 0.055));
+    ctx.lineTo(cx + Math.cos(a) * (r - w * 0.01), cy + Math.sin(a) * (r - w * 0.01));
+    ctx.stroke();
+  }
+  // Highlighted North tick at 12 o'clock
+  ctx.strokeStyle = "#f2a03d";
+  ctx.lineWidth = w * 0.03;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r + w * 0.072);
+  ctx.lineTo(cx, cy - r + w * 0.01);
+  ctx.stroke();
+
+  // Radial heading line from center toward camera forward direction
+  const lineLen = r - w * 0.04;
+  ctx.strokeStyle = isNorth ? "#f6e4bc" : "#fff7e4";
+  ctx.lineWidth = w * 0.04;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(lookAngle) * lineLen, cy + Math.sin(lookAngle) * lineLen);
+  ctx.stroke();
+
+  // Center pivot dot
+  ctx.fillStyle = isNorth ? "#e8c474" : "#f2a03d";
+  ctx.beginPath();
+  ctx.arc(cx, cy, w * 0.04, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Larger cardinal direction labels around the dial (uniform size, weight, and color)
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `700 ${Math.round(w * 0.21)}px Georgia, serif`;
+  ctx.fillStyle = isNorth ? "#f2a03d" : "#ffd28a";
+  ctx.fillText("N", cx, cy - labelDist);
+  ctx.fillText("E", cx + labelDist, cy + 0.5);
+  ctx.fillText("S", cx, cy + labelDist + 0.5);
+  ctx.fillText("W", cx - labelDist, cy + 0.5);
+  ctx.restore();
+}
+
+/**
+ * Renders the external toolbar pitch indicator matching the compass style:
+ * a crisp quarter-circle wedge (0°..90°) with allowed-range arc, default tick,
+ * live radial elevation arm, and a large degree readout underneath.
+ * @param {HTMLCanvasElement} canvas
+ * @param {number} pitchRad
+ * @param {number} defaultPitchRad
+ * @param {number} minPitchRad
+ * @param {number} maxPitchRad
+ */
+export function renderPitchDial(canvas, pitchRad, defaultPitchRad, minPitchRad, maxPitchRad) {
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width;
+  const h = canvas.height;
+  const cx = w * 0.5;
+
+  const isDefault = Math.abs(pitchRad - defaultPitchRad) < 0.01;
+  ctx.clearRect(0, 0, w, h);
+
+  // Quarter-circle wedge centered horizontally above the large degree readout
+  const qr = Math.min(w, h) * 0.44;
+  const ax = cx - qr * 0.48;
+  const ay = h * 0.58;
+
+  ctx.save();
+  ctx.fillStyle = isDefault ? "rgba(20, 15, 10, 0.85)" : "rgba(76, 50, 20, 0.9)";
+  ctx.beginPath();
+  ctx.moveTo(ax, ay);
+  ctx.lineTo(ax + qr, ay);
+  ctx.arc(ax, ay, qr, 0, -Math.PI * 0.5, true);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = isDefault ? "rgba(232, 196, 116, 0.6)" : "#f6dfa4";
+  ctx.lineWidth = w * 0.028;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+
+  // Subtle highlight showing allowed pitch range [minPitchRad, maxPitchRad] along rim
+  ctx.strokeStyle = "rgba(242, 160, 61, 0.42)";
+  ctx.lineWidth = w * 0.036;
+  ctx.beginPath();
+  ctx.arc(ax, ay, qr - w * 0.022, -maxPitchRad, -minPitchRad, false);
+  ctx.stroke();
+
+  // Amber tick marking default pitch angle along the rim
+  const defR0 = qr * 0.72;
+  const defR1 = qr * 1.02;
+  ctx.strokeStyle = "#f2a03d";
+  ctx.lineWidth = w * 0.032;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(ax + Math.cos(-defaultPitchRad) * defR0, ay + Math.sin(-defaultPitchRad) * defR0);
+  ctx.lineTo(ax + Math.cos(-defaultPitchRad) * defR1, ay + Math.sin(-defaultPitchRad) * defR1);
+  ctx.stroke();
+
+  // Live pitch radial arm
+  const armLen = qr * 0.92;
+  ctx.strokeStyle = isDefault ? "#f6e4bc" : "#fff7e4";
+  ctx.lineWidth = w * 0.042;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(ax, ay);
+  ctx.lineTo(ax + Math.cos(-pitchRad) * armLen, ay + Math.sin(-pitchRad) * armLen);
+  ctx.stroke();
+
+  // Pivot dot
+  ctx.fillStyle = isDefault ? "#e8c474" : "#f2a03d";
+  ctx.beginPath();
+  ctx.arc(ax, ay, w * 0.04, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Large degree readout underneath, matching compass font size/weight/color
+  const deg = Math.round((pitchRad * 180) / Math.PI);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `700 ${Math.round(w * 0.24)}px Georgia, serif`;
+  ctx.fillStyle = isDefault ? "#f2a03d" : "#ffd28a";
+  ctx.fillText(`${deg}°`, cx, h * 0.8);
+  ctx.restore();
 }

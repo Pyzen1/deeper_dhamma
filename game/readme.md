@@ -22,12 +22,12 @@ game/
 │   ├── main.js                       # Boot, URL deep-links (?location=), walker, minimap
 │   ├── data/walk_path_recipes.js     # Generated 45 unique locations (8 terrain archetypes)
 │   └── engine/
-│       ├── controller.js             # WASD/Arrows, click-to-walk, orbit, zoom, C
-│       ├── minimap.js                # Hillshaded 184x184 interactive minimap (click to jump)
-│       ├── renderer.js               # 2048px shadows, dynamic sky/fog, 18-180 iso zoom
-│       ├── terrain.js                # 760x760 seeded heightmap, slope & water shaders
+│       ├── controller.js             # WASD/Arrows, click-to-walk, yaw+pitch orbit, zoom, C
+│       ├── minimap.js                # Fixed north-up 201x184 minimap (166x152m) + compass/pitch dials
+│       ├── renderer.js               # 2048px shadows, tonemapped sky/fog, 18-180 iso zoom, smooth reset
+│       ├── terrain.js                # 760x760 seeded heightmap, real-world tree heights, shaders
 │       ├── geology_builder.js        # Crags, ledges, domes, caves, ghats, hot springs
-│       ├── flora_builder.js          # 10+ tree species, 6 perimeter archetypes, understory
+│       ├── flora_builder.js          # 11 varied tree species (4.5-38m), 6 perimeter archetypes
 │       └── fauna_builder.js          # Deer, egrets, Sarus cranes, peafowl, elephant, vultures
 └── tools/
     ├── gen_textures.py               # Downloads & encodes 8 CC0 Poly Haven WebP pairs
@@ -41,12 +41,16 @@ game/
 | :--- | :--- |
 | Walk | `WASD` / `Arrow Keys` or Left-Click ground |
 | Faster glide | Hold `Shift` |
-| Orbit camera | Right-drag or `Q` / `E` |
+| Orbit & tilt camera | Right-drag (yaw left/right, pitch `10.2°–60°` up/down) or `Q` / `E` |
 | Zoom | Mouse wheel (`18–180` iso, `8–48` follow) |
 | Toggle camera (`Iso` / `Follow`) | `C` or top-right button |
 | Switch location | Top-left **Location** dropdown (45 unique locations grouped by terrain region) |
-| Jump local landmark | Right-panel dynamic landmark chips or click minimap |
+| Jump local landmark | Right-panel dynamic landmark chips |
+| Pan / scout camera | Click or click+drag on minimap (instant, clamped to world edges; double-click to re-center) |
+| Reset heading / pitch | Click the `56×56` **compass** (smoothly rotates to North) or **pitch dial** above minimap |
 | Scrub sun arc | Top-left **Time of Day** slider (`Dawn` → `Dusk`) |
+
+> Note: Water collision is temporarily disabled in `src/engine/terrain.js` (`resolveCollision`) so the walker can wade freely through rivers and tanks while inspecting terrain.
 
 URL deep-links are supported: `?location=uruvela`, `?location=rajagaha`, or `?location=kusinara`.
 
