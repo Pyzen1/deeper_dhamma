@@ -206,19 +206,24 @@ export function createWoodlandShaderApplier(sharedUniforms, { secondaryPair, cli
         );
       }
 
-      if (kind === "floor" || kind === "water" || kind === "flora" || kind === "rock" || kind === "bark") {
+      if (kind === "floor" || kind === "water" || kind === "flora" || kind === "rock" || kind === "bark" || kind === "arch") {
+        const dMul = kind === "rock" ? "1.45" : kind === "arch" ? "1.38" : "1.22";
+        const iMul = kind === "bark" || kind === "rock" ? "1.28" : kind === "arch" ? "1.56" : "0.78";
+        const sunMix = kind === "arch"
+          ? "mix(vec3(1.0), woodlandSunlight(vWorldPos), 0.30)"
+          : "woodlandSunlight(vWorldPos)";
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <lights_fragment_end>",
           `
           #include <lights_fragment_end>
-          reflectedLight.directDiffuse *= ${kind === "rock" ? "1.45" : "1.22"};
-          reflectedLight.indirectDiffuse *= ${kind === "bark" || kind === "rock" ? "1.28" : "0.78"};
+          reflectedLight.directDiffuse *= ${dMul};
+          reflectedLight.indirectDiffuse *= ${iMul};
           `
         );
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <opaque_fragment>",
           `
-          outgoingLight *= woodlandSunlight(vWorldPos);
+          outgoingLight *= ${sunMix};
           #include <opaque_fragment>
           `
         );

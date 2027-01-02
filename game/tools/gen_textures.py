@@ -1,15 +1,23 @@
 """
-Downloads 8 verified official Poly Haven CC0 1K albedo + OpenGL normal map pairs
+Downloads 13 verified official Poly Haven CC0 1K albedo + OpenGL normal map pairs
 and saves crisp Lanczos-resized 512x512 WebP textures into game/assets/textures/:
 
-  - ochre_earth(.webp/_n.webp)        <- forest_ground_04 (CC0)
-  - meadow_duff(.webp/_n.webp)        <- forest_leaves_02 (CC0)
-  - bark_sal(.webp/_n.webp)           <- bark_brown_02 (CC0)
-  - mossy_rock(.webp/_n.webp)         <- mossy_rock (CC0)
-  - river_sand(.webp/_n.webp)         <- aerial_sand (CC0)
-  - ganges_pebbles(.webp/_n.webp)     <- ganges_river_pebbles (CC0)
-  - cracked_arid_earth(.webp/_n.webp) <- cracked_red_ground (CC0)
-  - cliff_quartzite(.webp/_n.webp)    <- cliff_side (CC0)
+  Terrain (8):
+    - ochre_earth(.webp/_n.webp)        <- forest_ground_04 (CC0)
+    - meadow_duff(.webp/_n.webp)        <- forest_leaves_02 (CC0)
+    - bark_sal(.webp/_n.webp)           <- bark_brown_02 (CC0)
+    - mossy_rock(.webp/_n.webp)         <- mossy_rock (CC0)
+    - river_sand(.webp/_n.webp)         <- aerial_sand (CC0)
+    - ganges_pebbles(.webp/_n.webp)     <- ganges_river_pebbles (CC0)
+    - cracked_arid_earth(.webp/_n.webp) <- cracked_red_ground (CC0)
+    - cliff_quartzite(.webp/_n.webp)    <- cliff_side (CC0)
+
+  Architecture (5):
+    - clay_plaster(.webp/_n.webp)       <- clay_plaster (CC0)
+    - ancient_brick(.webp/_n.webp)      <- castle_brick_02_red (CC0)
+    - thatch_reed(.webp/_n.webp)        <- reed_roof_04 (CC0)
+    - terracotta_tile(.webp/_n.webp)    <- clay_roof_tiles_02 (CC0)
+    - teak_timber(.webp/_n.webp)        <- rough_wood (CC0)
 """
 
 from io import BytesIO
@@ -71,6 +79,36 @@ ASSETS = [
         "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/cliff_side/cliff_side_nor_gl_1k.jpg",
         "cliff_side",
     ),
+    (
+        "clay_plaster",
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_plaster/clay_plaster_diff_1k.jpg",
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_plaster/clay_plaster_nor_gl_1k.jpg",
+        "clay_plaster",
+    ),
+    (
+        "ancient_brick",
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/castle_brick_02_red/castle_brick_02_red_diff_1k.jpg",
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/castle_brick_02_red/castle_brick_02_red_nor_gl_1k.jpg",
+        "castle_brick_02_red",
+    ),
+    (
+        "thatch_reed",
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/reed_roof_04/reed_roof_04_diff_1k.jpg",
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/reed_roof_04/reed_roof_04_nor_gl_1k.jpg",
+        "reed_roof_04",
+    ),
+    (
+        "terracotta_tile",
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_roof_tiles_02/clay_roof_tiles_02_diff_1k.jpg",
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_roof_tiles_02/clay_roof_tiles_02_nor_gl_1k.jpg",
+        "clay_roof_tiles_02",
+    ),
+    (
+        "teak_timber",
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rough_wood/rough_wood_diff_1k.jpg",
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rough_wood/rough_wood_nor_gl_1k.jpg",
+        "rough_wood",
+    ),
 ]
 
 
@@ -85,7 +123,7 @@ def fetch_and_save(url: str, dest: Path, quality: int) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Download and encode 8 CC0 Poly Haven WebP albedo + normal texture pairs."
+        description="Download and encode 13 CC0 Poly Haven WebP albedo + normal texture pairs."
     )
     parser.add_argument(
         "-r", "--run",

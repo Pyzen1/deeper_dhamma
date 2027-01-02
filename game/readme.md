@@ -4,7 +4,8 @@ Browser-native, zero-build Three.js (`r170`) 3D terrain and ecology explorer for
 
 ## Documents
 
-- [terrain_design.md](terrain_design.md) — Procedural data pipeline, 8 physiographic terrain archetypes, 8 CC0 PBR texture pairs, 10+ tree species, geology builders, and fauna catalog.
+- [terrain_design.md](terrain_design.md) — Procedural data pipeline, 8 physiographic terrain archetypes, 8 CC0 terrain PBR texture pairs, 10+ tree species, geology builders, and fauna catalog.
+- [settlement_design.md](settlement_design.md) — 5th-century BCE Mahājanapada archaeology, Sāñcī/Bhārhut carpentry prototypes, settlement tiers for all 45 locations, modular architecture catalog, and 5 architectural PBR pairs.
 - [game_design.md](game_design.md) — Full game concept, Scenario 1, mind-state mechanics, and canonical references.
 - [local_assets/ref_ants_of_empire/notes.md](local_assets/ref_ants_of_empire/notes.md) — Archived reference notes from *Ants of Empire* (stored in gitignored `local_assets/`).
 
@@ -18,11 +19,12 @@ game/
 ├── style.css                         # Translucent teak & antique-gold HUD theme
 ├── makefile                          # help, run, textures, recipes, avatars, inspect
 ├── terrain_design.md                 # Multi-biome Ancient India terrain spec
+├── settlement_design.md              # 5th-c BCE towns, cities & monastic architecture spec
 ├── local_assets/                     # Gitignored non-tracked reference & cache assets (mh_cc0_cache, refs)
 ├── assets/
 │   ├── data/poses.json               # External definitions for all 9 canonical monastic postures
 │   ├── models/                       # Exported MakeHuman CC0 SkinnedMesh binaries + avatars.json
-│   └── textures/                     # 8 CC0 Poly Haven 512x512 albedo + normal pairs
+│   └── textures/                     # 13 CC0 Poly Haven 512x512 albedo + normal pairs (8 terrain + 5 arch)
 ├── vendor/three/                     # Self-hosted Three.js r170 module
 ├── src/
 │   ├── main.js                       # Terrain View boot, URL deep-links, minimap & debug hook
@@ -39,6 +41,7 @@ game/
 │       ├── minimap.js                # Fixed north-up 201x184 minimap (166x152m) + compass/pitch dials
 │       ├── renderer.js               # 2048px shadows, sky/fog, 0.55-180 zoom, -5..85 pitch, dispose
 │       ├── geology_builder.js        # Crags, ledges, domes, caves, ghats, hot springs
+│       ├── architecture/             # 5th-c BCE cities, monasteries, huts, stalls, wells, carts
 │       ├── fauna_builder.js          # Shared-geometry deer, egrets, Sarus cranes, peafowl, elephant, vultures
 │       ├── avatar/                   # SkinnedMesh rig, required poses.json, breath overlay, drape, rice bowl
 │       ├── flora/                    # 11 hero trees (parameterized broadleaf), 6 archetypes, understory
@@ -49,8 +52,8 @@ game/
     ├── build_avatars.py              # CLI wrapper for avatar_pipeline/ (-r/--run, --blender-exe)
     ├── avatar_pipeline/              # Modular MakeHuman CC0 + Blender 5.2 builder (math/mh/rig/cloth/ao)
     ├── dev_server.py                 # Local dev server with POST /api/save_poses for Pose Studio (-r/--run)
-    ├── gen_textures.py               # Downloads & encodes 8 CC0 Poly Haven WebP pairs (-r/--run)
-    ├── terrain_archetypes.json       # Declarative 8-biome config & 45 place -> archetype mappings
+    ├── gen_textures.py               # Downloads & encodes 13 CC0 Poly Haven WebP pairs (-r/--run)
+    ├── terrain_archetypes.json       # Declarative 8-biome config & 45 place -> archetype/settlement maps
     ├── export_walk_path_terrain.py   # Exports buddha_map.db -> deduplicated walk_path_recipes.js (-r/--run)
     └── inspect_views.py              # Headless Chrome verifier (-r/--run, --chrome / CHROME_EXE)
 ```
@@ -92,8 +95,8 @@ cd C:\dev\deeper_dhamma\game
 python tools/dev_server.py --run  # Serve at http://127.0.0.1:34270/ with direct Pose Studio saving
 make run                          # Serve at http://127.0.0.1:34270/ via dev_server.py (with Pose Studio save)
 make avatars                      # Rebuild MakeHuman CC0 SkinnedMesh binaries via Blender 5.2
-make textures                     # Regenerate 8 seamless 512x512 CC0 WebP albedo + normal pairs
+make textures                     # Regenerate 13 seamless 512x512 CC0 WebP albedo + normal pairs
 make recipes                      # Re-export 65 Walk Path recipes from databases/buddha_map.db
-make inspect                      # Capture 8 biome PNGs + 18 avatar close-ups + leak & Pose Studio checks
+make inspect                      # Capture 8 biome + 6 arch + 18 avatar PNGs, leak & Pose Studio checks
 make test                         # Run pytest suite for game/tools and asset integrity
 ```

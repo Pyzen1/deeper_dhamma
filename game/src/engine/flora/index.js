@@ -30,6 +30,7 @@ export function buildBotanicalWorld({
   recipe,
   terrainField,
   trailField,
+  settlementLayout,
   getTerrainHeight,
   getRiverCenterX,
   getRiverHalfWidth,
@@ -138,6 +139,7 @@ export function buildBotanicalWorld({
     if (hasPond && getPondSignedDistance(x, z) < minWater) return false;
     if (trailField.get(x, z, 0) > maxPath) return false;
     if (terrainField && terrainField.getSlope(x, z) > 0.34) return false;
+    if (settlementLayout && settlementLayout.isBlocked(x, z, 0.35, true)) return false;
     return true;
   };
 

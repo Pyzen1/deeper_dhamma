@@ -805,6 +805,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.4281,
     "suttaCount": 0,
     "archetypeId": "magadha_quartzite_hills",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": null,
     "zones": [
       {
@@ -863,6 +867,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 83.1,
     "suttaCount": 0,
     "archetypeId": "malla_sal_river_ford",
+    "settlement": {
+      "tier": "wilderness",
+      "arama": false
+    },
     "river": {
       "slug": "aciravati",
       "paliName": "Aciravatī",
@@ -928,6 +936,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 83.45,
     "suttaCount": 3,
     "archetypeId": "malla_sal_river_ford",
+    "settlement": {
+      "tier": "gama",
+      "arama": true
+    },
     "river": {
       "slug": "aciravati",
       "paliName": "Aciravatī",
@@ -998,6 +1010,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.125,
     "suttaCount": 3,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -1063,6 +1079,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.0047,
     "suttaCount": 1,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -1128,6 +1148,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 84.2988,
     "suttaCount": 1,
     "archetypeId": "malla_sal_river_ford",
+    "settlement": {
+      "tier": "nigama",
+      "arama": true
+    },
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -1193,6 +1217,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 83.0062,
     "suttaCount": 31,
     "archetypeId": "middle_ganga_kankar_bluff",
+    "settlement": {
+      "tier": "mahanagara",
+      "arama": true
+    },
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -1263,6 +1291,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 87.005,
     "suttaCount": 9,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "mahanagara",
+      "arama": true
+    },
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -1334,6 +1366,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 81.8808,
     "suttaCount": 2,
     "archetypeId": "middle_ganga_kankar_bluff",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -1399,6 +1435,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.4,
     "suttaCount": 2,
     "archetypeId": "magadha_quartzite_hills",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": null,
     "zones": [
       {
@@ -1457,6 +1497,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.01,
     "suttaCount": 5,
     "archetypeId": "uruvela_braided_sandbank",
+    "settlement": {
+      "tier": "nigama",
+      "arama": false
+    },
     "river": {
       "slug": "neranjara",
       "paliName": "Nerañjarā",
@@ -1524,6 +1568,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 84.7952,
     "suttaCount": 3,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -1589,6 +1637,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 82.7065,
     "suttaCount": 7,
     "archetypeId": "terai_sal_foothills",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": null,
     "zones": [
       {
@@ -1647,6 +1699,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 83.96,
     "suttaCount": 0,
     "archetypeId": "malla_sal_river_ford",
+    "settlement": {
+      "tier": "wilderness",
+      "arama": false
+    },
     "river": null,
     "zones": [
       {
@@ -1705,6 +1761,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 77.7064,
     "suttaCount": 8,
     "archetypeId": "western_doab_arid_scrub",
+    "settlement": {
+      "tier": "nigama",
+      "arama": false
+    },
     "river": null,
     "zones": [
       {
@@ -1763,6 +1823,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 83.0547,
     "suttaCount": 41,
     "archetypeId": "terai_sal_foothills",
+    "settlement": {
+      "tier": "mahanagara",
+      "arama": true
+    },
     "river": null,
     "zones": [
       {
@@ -1821,6 +1885,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 84.02,
     "suttaCount": 0,
     "archetypeId": "uruvela_braided_sandbank",
+    "settlement": {
+      "tier": "sacred_grove",
+      "arama": false
+    },
     "river": {
       "slug": "sona",
       "paliName": "Soṇa",
@@ -1886,6 +1954,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 79.919,
     "suttaCount": 0,
     "archetypeId": "western_doab_arid_scrub",
+    "settlement": {
+      "tier": "mahanagara",
+      "arama": false
+    },
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -1951,6 +2023,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 84.8548,
     "suttaCount": 1,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "nigama",
+      "arama": false
+    },
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -2016,6 +2092,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 81.3922,
     "suttaCount": 40,
     "archetypeId": "middle_ganga_kankar_bluff",
+    "settlement": {
+      "tier": "mahanagara",
+      "arama": true
+    },
     "river": {
       "slug": "yamuna",
       "paliName": "Yamunā",
@@ -2087,6 +2167,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.2031,
     "suttaCount": 1,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -2152,6 +2236,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 83.8906,
     "suttaCount": 8,
     "archetypeId": "malla_sal_river_ford",
+    "settlement": {
+      "tier": "nigama",
+      "arama": true
+    },
     "river": {
       "slug": "hirannavati",
       "paliName": "Hiraññavatī",
@@ -2224,6 +2312,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.32,
     "suttaCount": 0,
     "archetypeId": "magadha_quartzite_hills",
+    "settlement": {
+      "tier": "sacred_grove",
+      "arama": false
+    },
     "river": {
       "slug": "neranjara",
       "paliName": "Nerañjarā",
@@ -2294,6 +2386,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 83.2758,
     "suttaCount": 0,
     "archetypeId": "terai_sal_foothills",
+    "settlement": {
+      "tier": "sacred_grove",
+      "arama": false
+    },
     "river": {
       "slug": "rohini",
       "paliName": "Rohiṇī",
@@ -2366,6 +2462,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 83.902,
     "suttaCount": 0,
     "archetypeId": "malla_sal_river_ford",
+    "settlement": {
+      "tier": "sacred_grove",
+      "arama": false
+    },
     "river": {
       "slug": "hirannavati",
       "paliName": "Hiraññavatī",
@@ -2433,6 +2533,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.15,
     "suttaCount": 0,
     "archetypeId": "magadha_quartzite_hills",
+    "settlement": {
+      "tier": "wilderness",
+      "arama": false
+    },
     "river": {
       "slug": "neranjara",
       "paliName": "Nerañjarā",
@@ -2498,6 +2602,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 83.2338,
     "suttaCount": 1,
     "archetypeId": "terai_sal_foothills",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": null,
     "zones": [
       {
@@ -2556,6 +2664,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.9217,
     "suttaCount": 2,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "mahanagara",
+      "arama": false
+    },
     "river": null,
     "zones": [
       {
@@ -2614,6 +2726,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.2567,
     "suttaCount": 13,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -2679,6 +2795,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.4438,
     "suttaCount": 10,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "nigama",
+      "arama": true
+    },
     "river": null,
     "zones": [
       {
@@ -2742,6 +2862,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 81.8464,
     "suttaCount": 0,
     "archetypeId": "middle_ganga_kankar_bluff",
+    "settlement": {
+      "tier": "wilderness",
+      "arama": false
+    },
     "river": {
       "slug": "yamuna",
       "paliName": "Yamunā",
@@ -2815,6 +2939,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.445,
     "suttaCount": 0,
     "archetypeId": "magadha_quartzite_hills",
+    "settlement": {
+      "tier": "wilderness",
+      "arama": false
+    },
     "river": null,
     "zones": [
       {
@@ -2879,6 +3007,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 81.6229,
     "suttaCount": 0,
     "archetypeId": "middle_ganga_kankar_bluff",
+    "settlement": {
+      "tier": "wilderness",
+      "arama": false
+    },
     "river": {
       "slug": "yamuna",
       "paliName": "Yamunā",
@@ -2951,6 +3083,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 84.0549,
     "suttaCount": 5,
     "archetypeId": "malla_sal_river_ford",
+    "settlement": {
+      "tier": "nigama",
+      "arama": true
+    },
     "river": null,
     "zones": [
       {
@@ -3014,6 +3150,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.1844,
     "suttaCount": 7,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "gama",
+      "arama": false
+    },
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -3079,6 +3219,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.4186,
     "suttaCount": 185,
     "archetypeId": "magadha_quartzite_hills",
+    "settlement": {
+      "tier": "mahanagara",
+      "arama": true
+    },
     "river": null,
     "zones": [
       {
@@ -3143,6 +3287,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 79.2711,
     "suttaCount": 0,
     "archetypeId": "western_doab_arid_scrub",
+    "settlement": {
+      "tier": "nigama",
+      "arama": false
+    },
     "river": null,
     "zones": [
       {
@@ -3201,6 +3349,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 78.7489,
     "suttaCount": 0,
     "archetypeId": "western_doab_arid_scrub",
+    "settlement": {
+      "tier": "nigama",
+      "arama": false
+    },
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -3266,6 +3418,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 82.8747,
     "suttaCount": 14,
     "archetypeId": "middle_ganga_kankar_bluff",
+    "settlement": {
+      "tier": "nigama",
+      "arama": false
+    },
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -3337,6 +3493,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 82.0403,
     "suttaCount": 1257,
     "archetypeId": "kosala_monastery_park",
+    "settlement": {
+      "tier": "mahanagara",
+      "arama": true
+    },
     "river": {
       "slug": "aciravati",
       "paliName": "Aciravatī",
@@ -3402,6 +3562,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.0397,
     "suttaCount": 3,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "nigama",
+      "arama": false
+    },
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -3467,6 +3631,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 84.9914,
     "suttaCount": 18,
     "archetypeId": "uruvela_braided_sandbank",
+    "settlement": {
+      "tier": "sacred_grove",
+      "arama": false
+    },
     "river": {
       "slug": "neranjara",
       "paliName": "Nerañjarā",
@@ -3535,6 +3703,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 78.6906,
     "suttaCount": 4,
     "archetypeId": "western_doab_arid_scrub",
+    "settlement": {
+      "tier": "nigama",
+      "arama": true
+    },
     "river": null,
     "zones": [
       {
@@ -3599,6 +3771,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 85.1083,
     "suttaCount": 65,
     "archetypeId": "gangetic_diara_confluence",
+    "settlement": {
+      "tier": "mahanagara",
+      "arama": true
+    },
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -3669,6 +3845,10 @@ export const WALK_PATH_LOCATIONS = [
     "lng": 83.3807,
     "suttaCount": 17,
     "archetypeId": "kosala_monastery_park",
+    "settlement": {
+      "tier": "nigama",
+      "arama": true
+    },
     "river": {
       "slug": "sarabhu",
       "paliName": "Sarabhū",

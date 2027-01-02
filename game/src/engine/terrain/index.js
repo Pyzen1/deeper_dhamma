@@ -27,6 +27,7 @@ import {
 } from "../flora/index.js";
 import { buildGeologyWorld } from "../geology_builder.js";
 import { buildFaunaWorld } from "../fauna_builder.js";
+import { planSettlementLayout, buildArchitectureWorld } from "../architecture/index.js";
 import { getStopRecipe } from "../../data/walk_path_recipes.js";
 import { createTerrainField } from "./terrain_field.js";
 import { TrailField } from "./trail_field.js";
@@ -50,6 +51,11 @@ const TEXTURE_FALLBACKS = {
   ganges_pebbles: "#b5aca0",
   cracked_arid_earth: "#bc7e56",
   cliff_quartzite: "#96857a",
+  clay_plaster: "#e6d2b4",
+  ancient_brick: "#b86444",
+  thatch_reed: "#c2a164",
+  terracotta_tile: "#b85538",
+  teak_timber: "#61432d",
 };
 
 function loadPbrTex(loader, url, isNormal = false) {
@@ -133,6 +139,11 @@ export function buildWorldTerrain(scene, recipeInput = null) {
   const barkPair = pairs.bark_sal;
   const rockPair = pairs.mossy_rock;
   const pebblePair = pairs.ganges_pebbles;
+  const plasterPair = pairs.clay_plaster;
+  const brickPair = pairs.ancient_brick;
+  const thatchPair = pairs.thatch_reed;
+  const tilePair = pairs.terracotta_tile;
+  const timberPair = pairs.teak_timber;
 
   const trailTexRef = { value: null };
   const sharedUniforms = {
@@ -178,6 +189,20 @@ export function buildWorldTerrain(scene, recipeInput = null) {
   applyWoodlandShader(clayMat, "bark");
   applyWoodlandShader(floraMat, "flora");
 
+  const archMats = {
+    brick: new THREE.MeshStandardMaterial({ map: brickPair.map, normalMap: brickPair.normal, normalScale: new THREE.Vector2(1.15, 1.15), vertexColors: true, roughness: 0.90 }),
+    plaster: new THREE.MeshStandardMaterial({ map: plasterPair.map, normalMap: plasterPair.normal, normalScale: new THREE.Vector2(0.85, 0.85), vertexColors: true, roughness: 0.94 }),
+    thatch: new THREE.MeshStandardMaterial({ map: thatchPair.map, normalMap: thatchPair.normal, normalScale: new THREE.Vector2(1.25, 1.25), vertexColors: true, roughness: 0.96, side: THREE.DoubleSide }),
+    tile: new THREE.MeshStandardMaterial({ map: tilePair.map, normalMap: tilePair.normal, normalScale: new THREE.Vector2(1.15, 1.15), vertexColors: true, roughness: 0.86, side: THREE.DoubleSide }),
+    timber: new THREE.MeshStandardMaterial({ map: timberPair.map, normalMap: timberPair.normal, normalScale: new THREE.Vector2(1.05, 1.05), vertexColors: true, roughness: 0.88 }),
+    fabric: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide }),
+    dark: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.98, side: THREE.DoubleSide }),
+  };
+  for (const m of Object.values(archMats)) applyWoodlandShader(m, "arch");
+
+  // Plan settlement footprints BEFORE procedural trees/logs/boulders so streets & interiors stay clear
+  const settlementLayout = planSettlementLayout(recipe, terrainField, trailField, rand);
+
   // Curated + Procedural Hero Trees (11 species weighted by Walk Path stop)
   const heroTrees = [];
   const ov = recipe.overrides || {};
@@ -204,7 +229,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
       { x: -72, z: -22, h: 17.5, species: "banyan", ...treeTraits(rand) },
       { x: -74, z: -4, h: 25.5, species: "sala", ...treeTraits(rand) },
       { x: -66, z: 11, h: 13.5, species: "mango", ...treeTraits(rand) },
-      { x: -42, z: -12, h: 15.8, species: "bamboo", ...treeTraits(rand) },
+      { x: -35, z: -4, h: 14.5, species: "bamboo", ...treeTraits(rand) },
       { x: -58, z: -26, h: 23.0, species: "palmyra", ...treeTraits(rand) }
     );
   }
@@ -233,6 +258,12 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     if (ov.parileyyakaElephant && Math.hypot(x + 16, z + 2) < 8.5) continue;
     // Keep default Jetavana Grove & Tank camera (~(-33, +8)) -> walker (-49, -14) sightline clear
     if (recipe.archetypeId === "kosala_monastery_park" && Math.hypot(x + 41, z - 1) < 13.0) continue;
+    // Keep foreground camera sightlines clear around Savatthi gate/lane & Kosambi bluff
+    if (recipe.placeSlug === "savatthi" && Math.hypot(x + 27, z + 15) < 9.5) continue;
+    if (recipe.placeSlug === "savatthi" && Math.hypot(x - 1, z + 22) < 9.5) continue;
+    if (recipe.placeSlug === "kosambi" && Math.hypot(x + 8, z + 3) < 15.0) continue;
+    if (recipe.placeSlug === "pataligama" && Math.hypot(x + 28, z - 2) < 13.0) continue;
+    if (settlementLayout.isBlocked(x, z, 2.2, true)) continue;
     let tooClose = false;
     for (const h of heroTrees) {
       if (Math.hypot(x - h.x, z - h.z) < 9.8) {
@@ -257,6 +288,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     const x = -78 + rand() * 124;
     const z = -62 + rand() * 126;
     if (terrainField.getWaterSignedDistance(x, z) < 2.2 || trailField.get(x, z, 0) > 0.25 || terrainField.getSlope(x, z) > 0.30) continue;
+    if (settlementLayout.isBlocked(x, z, 2.4)) continue;
     fallenLogs.push({ x, z, yaw: rand() * Math.PI, len: 3.4 + rand() * 1.5, r: 0.32 + rand() * 0.12 });
   }
 
@@ -266,6 +298,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     const x = -72 + rand() * 112;
     const z = -54 + rand() * 116;
     if (terrainField.getWaterSignedDistance(x, z) < 2.5 || trailField.get(x, z, 0) > 0.25 || terrainField.getSlope(x, z) > 0.28) continue;
+    if (settlementLayout.isBlocked(x, z, 2.6)) continue;
     vammikaMounds.push({ x, z, scale: 0.85 + rand() * 0.38 });
   }
 
@@ -275,6 +308,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     const x = -80 + rand() * 136;
     const z = -66 + rand() * 132;
     if (terrainField.getWaterSignedDistance(x, z) < 1.6 || trailField.get(x, z, 0) > 0.28) continue;
+    if (settlementLayout.isBlocked(x, z, 2.6)) continue;
     boulders.push({ x, z, sc: 0.9 + rand() * 0.65 });
     solidColliders.push({ x, z, r: 1.35 });
   }
@@ -293,12 +327,24 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     earthMat: clayMat,
   });
 
+  // 1b. Build 5th-century BCE Architecture & Settlement Assets (bakes AO into trailField)
+  const { footprints: settlementFootprints } = buildArchitectureWorld({
+    root,
+    layout: settlementLayout,
+    terrainField,
+    trailField,
+    rand,
+    solidColliders,
+    archMats,
+  });
+
   // 2. Build 11-Species Botanical World (bakes AO into trailField)
   buildBotanicalWorld({
     root,
     recipe,
     terrainField,
     trailField,
+    settlementLayout,
     getTerrainHeight: terrainField.getTerrainHeight,
     getRiverCenterX: terrainField.getWaterCenterX,
     getRiverHalfWidth: terrainField.getWaterHalfWidth,
@@ -606,11 +652,13 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     resolveCollision,
     update,
     dispose,
+    settlementFootprints,
     minimapData: {
       recipe,
       terrainField,
       trailField,
       heroTrees,
+      settlementFootprints,
     },
   };
 }

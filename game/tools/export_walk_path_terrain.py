@@ -26,6 +26,7 @@ _ARCHETYPE_CONFIG = json.loads(ARCHETYPES_JSON.read_text(encoding="utf-8"))
 TERRAIN_ARCHETYPES: dict[str, dict[str, Any]] = _ARCHETYPE_CONFIG["TERRAIN_ARCHETYPES"]
 FLAGSHIP_BIOME_STOPS: dict[str, int] = _ARCHETYPE_CONFIG["FLAGSHIP_BIOME_STOPS"]
 PLACE_ARCHETYPES: dict[str, str] = _ARCHETYPE_CONFIG["PLACE_ARCHETYPES"]
+PLACE_SETTLEMENTS: dict[str, dict[str, Any]] = _ARCHETYPE_CONFIG["PLACE_SETTLEMENTS"]
 
 
 def compute_archetype_zones(archetype_id: str, place_slug: str, place_name: str, stop_order: int) -> list[dict[str, Any]]:
@@ -322,6 +323,7 @@ def export_recipes(db_path: Path, out_js: Path) -> None:
                 "lng": round(float(r["lng"]), 4),
                 "suttaCount": int(r["sutta_count"] or 0),
                 "archetypeId": arch_id,
+                "settlement": PLACE_SETTLEMENTS.get(pslug, {"tier": "gama", "arama": False}),
                 "river": rv,
                 "zones": zones,
                 "overrides": overrides,

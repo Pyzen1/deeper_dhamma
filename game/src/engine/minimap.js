@@ -156,7 +156,7 @@ export class Minimap {
    * @param {object} data
    */
   bake(data) {
-    const { recipe, terrainField, trailField, heroTrees } = data;
+    const { recipe, terrainField, trailField, heroTrees, settlementFootprints } = data;
     this.zones = recipe?.zones || [];
     const w = this.width;
     const h = this.height;
@@ -232,6 +232,48 @@ export class Minimap {
       }
     }
     this.baseCtx.putImageData(img, 0, 0);
+
+    // Ancient Indian settlement & monastic footprints (terracotta roofs / ramparts / timber)
+    for (const fp of settlementFootprints || []) {
+      const [fx, fy] = this.worldToPx(fp.x, fp.z);
+      const scaleX = this.width / (MINIMAP_MAX_X - MINIMAP_MIN_X);
+      const scaleZ = this.height / (MINIMAP_MAX_Z - MINIMAP_MIN_Z);
+      const fwPx = Math.max(1.8, fp.w * scaleX);
+      const fdPx = Math.max(1.8, fp.d * scaleZ);
+      this.baseCtx.save();
+      this.baseCtx.translate(fx, fy);
+      this.baseCtx.rotate(-fp.yaw);
+      if (fp.kind === "vedika_enclosure") {
+        this.baseCtx.strokeStyle = "rgba(124, 82, 48, 0.85)";
+        this.baseCtx.lineWidth = 1.0;
+        this.baseCtx.beginPath();
+        this.baseCtx.arc(0, 0, fwPx * 0.45, 0, Math.PI * 2);
+        this.baseCtx.stroke();
+      } else if (fp.kind === "ring_well") {
+        this.baseCtx.fillStyle = "rgba(156, 86, 56, 0.92)";
+        this.baseCtx.beginPath();
+        this.baseCtx.arc(0, 0, Math.max(1.6, fwPx * 0.35), 0, Math.PI * 2);
+        this.baseCtx.fill();
+      } else if (fp.kind === "city_gate") {
+        this.baseCtx.fillStyle = "rgba(148, 66, 44, 0.92)";
+        this.baseCtx.fillRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, fdPx);
+        this.baseCtx.strokeStyle = "rgba(62, 34, 20, 0.72)";
+        this.baseCtx.lineWidth = 0.7;
+        this.baseCtx.strokeRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, fdPx);
+      } else if (fp.kind === "stall" || fp.kind === "props" || fp.kind === "bullock_cart") {
+        this.baseCtx.fillStyle = "rgba(212, 160, 88, 0.82)";
+        this.baseCtx.fillRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, fdPx);
+      } else {
+        this.baseCtx.fillStyle = fp.kind === "kuti" || fp.kind === "village_hut" || fp.kind === "cankama"
+          ? "rgba(194, 154, 86, 0.90)"
+          : "rgba(178, 86, 54, 0.92)";
+        this.baseCtx.fillRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, fdPx);
+        this.baseCtx.strokeStyle = "rgba(74, 42, 24, 0.65)";
+        this.baseCtx.lineWidth = 0.6;
+        this.baseCtx.strokeRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, fdPx);
+      }
+      this.baseCtx.restore();
+    }
 
     // Hero tree canopy dots scaled subtly by tree height & spread
     for (const t of heroTrees || []) {

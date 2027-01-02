@@ -141,6 +141,34 @@ def test_terrain_archetypes_config_integrity() -> None:
         assert slug
         assert arch_id in exporter.TERRAIN_ARCHETYPES
 
+    valid_tiers = {"mahanagara", "nigama", "gama", "sacred_grove", "wilderness"}
+    assert set(exporter.PLACE_SETTLEMENTS.keys()) == set(exporter.PLACE_ARCHETYPES.keys())
+    for slug, info in exporter.PLACE_SETTLEMENTS.items():
+        assert info["tier"] in valid_tiers, f"{slug} has invalid tier {info['tier']}"
+        assert isinstance(info["arama"], bool), f"{slug} arama must be bool"
+
+
+def test_all_cc0_texture_pairs_present() -> None:
+    tex_dir = GAME_DIR / "assets" / "textures"
+    expected_names = [
+        "ochre_earth",
+        "meadow_duff",
+        "bark_sal",
+        "mossy_rock",
+        "river_sand",
+        "ganges_pebbles",
+        "cracked_arid_earth",
+        "cliff_quartzite",
+        "clay_plaster",
+        "ancient_brick",
+        "thatch_reed",
+        "terracotta_tile",
+        "teak_timber",
+    ]
+    for name in expected_names:
+        assert (tex_dir / f"{name}.webp").exists(), f"missing {name}.webp"
+        assert (tex_dir / f"{name}_n.webp").exists(), f"missing {name}_n.webp"
+
 
 @pytest.mark.skipif(not DB_PATH.exists(), reason="databases/buddha_map.db not present")
 def test_export_walk_path_terrain_to_tmp(tmp_path: Path) -> None:

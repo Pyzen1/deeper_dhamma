@@ -28,6 +28,7 @@ Unified world-building specification for **The Awakened One: Path of the Buddha*
 | - math_utils / world_bounds / mesh_chunk : shared engine primitives        |
 | - terrain/           : 513x513 Float32 height grid, trails, shaders, disposal|
 | - geology_builder.js : crags, ledges, domes, caves, ghats, springs, walls  |
+| - architecture/      : 5th-c BCE gates, houses, monasteries, huts, props   |
 | - flora/             : 11 trees (shared broadleaf builder), 6 archetypes     |
 | - fauna_builder.js   : shared-geometry deer, egrets, cranes, peafowl, etc.   |
 | - avatar/            : SkinnedMesh rig, single-source poses.json, drape      |
@@ -43,7 +44,8 @@ Unified world-building specification for **The Awakened One: Path of the Buddha*
 - **Tonemapped Sky & Instanced World Shading:** `skyDome` applies `#include <tonemapping_fragment>` and `#include <colorspace_fragment>` with a smoothed horizon ramp (`smoothstep(0.02, 0.85, pow(h, 0.72))`) so distant trees dissolve naturally into the horizon mist instead of appearing as stark white cutouts. Instanced perimeter meshes compute `vWorldPos` and `vWorldNormal` with `instanceMatrix` (`#ifdef USE_INSTANCING`) for accurate world-space dappled sunlight.
 - **Temporary Water Traversal:** River and tank/pond blocks are temporarily disabled in `resolveCollision()` so the walker can wade freely through water during exploration (world bounds and solid object colliders remain active).
 - **WebGL Sampler Safety:** Although 8 Poly Haven CC0 512×512 albedo+normal pairs are cached globally (`getSharedTerrainAssets()`), each built terrain binds only the active archetype's **3 ground pairs (`primary`, `secondary`, `cliff` = 6 samplers)** plus `trailMap` and `noiseForest`, staying well below WebGL's 16-sampler limit.
-- **Clean Disposal Across Switches:** Switching Walk Path stops or biomes disposes all per-scene geometries, all child materials (including fauna & geology), and the `TrailField` `DataTexture` (verified zero geometry/texture delta by `make inspect`) while reusing immutable textures and the 6 distant perimeter tree archetypes.
+- **Clean Disposal Across Switches:** Switching Walk Path stops or biomes disposes all per-scene geometries, all child materials (including architecture, fauna & geology), and the `TrailField` `DataTexture` (verified zero geometry/texture delta by `make inspect`) while reusing immutable textures and the 6 distant perimeter tree archetypes.
+- **Architectural Integration:** See [settlement_design.md](settlement_design.md) for the 5th-century BCE settlement tiers across all 45 locations, modular `src/engine/architecture/` asset builders, and 5 additional CC0 architectural PBR texture pairs (`clay_plaster`, `ancient_brick`, `thatch_reed`, `terracotta_tile`, `teak_timber`).
 - **World-Space Slope Rock Blending:** Floor shader passes `varying vec3 vWorldNormal;` so steep folded quartzite ridges, Vindhyan ledges, granite domes, and kankar ravine walls blend cleanly into normal-mapped cliff texture without UV stretching.
 
 ---

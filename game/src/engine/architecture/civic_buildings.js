@@ -1,0 +1,458 @@
+/**
+ * 5th-century BCE Ancient Indian urban, civic, rural, and street micro-prop builders
+ * grounded in Sanci/Bharhut bas-reliefs and NBPW archaeological excavations:
+ *   - addDvarakotthakaCityGate   (fortified brick pakara ramparts, twin bastion towers, sala gatehouse)
+ *   - addCourtyardMerchantHouse  (1F or 2F limewashed house with balcony, jala windows, sala vault roof)
+ *   - addVillageHut              (rural mud-plaster & reed-thatch gama hut)
+ *   - addMarketStall             (timber bazaar stall with dyed cotton awning, spice baskets, pots)
+ *   - addRingWell                (NBPW circular brick ring-well with timber pulley & clay jars)
+ *   - addBullockCart             (ancient Indian sakata cart with 8-spoke wheels & bamboo hood)
+ *   - addStreetPropsCluster      (ghata jars, grain silo, lamp pillar, bench, woven bamboo fence)
+ */
+import {
+  makeLocalFrame,
+  sampleFootprintGround,
+  addSteppedPlinth,
+  addTimberColumn,
+  addVedikaSegment,
+  addRecessedDoorway,
+  addLatticeWindow,
+  addOverhangingBalcony,
+  addBarrelVaultRoof,
+  addHippedThatchRoof,
+  addTerracottaJar,
+} from "./arch_primitives.js";
+
+const HOUSE_PLASTER_PALETTE = [0xfff6e8, 0xf8e6c8, 0xf2d8b4, 0xfffaf0];
+
+/**
+ * Fortified twin-towered Dvarakotthaka city gateway spanning a clear 4.8 m walkable road along local Z.
+ * Flanking battered red-brick pakara ramparts run along local ±X.
+ */
+export function addDvarakotthakaCityGate(ctx, x, z, yaw = 0, wingLen = 9.5) {
+  const { ch, terrainField, trailField, solidColliders } = ctx;
+  const roadSpan = 4.8;
+  const towerW = 3.6;
+  const towerD = 4.0;
+  const towerH = 6.2;
+  const wallH = 3.9;
+  const gateLintelY = 4.05;
+
+  const ground = sampleFootprintGround(terrainField, x, z, roadSpan * 0.5 + towerW + wingLen * 0.6, towerD * 0.5 + 0.6, yaw);
+  const sink = Math.max(1.2, ground.floorY - ground.minY + 0.9);
+  const frame = makeLocalFrame(x, ground.floorY, z, yaw);
+
+  // Twin flanking bastion towers
+  for (const sx of [-1, 1]) {
+    const tx = sx * (roadSpan * 0.5 + towerW * 0.5);
+    // Lower battered fired-brick shaft
+    frame.addBox(ch.brick, tx, towerH * 0.5 - sink * 0.5, 0, towerW + 0.35, towerH + sink, towerD + 0.35, 0xebd0b4, 0.96, 0.34);
+    frame.addBox(ch.brick, tx, towerH * 0.58, 0, towerW + 0.08, towerH * 0.42, towerD + 0.08, 0xf6dcc2, 1.02, 0.36);
+    // Stone/brick string-course cornice ledge
+    frame.addBox(ch.brick, tx, towerH - 0.14, 0, towerW + 0.52, 0.24, towerD + 0.52, 0xffe8d0, 1.06, 0.42);
+
+    // Narrow defensive window slits on outer faces
+    for (const fz of ["+z", "-z"]) {
+      const lz = fz === "+z" ? towerD * 0.5 + 0.12 : -(towerD * 0.5 + 0.12);
+      addLatticeWindow(ch.timber, ch.dark, frame, tx, 3.85, lz, 0.72, 0.96, fz);
+    }
+
+    // Upper overhanging timber watch-gallery with vedika railing & corner posts
+    const gY = towerH;
+    const gW = towerW + 0.75;
+    const gD = towerD + 0.75;
+    frame.addBox(ch.timber, tx, gY + 0.08, 0, gW, 0.20, gD, 0xd4aa82, 0.95, 0.42);
+    for (const cx of [-1, 1]) {
+      for (const cz of [-1, 1]) {
+        addTimberColumn(ch.timber, ch.brick, frame, tx + cx * (gW * 0.42), gY + 0.18, cz * (gD * 0.42), 2.05, 0.11, true);
+      }
+    }
+    addVedikaSegment(ch.timber, frame, tx - gW * 0.46, gD * 0.46, tx + gW * 0.46, gD * 0.46, gY + 0.18, 0.92, 0xeac498);
+    addVedikaSegment(ch.timber, frame, tx - gW * 0.46, -gD * 0.46, tx + gW * 0.46, -gD * 0.46, gY + 0.18, 0.92, 0xeac498);
+    addVedikaSegment(ch.timber, frame, tx + sx * gW * 0.46, -gD * 0.46, tx + sx * gW * 0.46, gD * 0.46, gY + 0.18, 0.92, 0xeac498);
+
+    // Barrel-vaulted terracotta watch-pavilion roof atop each tower
+    const tFrame = makeLocalFrame(...frame.toW(tx, gY + 2.22, 0), yaw);
+    addBarrelVaultRoof(ch.tile, ch.timber, ch.dark, tFrame, gW - 0.3, gD - 0.3, 0, 1.55, 0.45, {
+      roofHex: 0xffe2c6,
+      finials: 1,
+      withGavaksa: true,
+      segArc: 8,
+    });
+
+    // Tower collider (never blocks central road)
+    const [twx, twz] = frame.toW2(tx, 0);
+    solidColliders.push({ x: twx, z: twz, r: towerW * 0.54 });
+
+    // Flanking battered red-brick pakara rampart wall
+    if (wingLen > 1.0) {
+      const wxLocal = sx * (roadSpan * 0.5 + towerW + wingLen * 0.5);
+      const [wwx, wwz] = frame.toW2(wxLocal, 0);
+      const wGround = terrainField.getTerrainHeight(wwx, wwz);
+      const wSink = Math.max(1.2, ground.floorY - wGround + 1.0);
+      frame.addBox(ch.brick, wxLocal, wallH * 0.46 - wSink * 0.5, 0, wingLen + 0.4, wallH * 0.92 + wSink, 2.55, 0xe6c8ac, 0.92, 0.34);
+      frame.addBox(ch.brick, wxLocal, wallH * 0.78, 0, wingLen + 0.2, wallH * 0.44, 1.98, 0xf2d6ba, 0.98, 0.36);
+      // Coping & slender stepped brick merlon crenellations
+      frame.addBox(ch.brick, wxLocal, wallH + 0.04, 0, wingLen + 0.25, 0.14, 2.18, 0xffe6cc, 1.04, 0.42);
+      const merlons = Math.max(2, Math.floor(wingLen / 1.85));
+      for (let m = 0; m < merlons; m++) {
+        const mx = sx * (roadSpan * 0.5 + towerW + 0.95 + (m / merlons) * (wingLen - 1.2));
+        for (const fz of [-0.82, 0.82]) {
+          frame.addBox(ch.brick, mx, wallH + 0.34, fz, 0.82, 0.48, 0.36, 0xf6dac0, 1.04, 0.44);
+          frame.addBox(ch.brick, mx, wallH + 0.62, fz, 0.62, 0.14, 0.40, 0xffebd6, 1.08, 0.45);
+        }
+      }
+      // Wall segment colliders spaced cleanly
+      const segCount = Math.max(2, Math.round(wingLen / 2.6));
+      for (let i = 0; i < segCount; i++) {
+        const cxLocal = sx * (roadSpan * 0.5 + towerW + (i + 0.5) * (wingLen / segCount));
+        const [cwx, cwz] = frame.toW2(cxLocal, 0);
+        solidColliders.push({ x: cwx, z: cwz, r: 1.5 });
+      }
+    }
+  }
+
+  // Heavy teak overhead lintel bridge spanning the 4.8 m clear walkable passage
+  frame.addBox(ch.timber, 0, gateLintelY, 0, roadSpan + 0.6, 0.42, towerD - 0.15, 0xc49c76, 0.94, 0.38);
+  for (const sz of [-1, 1]) {
+    frame.addBox(ch.timber, 0, gateLintelY + 0.08, sz * (towerD * 0.44), roadSpan + 0.8, 0.48, 0.34, 0xd8b288, 1.02, 0.42);
+    // Open pinned-back massive wooden city gate leaves flanking passage edges
+    for (const sx of [-1, 1]) {
+      frame.addBox(ch.timber, sx * (roadSpan * 0.5 - 0.16), gateLintelY * 0.46, sz * 0.85, 0.20, gateLintelY - 0.35, 1.65, 0xc89e74, 0.90, 0.42);
+    }
+  }
+
+  // Upper central gatehouse bridge chamber (plaster + jala windows + vedika balcony)
+  const chamberH = 2.65;
+  frame.addBox(ch.plaster, 0, gateLintelY + 0.21 + chamberH * 0.5, 0, roadSpan + 0.4, chamberH, towerD * 0.82, 0xfff5e4, 1.0, 0.34);
+  for (const fz of ["+z", "-z"]) {
+    const sgn = fz === "+z" ? 1 : -1;
+    addOverhangingBalcony(ch.timber, frame, 0, gateLintelY + 0.26, sgn * (towerD * 0.41), roadSpan - 0.4, 0.78, sgn);
+    addLatticeWindow(ch.timber, ch.dark, frame, -1.15, gateLintelY + 1.65, sgn * (towerD * 0.41), 0.96, 0.88, fz);
+    addLatticeWindow(ch.timber, ch.dark, frame, 1.15, gateLintelY + 1.65, sgn * (towerD * 0.41), 0.96, 0.88, fz);
+  }
+
+  // Hero central barrel-vaulted sala gatehouse roof crowning the passage
+  addBarrelVaultRoof(ch.tile, ch.timber, ch.dark, frame, roadSpan + 0.65, towerD * 0.86, gateLintelY + 0.21 + chamberH, 2.35, 0.68, {
+    roofHex: 0xffe4c8,
+    finials: 3,
+    withGavaksa: true,
+    segArc: 12,
+    ribStep: 2.0,
+  });
+
+  trailField.dab(x, z, roadSpan * 0.75, 0, 0.92);
+  trailField.dab(x, z, towerW + wingLen * 0.4, 1, 0.56);
+}
+
+/**
+ * Hero 1- or 2-story Early Historic urban courtyard/merchant house.
+ */
+export function addCourtyardMerchantHouse(ctx, x, z, yaw = 0, stories = 2, paletteIdx = 0) {
+  const { ch, terrainField, trailField, solidColliders } = ctx;
+  const w = stories >= 2 ? 7.4 : 6.4;
+  const d = stories >= 2 ? 5.6 : 4.8;
+  const plinthH = 0.54;
+  const f1H = 2.85;
+  const f2H = stories >= 2 ? 2.55 : 0;
+  const ground = sampleFootprintGround(terrainField, x, z, w * 0.5 + 0.6, d * 0.5 + 0.8, yaw);
+  const sink = Math.max(0.95, ground.floorY - ground.minY + 0.75);
+  const frame = makeLocalFrame(x, ground.floorY, z, yaw);
+  const wallHex = HOUSE_PLASTER_PALETTE[paletteIdx % HOUSE_PLASTER_PALETTE.length];
+
+  // Grounded fired-brick plinth + front street steps
+  addSteppedPlinth(ch.brick, frame, w, d, plinthH, sink, ["+z"], 1.9, 0xf2d4b8);
+
+  // Ground floor limewashed mud-plaster mass + exposed dark teak frame posts
+  frame.addBox(ch.plaster, 0, plinthH + f1H * 0.5, 0, w - 0.16, f1H, d - 0.16, wallHex, 1.0, 0.34);
+  // Traditional geru red-ochre lower wall dado band
+  frame.addBox(ch.brick, 0, plinthH + 0.28, 0, w - 0.12, 0.56, d - 0.12, 0xead0b6, 0.96, 0.45);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      frame.addBox(ch.timber, sx * (w * 0.5 - 0.08), plinthH + f1H * 0.5, sz * (d * 0.5 - 0.08), 0.20, f1H + 0.06, 0.20, 0xd4aa82, 0.96, 0.48);
+    }
+    frame.addBox(ch.timber, sx * (w * 0.5 - 0.06), plinthH + f1H - 0.08, 0, 0.18, 0.18, d, 0xc8a078, 0.94, 0.45);
+  }
+  for (const sz of [-1, 1]) {
+    frame.addBox(ch.timber, 0, plinthH + f1H - 0.08, sz * (d * 0.5 - 0.06), w, 0.18, 0.18, 0xc8a078, 1.0, 0.45);
+  }
+
+  // Street-facing recessed alms doorway & carved jala windows
+  addRecessedDoorway(ch.timber, ch.dark, ch.brick, frame, 0, plinthH, (d - 0.16) * 0.5, 1.28, 2.18, 1);
+  addLatticeWindow(ch.timber, ch.dark, frame, -w * 0.31, plinthH + 1.56, (d - 0.16) * 0.5, 0.92, 0.84, "+z");
+  addLatticeWindow(ch.timber, ch.dark, frame, w * 0.31, plinthH + 1.56, (d - 0.16) * 0.5, 0.92, 0.84, "+z");
+  addLatticeWindow(ch.timber, ch.dark, frame, w * 0.5 - 0.08, plinthH + 1.56, 0, 0.92, 0.84, "+x");
+  addLatticeWindow(ch.timber, ch.dark, frame, -w * 0.5 + 0.08, plinthH + 1.56, 0, 0.92, 0.84, "-x");
+
+  if (stories >= 2) {
+    // Timber belt cornice separating ground & upper floor + projecting eaves awning
+    const f2Base = plinthH + f1H;
+    frame.addBox(ch.tile, 0, f2Base + 0.08, d * 0.5 + 0.32, w + 0.45, 0.14, 0.85, 0xf0d2b6, 0.98, 0.42, 0.18, 0);
+
+    // Upper floor slightly inset plaster chamber
+    const uw = w - 0.45;
+    const ud = d - 0.45;
+    frame.addBox(ch.plaster, 0, f2Base + f2H * 0.5, 0, uw, f2H, ud, wallHex, 1.04, 0.34);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        frame.addBox(ch.timber, sx * (uw * 0.5 - 0.04), f2Base + f2H * 0.5, sz * (ud * 0.5 - 0.04), 0.18, f2H, 0.18, 0xd8b288, 0.98, 0.48);
+      }
+    }
+
+    // Overhanging Sanchi-style bracketed balcony with mini vedika rail
+    addOverhangingBalcony(ch.timber, frame, 0, f2Base + 0.18, ud * 0.5, w * 0.62, 1.08, 1);
+    addRecessedDoorway(ch.timber, ch.dark, ch.brick, frame, 0, f2Base + 0.24, ud * 0.5, 1.08, 1.92, 1);
+    addLatticeWindow(ch.timber, ch.dark, frame, -uw * 0.32, f2Base + 1.38, ud * 0.5, 0.84, 0.76, "+z");
+    addLatticeWindow(ch.timber, ch.dark, frame, uw * 0.32, f2Base + 1.38, ud * 0.5, 0.84, 0.76, "+z");
+
+    // Iconic barrel-vaulted terracotta sala roof with horseshoe gavaksa gables & finials
+    addBarrelVaultRoof(ch.tile, ch.timber, ch.dark, frame, uw + 0.1, ud + 0.1, f2Base + f2H, 2.25, 0.68, {
+      roofHex: paletteIdx % 2 === 0 ? 0xffe4c8 : 0xf0d2b6,
+      finials: 3,
+      withGavaksa: true,
+      segArc: 10,
+      ribStep: 2.3,
+    });
+  } else {
+    // 1-story terracotta-tiled sala roof with shaded front porch canopy
+    frame.addBox(ch.tile, 0, plinthH + f1H - 0.18, d * 0.5 + 0.52, w * 0.62, 0.12, 1.15, 0xf2d4b8, 0.98, 0.42, 0.24, 0);
+    for (const sx of [-1, 1]) {
+      addTimberColumn(ch.timber, ch.brick, frame, sx * (w * 0.28), plinthH, d * 0.5 + 0.94, f1H - 0.28, 0.085, true);
+    }
+    addBarrelVaultRoof(ch.tile, ch.timber, ch.dark, frame, w, d, plinthH + f1H, 1.85, 0.62, {
+      roofHex: 0xf4d6ba,
+      finials: 2,
+      withGavaksa: true,
+      segArc: 10,
+    });
+  }
+
+  // Street-side water jar beside entrance
+  addTerracottaJar(ch.brick, frame, w * 0.38, plinthH, d * 0.5 + 0.35, 0.85, 0xf6d0b4);
+
+  trailField.dab(x, z, Math.max(w, d) * 0.68, 1, 0.64);
+  trailField.dab(x, z, Math.max(w, d) * 0.72, 0, 0.36);
+  solidColliders.push({ x, z, r: Math.max(w, d) * 0.46 });
+}
+
+/**
+ * Rural gama mud-plaster & wattle-and-daub hut with overhanging reed thatch roof.
+ */
+export function addVillageHut(ctx, x, z, yaw = 0, variant = 0) {
+  const { ch, terrainField, trailField, solidColliders } = ctx;
+  const w = 4.6 + (variant % 2) * 0.5;
+  const d = 3.7;
+  const plinthH = 0.34;
+  const wallH = 2.35;
+  const ground = sampleFootprintGround(terrainField, x, z, w * 0.5 + 0.5, d * 0.5 + 0.5, yaw);
+  const sink = Math.max(0.85, ground.floorY - ground.minY + 0.65);
+  const frame = makeLocalFrame(x, ground.floorY, z, yaw);
+
+  addSteppedPlinth(ch.brick, frame, w, d, plinthH, sink, ["+z"], 1.5, 0xecd0b2);
+  frame.addBox(ch.plaster, 0, plinthH + wallH * 0.5, 0, w - 0.14, wallH, d - 0.14, variant % 2 === 0 ? 0xfff0d6 : 0xf4dec0, 1.0, 0.38);
+  frame.addBox(ch.brick, 0, plinthH + 0.24, 0, w - 0.10, 0.48, d - 0.10, 0xe8ccb0, 0.96, 0.45);
+
+  // Teak corner posts & bamboo porch beam
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      frame.addBox(ch.timber, sx * (w * 0.5 - 0.06), plinthH + wallH * 0.5, sz * (d * 0.5 - 0.06), 0.16, wallH, 0.16, 0xd4aa82, 0.94, 0.5);
+    }
+  }
+  addRecessedDoorway(ch.timber, ch.dark, ch.brick, frame, -0.35, plinthH, (d - 0.14) * 0.5, 1.12, 1.98, 1);
+  addLatticeWindow(ch.timber, ch.dark, frame, 1.15, plinthH + 1.38, (d - 0.14) * 0.5, 0.72, 0.64, "+z");
+  addHippedThatchRoof(ch.thatch, ch.timber, frame, w, d, plinthH + wallH, 1.85, 0.82, variant % 2 === 0 ? 0xfae6c0 : 0xebd6ac);
+
+  // Side earthen grain jar
+  addTerracottaJar(ch.brick, frame, w * 0.5 + 0.42, 0, 0.3, 1.05, 0xf2ccb0);
+
+  trailField.dab(x, z, 3.8, 1, 0.56);
+  trailField.dab(x, z, 4.5, 0, 0.45);
+  solidColliders.push({ x, z, r: Math.max(w, d) * 0.48 });
+}
+
+/**
+ * Open timber bazaar stall with angled natural-dye cotton awning, counter, spice baskets & pots.
+ */
+export function addMarketStall(ctx, x, z, yaw = 0, awningHex = 0xc98838) {
+  const { ch, terrainField, trailField, solidColliders } = ctx;
+  const w = 3.4;
+  const d = 2.1;
+  const ground = sampleFootprintGround(terrainField, x, z, w * 0.5 + 0.3, d * 0.5 + 0.3, yaw);
+  const frame = makeLocalFrame(x, ground.floorY, z, yaw);
+
+  // Timber frame poles (taller at back, lower at front for angled awning)
+  for (const sx of [-1, 1]) {
+    frame.addBox(ch.timber, sx * (w * 0.46), 1.32, -d * 0.44, 0.11, 2.75, 0.11, 0xd4aa82, 0.96, 0.5);
+    frame.addBox(ch.timber, sx * (w * 0.46), 1.08, d * 0.44, 0.11, 2.25, 0.11, 0xd4aa82, 1.0, 0.5);
+  }
+  // Angled dyed-cotton awning canopy (front + rear valance flaps)
+  frame.addBox(ch.fabric, 0, 2.38, 0.04, w + 0.42, 0.06, d + 0.58, awningHex, 1.06, 0.45, 0.24, 0);
+  frame.addBox(ch.fabric, 0, 2.04, d * 0.44 + 0.28, w + 0.42, 0.24, 0.05, awningHex, 0.92, 0.5);
+
+  // Wooden counter + woven cloth runner
+  frame.addBox(ch.timber, 0, 0.42, 0.18, w - 0.18, 0.84, 0.96, 0xe0ba90, 0.98, 0.48);
+  frame.addBox(ch.fabric, 0, 0.86, 0.18, w - 0.28, 0.05, 0.88, 0xe8d4a6, 1.02, 0.5);
+
+  // Spice/grain baskets & stacked terracotta pots
+  const spiceColors = [0xe4ab3a, 0xba4c38, 0xe8d4a2, 0x8b9c46];
+  for (let i = 0; i < 4; i++) {
+    const bx = -1.05 + i * 0.70;
+    frame.addLathe(ch.thatch, bx, 0.88, 0.18, [[0.18, 0], [0.24, 0.16], [0.20, 0.22]], 8, 0xe8d0a0, 0.98);
+    frame.addLathe(ch.fabric, bx, 1.04, 0.18, [[0.19, 0], [0.12, 0.10], [0.02, 0.14]], 8, spiceColors[i], 1.06);
+  }
+  addTerracottaJar(ch.brick, frame, -w * 0.34, 0, -0.58, 0.88, 0xf6d0b4);
+  addTerracottaJar(ch.brick, frame, -w * 0.18, 0, -0.62, 0.68, 0xebd0b4);
+
+  trailField.dab(x, z, 2.5, 1, 0.44);
+  solidColliders.push({ x, z, r: 1.35 });
+}
+
+/**
+ * NBPW-period circular brick ring-well with stepped paving apron, teak A-frame pulley, and clay jars.
+ */
+export function addRingWell(ctx, x, z, yaw = 0) {
+  const { ch, terrainField, trailField, solidColliders } = ctx;
+  const ground = sampleFootprintGround(terrainField, x, z, 2.2, 2.2, yaw);
+  const sink = Math.max(0.95, ground.floorY - ground.minY + 0.65);
+  const frame = makeLocalFrame(x, ground.floorY + 0.08, z, yaw);
+
+  // Octagonal stepped brick paving apron
+  frame.addLathe(
+    ch.brick,
+    0,
+    -sink,
+    0,
+    [[2.15, 0], [2.15, sink + 0.12], [1.95, sink + 0.18], [1.95, sink + 0.24]],
+    10,
+    0xf4d6ba,
+    0.96,
+    2.4,
+    0.6
+  );
+  // Circular terracotta ring-well curb
+  frame.addLathe(
+    ch.brick,
+    0,
+    0.18,
+    0,
+    [[1.12, 0], [1.08, 0.78], [1.18, 0.86], [0.96, 0.90], [0.84, 0.84], [0.84, 0.0]],
+    14,
+    0xffe0c4,
+    1.04,
+    2.6,
+    0.8
+  );
+  // Dark water surface inside well
+  frame.addLathe(ch.dark, 0, 0.48, 0, [[0.01, 0], [0.82, 0]], 12, 0x16282a, 0.75);
+
+  // Teak A-frame uprights & crossbeam with pulley wheel
+  for (const sx of [-1, 1]) {
+    frame.addBox(ch.timber, sx * 1.05, 1.38, 0, 0.14, 2.38, 0.14, 0xd4aa82, 0.96, 0.5);
+  }
+  frame.addBox(ch.timber, 0, 2.48, 0, 2.55, 0.14, 0.18, 0xe8c49a, 1.02, 0.45);
+  // Rope & hanging clay pot
+  frame.addBox(ch.thatch, 0, 1.82, 0, 0.05, 1.24, 0.05, 0xf2dfc0, 1.0, 0.5);
+  addTerracottaJar(ch.brick, frame, 0, 1.02, 0, 0.48, 0xf6d0b2);
+  // Two water jars resting on apron
+  addTerracottaJar(ch.brick, frame, 1.38, 0.18, 0.82, 0.92, 0xf4ccb0);
+  addTerracottaJar(ch.brick, frame, -1.28, 0.18, 0.96, 0.76, 0xecd0b4);
+
+  trailField.dab(x, z, 2.8, 0, 0.65);
+  trailField.dab(x, z, 2.3, 1, 0.50);
+  solidColliders.push({ x, z, r: 1.45 });
+}
+
+/**
+ * Ancient Indian sakata bullock cart with twin 8-spoke wooden wheels & arched woven bamboo canopy.
+ */
+export function addBullockCart(ctx, x, z, yaw = 0) {
+  const { ch, terrainField, trailField, solidColliders } = ctx;
+  const ground = sampleFootprintGround(terrainField, x, z, 1.2, 2.2, yaw);
+  const frame = makeLocalFrame(x, ground.floorY, z, yaw);
+  const wheelR = 0.66;
+
+  // Axle beam
+  frame.addBox(ch.timber, 0, wheelR, 0, 1.98, 0.12, 0.12, 0xc8a078, 0.92, 0.5);
+
+  // Twin 8-spoke wooden wheels at lx = ±0.92
+  for (const sx of [-1, 1]) {
+    const wx = sx * 0.92;
+    const rimSegs = 12;
+    for (let i = 0; i < rimSegs; i++) {
+      const a0 = (i / rimSegs) * Math.PI * 2;
+      const a1 = ((i + 1) / rimSegs) * Math.PI * 2;
+      const z0 = Math.cos(a0) * wheelR;
+      const y0 = wheelR + Math.sin(a0) * wheelR;
+      const z1 = Math.cos(a1) * wheelR;
+      const y1 = wheelR + Math.sin(a1) * wheelR;
+      const len = Math.hypot(z1 - z0, y1 - y0) + 0.03;
+      const ang = Math.atan2(y1 - y0, z1 - z0);
+      frame.addBox(ch.timber, wx, (y0 + y1) * 0.5, (z0 + z1) * 0.5, 0.09, 0.10, len, 0xd4aa82, 0.98, 0.5, -ang, 0);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI;
+      frame.addBox(ch.timber, wx, wheelR, 0, 0.06, 0.06, wheelR * 1.95, 0xe8c298, 1.0, 0.5, a, 0);
+    }
+    frame.addBox(ch.timber, wx, wheelR, 0, 0.20, 0.18, 0.18, 0xb88e66, 0.9, 0.5);
+  }
+
+  // Plank bed & side lattice rails
+  frame.addBox(ch.timber, 0, wheelR + 0.14, 0, 1.56, 0.11, 2.55, 0xe4be94, 1.02, 0.45);
+  for (const sx of [-1, 1]) {
+    frame.addBox(ch.timber, sx * 0.72, wheelR + 0.42, 0, 0.08, 0.46, 2.48, 0xd8b088, 0.96, 0.48);
+  }
+
+  // Arched woven bamboo-mat canopy hood
+  const segs = 7;
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI;
+    const a1 = ((i + 1) / segs) * Math.PI;
+    const x0 = -Math.cos(a0) * 0.78;
+    const y0 = wheelR + 0.58 + Math.sin(a0) * 0.96;
+    const x1 = -Math.cos(a1) * 0.78;
+    const y1 = wheelR + 0.58 + Math.sin(a1) * 0.96;
+    const segW = Math.hypot(x1 - x0, y1 - y0) + 0.04;
+    const ang = Math.atan2(y1 - y0, x1 - x0);
+    frame.addBox(ch.thatch, (x0 + x1) * 0.5, (y0 + y1) * 0.5, -0.10, segW, 0.07, 2.08, 0xf8e4bc, 0.98, 0.55, 0, ang);
+  }
+
+  // Forward yoke shafts resting gently toward the earth
+  for (const sx of [-0.46, 0.46]) {
+    frame.addBox(ch.timber, sx, wheelR - 0.14, 2.15, 0.09, 0.09, 2.05, 0xd4aa82, 0.95, 0.5, 0.24, 0);
+  }
+  frame.addBox(ch.timber, 0, 0.28, 3.05, 1.38, 0.09, 0.10, 0xe4be94, 1.0, 0.5);
+
+  trailField.dab(x, z, 2.4, 1, 0.46);
+  solidColliders.push({ x, z, r: 1.5 });
+}
+
+/**
+ * Street-side micro-props cluster: terracotta jars, grain silo, stone lamp pillar, bench.
+ */
+export function addStreetPropsCluster(ctx, x, z, yaw = 0) {
+  const { ch, terrainField, trailField, solidColliders } = ctx;
+  const ground = sampleFootprintGround(terrainField, x, z, 1.4, 1.2, yaw);
+  const frame = makeLocalFrame(x, ground.floorY, z, yaw);
+
+  // Plastered earthen grain silo (kotha)
+  frame.addLathe(ch.plaster, -0.75, -0.05, -0.25, [[0.56, 0], [0.58, 0.72], [0.52, 1.18], [0.46, 1.26]], 10, 0xfff0d4, 0.98);
+  frame.addLathe(ch.thatch, -0.75, 1.15, -0.25, [[0.72, 0], [0.36, 0.34], [0.04, 0.52]], 10, 0xf6e2b8, 1.0);
+
+  // Terracotta ghata jars
+  addTerracottaJar(ch.brick, frame, 0.15, 0, 0.18, 0.95, 0xf6d0b4);
+  addTerracottaJar(ch.brick, frame, 0.56, 0, -0.15, 0.72, 0xebd0b4);
+
+  // Low wooden seat bench
+  frame.addBox(ch.timber, 0.45, 0.38, 0.72, 1.35, 0.10, 0.42, 0xe4be94, 1.0, 0.5);
+  for (const sx of [-0.48, 0.48]) {
+    frame.addBox(ch.timber, 0.45 + sx, 0.19, 0.72, 0.12, 0.38, 0.36, 0xc8a078, 0.9, 0.5);
+  }
+
+  // Carved brick oil-lamp pillar (dipastambha)
+  frame.addBox(ch.brick, -0.25, 0.16, 0.85, 0.48, 0.32, 0.48, 0xf2d4b8, 1.0, 0.5);
+  frame.addBox(ch.brick, -0.25, 0.72, 0.85, 0.24, 0.88, 0.24, 0xf8e0c4, 1.04, 0.5);
+  frame.addBox(ch.brick, -0.25, 1.20, 0.85, 0.38, 0.12, 0.38, 0xffeed6, 1.08, 0.5);
+
+  trailField.dab(x, z, 1.8, 1, 0.42);
+  solidColliders.push({ x, z, r: 0.95 });
+}

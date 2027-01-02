@@ -34,6 +34,7 @@ from PIL import Image
 GAME_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = GAME_DIR / "scratch" / "inspect"
 AVATAR_OUT_DIR = OUT_DIR / "avatars"
+ARCH_OUT_DIR = OUT_DIR / "architecture"
 
 
 def find_chrome_path(override: Path | None = None) -> Path | None:
@@ -69,6 +70,16 @@ BIOME_VIEWS = [
     ("06_veranja_arid_doab_scrub.png", "veranja", -8.0, -4.0, "isometric", 42, 0.58, 0.42),
     ("07_pataligama_diara_confluence.png", "pataligama", 8.0, 2.0, "isometric", 48, 0.98, 0.36),
     ("08_kusinara_twin_sala_ford.png", "kusinara", -12.0, -4.0, "isometric", 42, 0.62, 0.34),
+]
+
+# (filename, place_slug, x, z, dist, cam_yaw, cam_pitch, tod)
+ARCH_VIEWS = [
+    ("01_savatthi_city_gate.png", "savatthi", -24.5, -22.5, 27.0, -0.96, 0.36, 0.38),
+    ("02_savatthi_market_lane.png", "savatthi", 2.0, -22.5, 21.5, 1.48, 0.35, 0.40),
+    ("03_jetavana_monastery.png", "savatthi", -52.5, -26.5, 31.0, 0.38, 0.46, 0.34),
+    ("04_kosambi_city.png", "kosambi", -14.0, -16.0, 34.0, 0.54, 0.48, 0.38),
+    ("05_pataligama_village.png", "pataligama", -34.0, -8.0, 29.0, 0.52, 0.48, 0.36),
+    ("06_uruvela_vedika.png", "uruvela", -15.5, -5.0, 21.0, 0.88, 0.42, 0.34),
 ]
 
 # (filename, role, rel_yaw, dist, cam_pitch, pose_opts)
@@ -177,6 +188,7 @@ def main() -> int:
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     AVATAR_OUT_DIR.mkdir(parents=True, exist_ok=True)
+    ARCH_OUT_DIR.mkdir(parents=True, exist_ok=True)
     requests_log: list[tuple[str, int]] = []
 
     class Handler(http.server.SimpleHTTPRequestHandler):
@@ -329,6 +341,28 @@ def main() -> int:
                 f"CAPTURED {filename}  loc={st['placeSlug']}  "
                 f"arch={st['archetypeId']}  pos=({st['x']}, {st['y']}, {st['z']})"
             )
+
+        # Architecture & settlement close-up captures (Iteration verification)
+        for old_png in ARCH_OUT_DIR.glob("*.png"):
+            old_png.unlink()
+        for arch_name, place_slug, ax, az, dist, cam_yaw, cam_pitch, tod in ARCH_VIEWS:
+            call(
+                sock,
+                "Runtime.evaluate",
+                {
+                    "expression": (
+                        f"window.__TERRAIN_DEBUG__.loadLocation('{place_slug}', {{"
+                        f"x: {ax}, z: {az}, cameraMode: 'isometric', distance: {dist}, "
+                        f"cameraYaw: {cam_yaw}, cameraPitch: {cam_pitch}, timeOfDay: {tod}"
+                        f"}});"
+                    )
+                },
+            )
+            wait_frames(sock, 3)
+            shot = call(sock, "Page.captureScreenshot", {"format": "png"})
+            out_path = ARCH_OUT_DIR / arch_name
+            out_path.write_bytes(base64.b64decode(shot["result"]["data"]))
+            print(f"CAPTURED architecture/{arch_name}  loc={place_slug}")
 
         # Avatar turnaround, run & posture close-ups on a clear sunlit Savatthi patch
         # (camera sits along cameraYaw direction, so facingYaw = cam_yaw + rel_yaw keeps exact 3/4 angles)

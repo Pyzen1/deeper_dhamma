@@ -165,6 +165,7 @@ function boot() {
         cameraMode: cameraOpts.cameraMode ?? "isometric",
         distance: cameraOpts.distance ?? z0.dist ?? 38,
         cameraYaw: cameraOpts.cameraYaw ?? z0.yaw ?? 0.62,
+        cameraPitch: cameraOpts.cameraPitch,
         timeOfDay: cameraOpts.timeOfDay ?? timeOfDay,
         facingYaw: cameraOpts.facingYaw,
       }
