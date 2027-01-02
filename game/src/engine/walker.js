@@ -77,7 +77,8 @@ export function createWalker({ avatar, controller, renderer, onPostureAutoStand 
       if (curPosture !== "stand" && (curPosture !== "alms" || move.fast)) {
         onPostureAutoStand?.();
       }
-      const baseSpeed = move.fast ? 9.6 : 4.2;
+      const waterDrag = currentWaterDepth > 0.08 ? 1 - Math.min(0.32, currentWaterDepth * 0.48) : 1;
+      const baseSpeed = (move.fast ? 9.6 : 4.2) * waterDrag;
       const arriveScale = Number.isFinite(move.targetDist) ? Math.min(1, Math.max(0.28, move.targetDist / 1.4)) : 1;
       const targetSpeed = baseSpeed * arriveScale;
       targetVx = move.dx * targetSpeed;
@@ -169,6 +170,13 @@ export function createWalker({ avatar, controller, renderer, onPostureAutoStand 
         waterDepth: currentWaterDepth,
       });
     }
+
+    return {
+      distanceDelta: actualDist,
+      speed: actualSpeed,
+      waterDepth: currentWaterDepth,
+      gait: currentGait,
+    };
   }
 
   function getMotionState() {

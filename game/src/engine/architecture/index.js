@@ -396,7 +396,7 @@ export function buildArchitectureWorld({
   archMats,
   waterMat,
 }) {
-  if (!layout || (!layout.items.length && !layout.moats?.length)) return { footprints: [] };
+  if (!layout || (!layout.items.length && !layout.moats?.length)) return { footprints: [], occluderMeshes: [] };
 
   const ch = {
     brick: new MeshChunk("brick", { withBend: false }),
@@ -471,6 +471,7 @@ export function buildArchitectureWorld({
     }
   }
 
+  const occluderMeshes = [];
   for (const [kind, chunk] of Object.entries(ch)) {
     if (chunk.count === 0) continue;
     const geo = chunk.buildGeometry();
@@ -479,6 +480,9 @@ export function buildArchitectureWorld({
     mesh.castShadow = kind !== "dark" && kind !== "fabric";
     mesh.receiveShadow = true;
     root.add(mesh);
+    if (kind === "brick" || kind === "plaster" || kind === "tile" || kind === "thatch" || kind === "timber") {
+      occluderMeshes.push(mesh);
+    }
   }
 
   // Mount exterior defensive moats (parikha) as terrain-conforming dark-teal strips
@@ -488,6 +492,7 @@ export function buildArchitectureWorld({
     const uv = [];
     const idx = [];
     const segs = 14;
+    const causeways = layout.items.filter((it) => it.type === "causeway");
     for (const m of layout.moats) {
       const hw = m.w * 0.5;
       const hd = m.d * 0.5;
@@ -508,6 +513,35 @@ export function buildArchitectureWorld({
         }
       }
       trailField.dab(m.x, m.z, Math.max(hw, hd) * 0.4, 1, 0.55);
+
+      // Split moat OBB colliders cleanly around any crossing causeway bridge deck
+      const zMin = m.z - hd;
+      const zMax = m.z + hd;
+      let spans = [[zMin, zMax]];
+      for (const cw of causeways) {
+        const cwLen = cw.bridgeLen ?? 7.4;
+        const cwW = cw.width ?? 4.6;
+        if (Math.abs(cw.x - m.x) < hw + cwLen * 0.5) {
+          const g0 = cw.z - cwW * 0.5;
+          const g1 = cw.z + cwW * 0.5;
+          const next = [];
+          for (const [s0, s1] of spans) {
+            if (g1 <= s0 || g0 >= s1) {
+              next.push([s0, s1]);
+            } else {
+              if (g0 - s0 > 0.3) next.push([s0, g0]);
+              if (s1 - g1 > 0.3) next.push([g1, s1]);
+            }
+          }
+          spans = next;
+        }
+      }
+      for (const [s0, s1] of spans) {
+        const segLen = s1 - s0;
+        if (segLen > 0.3) {
+          solidColliders.addBox(m.x, (s0 + s1) * 0.5, m.w, segLen, 0, "moat");
+        }
+      }
     }
     mGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     mGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
@@ -519,5 +553,5 @@ export function buildArchitectureWorld({
     root.add(moatMesh);
   }
 
-  return { footprints: layout.footprints };
+  return { footprints: layout.footprints, occluderMeshes };
 }

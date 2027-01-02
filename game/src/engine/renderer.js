@@ -118,6 +118,12 @@ export class GameRenderer {
     this.scene.add(this.skyDome);
 
     this.raycaster = new THREE.Raycaster();
+    this._occRaycaster = new THREE.Raycaster();
+    this._occDir = new THREE.Vector3();
+    this.cameraOccluders = [];
+    this._smoothFollowDist = null;
+    this.lastOcclusionHit = false;
+    this.effectiveFollowDistance = this.followDistance;
     this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     /** @type {THREE.Object3D|null} */
     this.terrainMesh = null;
@@ -179,6 +185,13 @@ export class GameRenderer {
   /** @param {THREE.Object3D} mesh */
   setTerrainMesh(mesh) {
     this.terrainMesh = mesh;
+  }
+
+  /** @param {THREE.Object3D[]} meshes */
+  setCameraOccluders(meshes) {
+    this.cameraOccluders = Array.isArray(meshes) ? meshes : [];
+    this._smoothFollowDist = null;
+    this.lastOcclusionHit = false;
   }
 
   /** @param {((x:number, z:number)=>number)|null} fn */
@@ -533,6 +546,9 @@ export class GameRenderer {
         lookY + sinP * r,
         cz + Math.cos(this.cameraYaw) * cosP * r
       );
+      this._smoothFollowDist = null;
+      this.lastOcclusionHit = false;
+      this.effectiveFollowDistance = this.followDistance;
     } else {
       const r = this.followDistance;
       const cosP = Math.cos(this.cameraPitch);
@@ -542,6 +558,34 @@ export class GameRenderer {
         lookY + sinP * r,
         cz + Math.cos(this.cameraYaw) * cosP * r
       );
+
+      // Spring-arm solid occlusion pull-in (terrain, architecture, cliffs/rocks)
+      if (!this.cameraFocus && this.cameraOccluders.length > 0) {
+        this._occDir.subVectors(desiredPos, desiredLook).normalize();
+        this._occRaycaster.set(desiredLook, this._occDir);
+        this._occRaycaster.near = 0.25;
+        this._occRaycaster.far = r + 0.15;
+        const hits = this._occRaycaster.intersectObjects(this.cameraOccluders, false);
+        let targetDist = r;
+        let hitOcc = false;
+        if (hits.length > 0 && hits[0].distance < r - 0.12) {
+          targetDist = Math.max(1.15, hits[0].distance - 0.34);
+          hitOcc = true;
+        }
+        if (snap || this._smoothFollowDist === null) {
+          this._smoothFollowDist = targetDist;
+        } else {
+          const rate = targetDist < this._smoothFollowDist ? 18 : 4.5;
+          this._smoothFollowDist += (targetDist - this._smoothFollowDist) * (1 - Math.exp(-rate * dt));
+        }
+        desiredPos.copy(desiredLook).addScaledVector(this._occDir, this._smoothFollowDist);
+        this.lastOcclusionHit = hitOcc;
+        this.effectiveFollowDistance = this._smoothFollowDist;
+      } else {
+        this._smoothFollowDist = null;
+        this.lastOcclusionHit = false;
+        this.effectiveFollowDistance = r;
+      }
     }
     if (this.getTerrainHeight) {
       const camGroundY = this.getTerrainHeight(desiredPos.x, desiredPos.z);

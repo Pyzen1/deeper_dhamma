@@ -36,6 +36,7 @@ export function createTerrainHud({
   onToggleBowlFill,
   onToggleRole,
   onToggleCamera,
+  onToggleAudio,
   onJumpLandmark,
   qualityState,
   onSelectQuality,
@@ -49,6 +50,7 @@ export function createTerrainHud({
   const btnBowlFill = document.getElementById("btn-bowl-fill");
   const btnRole = document.getElementById("btn-role");
   const btnCamera = document.getElementById("btn-camera");
+  const btnAudio = document.getElementById("btn-audio");
   const qualitySelect = document.getElementById("quality-select");
   const linkPoseStudio = document.getElementById("link-pose-studio");
   const minimapLabel = document.getElementById("minimap-label");
@@ -106,6 +108,7 @@ export function createTerrainHud({
   btnBowlFill?.addEventListener("click", () => onToggleBowlFill?.());
   btnRole?.addEventListener("click", () => onToggleRole?.());
   btnCamera?.addEventListener("click", () => onToggleCamera?.());
+  btnAudio?.addEventListener("click", () => onToggleAudio?.());
 
   function renderLandmarkChips(recipe) {
     landmarkChips.innerHTML = "";
@@ -142,6 +145,11 @@ export function createTerrainHud({
     },
     setCameraLabel: (mode) => {
       if (btnCamera) btnCamera.textContent = mode === "isometric" ? "Iso" : "Follow";
+    },
+    setAudioMuted: (muted) => {
+      if (!btnAudio) return;
+      btnAudio.textContent = muted ? "Muted" : "Sound";
+      btnAudio.classList.toggle("chip-accent", !muted);
     },
     setQualityMode: (mode) => {
       if (qualitySelect) qualitySelect.value = mode;

@@ -37,6 +37,12 @@ export class CollisionWorld {
     this._stamp = 1;
     /** @type {number[]} */
     this._nearby = [];
+    /** @type {((rx:number, rz:number, prevX:number, prevZ:number)=>({x:number, z:number, collided:boolean, normalX:number, normalZ:number}|null))|null} */
+    this._waterConstraint = null;
+  }
+
+  setWaterConstraint(fn) {
+    this._waterConstraint = typeof fn === "function" ? fn : null;
   }
 
   get count() {
@@ -300,6 +306,21 @@ export class CollisionWorld {
         aggZ += hit.pz;
         collided = true;
         if (hit.pen > maxPen) maxPen = hit.pen;
+      }
+
+      if (this._waterConstraint) {
+        const wHit = this._waterConstraint(rx, rz, prevX, prevZ);
+        if (wHit) {
+          const wdx = wHit.x - rx;
+          const wdz = wHit.z - rz;
+          const wPen = Math.hypot(wdx, wdz);
+          rx = wHit.x;
+          rz = wHit.z;
+          aggX += wdx > 1e-6 || wdx < -1e-6 ? wdx : wHit.normalX * 0.01;
+          aggZ += wdz > 1e-6 || wdz < -1e-6 ? wdz : wHit.normalZ * 0.01;
+          collided = true;
+          if (wPen > maxPen) maxPen = wPen;
+        }
       }
 
       const cx = clamp(rx, PLAYABLE_MIN_X, PLAYABLE_MAX_X);

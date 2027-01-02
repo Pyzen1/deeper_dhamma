@@ -10,6 +10,7 @@ import { buildWorldTerrain } from "./engine/terrain/index.js";
 import { Minimap, renderCompass, renderPitchDial } from "./engine/minimap.js";
 import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar/index.js";
 import { createWalker } from "./engine/walker.js";
+import { createSoundscape } from "./engine/audio.js";
 import { createTerrainHud } from "./ui/hud.js";
 import {
   detectHardwareQuality,
@@ -39,6 +40,17 @@ function boot() {
   const initialRole = qRoleRaw === "nun" || qRoleRaw === "bhikkhuni" ? "bhikkhuni" : "bhikkhu";
   const qPostureRaw = (params.get("posture") || "").toLowerCase();
   const initialPosture = POSTURE_LIST.some((p) => p.id === qPostureRaw) ? qPostureRaw : "stand";
+  const qMute = params.get("mute");
+  const initialMuted = qMute === "1" || qMute === "true" ? true : qMute === "0" ? false : null;
+  const soundscape = createSoundscape({ initialMuted });
+
+  const unlockAudioOnce = () => {
+    soundscape.unlock();
+    window.removeEventListener("pointerdown", unlockAudioOnce);
+    window.removeEventListener("keydown", unlockAudioOnce);
+  };
+  window.addEventListener("pointerdown", unlockAudioOnce, { passive: true });
+  window.addEventListener("keydown", unlockAudioOnce, { passive: true });
 
   const renderer = new GameRenderer(canvas, "third_person");
   const detectedQuality = detectHardwareQuality(renderer.renderer.getContext());
@@ -81,8 +93,17 @@ function boot() {
     if (active !== "stand" && active !== "alms") {
       walker.stopMotion(active);
     }
+    if (active === "sit_meditate" || active === "anjali" || active === "kneel_bow") {
+      soundscape.playGong(220, 0.052);
+    }
     syncAvatarHud();
     return active;
+  }
+
+  function toggleAudio() {
+    const muted = soundscape.toggleMute();
+    hud.setAudioMuted(muted);
+    return muted;
   }
 
   const setPosture = (postureId) => applyPostureResult(avatar.setPosture(postureId));
@@ -108,6 +129,7 @@ function boot() {
     },
     onToggleRole: toggleRole,
     onToggleCamera: toggleCamera,
+    onToggleAudio: toggleAudio,
     onJumpLandmark: (zObj) =>
       jumpTo(zObj.x, zObj.z, {
         cameraYaw: zObj.yaw,
@@ -142,6 +164,7 @@ function boot() {
   let timeOfDay = hud.getInitialTimeOfDay();
   hud.setRoleLabel(avatar.getLabel());
   hud.setCameraLabel(renderer.cameraMode);
+  hud.setAudioMuted(soundscape.getState().muted);
   syncAvatarHud();
 
   const minimap = new Minimap(minimapCanvas, {
@@ -166,6 +189,7 @@ function boot() {
     onToggleCamera: toggleCamera,
     onToggleRole: toggleRole,
     onCyclePosture: cyclePosture,
+    onToggleAudio: toggleAudio,
   });
 
   const walker = createWalker({
@@ -193,11 +217,13 @@ function boot() {
     activeRecipe = recipe;
     world = buildWorldTerrain(renderer.scene, recipe, qualityState.profile);
     renderer.setTerrainMesh(world.terrainMesh);
+    renderer.setCameraOccluders(world.cameraOccluders || []);
     renderer.setTerrainHeightFn(world.getTerrainHeight);
     renderer.setAtmosphereProfile(recipe.atmosphere);
 
     hud.setLocation(recipe);
     minimap.bake(world.minimapData);
+    soundscape.setLocation(recipe);
 
     const z0 = (recipe.zones && recipe.zones[0]) || { x: -12, z: -6, yaw: 0.62, dist: 38 };
     const startPos = world.startPosition || { x: z0.x, z: z0.z };
@@ -251,10 +277,12 @@ function boot() {
         gait: m.gait,
         waterDepth: m.waterDepth,
         cameraMode: renderer.cameraMode,
+        cameraOccluded: Boolean(renderer.lastOcclusionHit),
         cameraYaw: Number(renderer.cameraYaw.toFixed(3)),
         cameraPitchDeg: Number(THREE.MathUtils.radToDeg(renderer.cameraPitch).toFixed(1)),
         isoDistance: Number(renderer.isoDistance.toFixed(1)),
         followDistance: Number(renderer.followDistance.toFixed(2)),
+        effectiveFollowDistance: Number((renderer.effectiveFollowDistance ?? renderer.followDistance).toFixed(2)),
         cameraFocus: renderer.cameraFocus
           ? { x: Number(renderer.cameraFocus.x.toFixed(2)), z: Number(renderer.cameraFocus.z.toFixed(2)) }
           : null,
@@ -295,6 +323,9 @@ function boot() {
       };
     },
     testMove: (x0, z0, x1, z1) => (world ? world.moveWithCollision(x0, z0, x1, z1) : null),
+    getWaterDepthAt: (x, z) => (world ? world.getWaterDepthAt(x, z) : 0),
+    toggleAudio,
+    getAudioState: () => soundscape.getState(),
   };
 
   // Honor URL query deep-links (?location=uruvela | ?stop=10 | ?role=nun)
@@ -318,18 +349,32 @@ function boot() {
     const orbit = controller.getOrbitDelta(dt);
     if (orbit !== 0) renderer.orbit(orbit);
 
-    walker.step(world, dt, elapsed);
+    const stepInfo = walker.step(world, dt, elapsed);
 
     if (marker.material.opacity > 0) {
       marker.material.opacity = Math.max(0, marker.material.opacity - dt * 1.15);
     }
 
-    const zInfo = world.getZoneAt(avatar.group.position.x, avatar.group.position.z);
+    const pos = avatar.group.position;
+    const zInfo = world.getZoneAt(pos.x, pos.z);
     hud.setZoneLabel(zInfo.label);
 
     const baseContrast = (activeRecipe.atmosphere.dappleContrast ?? 0.85) * (0.82 + Math.sin(timeOfDay * Math.PI) * 0.22);
-    world.update(elapsed, Math.min(1.05, baseContrast));
-    renderer.update(dt, avatar.group.position, avatar.group.rotation.y, timeOfDay, zInfo.id, false);
+    world.update(elapsed, Math.min(1.05, baseContrast), pos);
+    soundscape.update({
+      dt,
+      elapsed,
+      timeOfDay,
+      zoneId: zInfo.id,
+      x: pos.x,
+      z: pos.z,
+      distanceDelta: stepInfo?.distanceDelta ?? 0,
+      speed: stepInfo?.speed ?? 0,
+      waterDepth: stepInfo?.waterDepth ?? 0,
+      waterSignedDist: world.getWaterSignedDistance ? world.getWaterSignedDistance(pos.x, pos.z) : 999,
+      surfaceKind: world.getSurfaceKind ? world.getSurfaceKind(pos.x, pos.z) : "earth",
+    });
+    renderer.update(dt, pos, avatar.group.rotation.y, timeOfDay, zInfo.id, false);
     renderer.render();
     minimap.render(
       avatar.group.position,

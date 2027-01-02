@@ -41,6 +41,9 @@ export class GameController {
       if (!e.repeat && e.code === "KeyP") {
         this.callbacks.onCyclePosture?.();
       }
+      if (!e.repeat && e.code === "KeyM") {
+        this.callbacks.onToggleAudio?.();
+      }
     };
     this._onKeyUp = (e) => this.keys.delete(e.code);
     this._onPointerDown = (e) => {

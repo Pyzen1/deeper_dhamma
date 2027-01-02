@@ -46,6 +46,7 @@ export {
   FIELD_RES,
 } from "../world_bounds.js";
 export { SPECIES_HEIGHT_RANGES };
+export const MAX_WADE_DEPTH = 0.65;
 
 const TEXTURE_FALLBACKS = {
   ochre_earth: "#8a6d4b",
@@ -170,6 +171,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     uWaterLevel: { value: terrainField.waterLevel },
     uConfluenceSplit: { value: recipe.water.mode === "confluence_sangam" ? 1.0 : 0.0 },
     uNorthSnow: { value: recipe.relief.northHimalaya ? 1.0 : 0.0 },
+    uAvatarPos: { value: new THREE.Vector3(0, 1.4, 0) },
     deepCol: { value: new THREE.Color(recipe.water.deepCol) },
     secondaryDeepCol: { value: new THREE.Color(recipe.water.secondaryDeepCol || recipe.water.deepCol) },
     shoalCol: { value: new THREE.Color(recipe.water.shoalCol) },
@@ -361,7 +363,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
   }
 
   // 1. Build Geological & Cultural Landforms (bakes AO into trailField)
-  const { updateGeology } = buildGeologyWorld({
+  const { updateGeology, occluderMeshes: geoOccluders = [] } = buildGeologyWorld({
     root,
     recipe,
     terrainField,
@@ -385,7 +387,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
   disposableMaterials.add(moatWaterMat);
 
   // 1b. Build 5th-century BCE Architecture & Settlement Assets (bakes AO into trailField)
-  const { footprints: settlementFootprints } = buildArchitectureWorld({
+  const { footprints: settlementFootprints, occluderMeshes: archOccluders = [] } = buildArchitectureWorld({
     root,
     layout: settlementLayout,
     terrainField,
@@ -659,6 +661,77 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
   mountPerimeterRing(nearBuckets, nearArchSet, qualityProfile?.id !== "low");
   mountPerimeterRing(farBuckets, farArchetypes, false);
 
+  const cameraOccluders = [terrainMesh, ...archOccluders, ...geoOccluders];
+
+  function getWaterDepthAt(x, z) {
+    const hasRiver = recipe.water.mode !== "dry_nullah_or_tanks" || recipe.archetypeId === "western_doab_arid_scrub";
+    const inRiver = hasRiver && terrainField.getRiverSignedDistance(x, z) < 3.0;
+    const inPond = Boolean(terrainField.tank) && terrainField.getPondSignedDistance(x, z) < 1.8;
+    if (!inRiver && !inPond) return 0;
+    return Math.max(0, terrainField.waterLevel - terrainField.getTerrainHeight(x, z));
+  }
+
+  function resolveDeepWater(rx, rz, prevX, prevZ) {
+    const depth = getWaterDepthAt(rx, rz);
+    if (depth <= MAX_WADE_DEPTH) return null;
+
+    const e = 0.6;
+    const gx = getWaterDepthAt(rx + e, rz) - getWaterDepthAt(rx - e, rz);
+    const gz = getWaterDepthAt(rx, rz + e) - getWaterDepthAt(rx, rz - e);
+    const gLen = Math.hypot(gx, gz);
+    let nx = 1;
+    let nz = 0;
+    if (gLen > 1e-4) {
+      nx = -gx / gLen;
+      nz = -gz / gLen;
+    } else {
+      const pdx = prevX - rx;
+      const pdz = prevZ - rz;
+      const pd = Math.hypot(pdx, pdz);
+      if (pd > 1e-5) {
+        nx = pdx / pd;
+        nz = pdz / pd;
+      }
+    }
+
+    if ((prevX !== rx || prevZ !== rz) && getWaterDepthAt(prevX, prevZ) <= MAX_WADE_DEPTH) {
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 6; i++) {
+        const mid = (lo + hi) * 0.5;
+        const mx = lerp(prevX, rx, mid);
+        const mz = lerp(prevZ, rz, mid);
+        if (getWaterDepthAt(mx, mz) <= MAX_WADE_DEPTH) lo = mid;
+        else hi = mid;
+      }
+      let sx = lerp(prevX, rx, lo);
+      let sz = lerp(prevZ, rz, lo);
+      if (getWaterDepthAt(sx, sz) > MAX_WADE_DEPTH) {
+        sx += nx * 0.02;
+        sz += nz * 0.02;
+      }
+      return { x: sx, z: sz, collided: true, normalX: nx, normalZ: nz };
+    }
+
+    // Fallback (e.g., direct jumpTo into deep channel): march out along shallow gradient
+    let cx = rx;
+    let cz = rz;
+    for (let s = 0; s < 16; s++) {
+      const lx = getWaterDepthAt(cx + e, cz) - getWaterDepthAt(cx - e, cz);
+      const lz = getWaterDepthAt(cx, cz + e) - getWaterDepthAt(cx, cz - e);
+      const ll = Math.hypot(lx, lz);
+      if (ll > 1e-4) {
+        nx = -lx / ll;
+        nz = -lz / ll;
+      }
+      cx += nx * 0.5;
+      cz += nz * 0.5;
+      if (getWaterDepthAt(cx, cz) <= MAX_WADE_DEPTH) break;
+    }
+    return { x: cx, z: cz, collided: true, normalX: nx, normalZ: nz };
+  }
+
+  colliders.setWaterConstraint(resolveDeepWater);
   colliders.finalize();
 
   function isInMoat(x, z, pad = 0.8) {
@@ -696,17 +769,26 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     return colliders.getHits(x, z, extraClearance);
   }
 
-  function getWaterDepthAt(x, z) {
-    const hasRiver = recipe.water.mode !== "dry_nullah_or_tanks" || recipe.archetypeId === "western_doab_arid_scrub";
-    const inRiver = hasRiver && terrainField.getRiverSignedDistance(x, z) < 3.0;
-    const inPond = Boolean(terrainField.tank) && terrainField.getPondSignedDistance(x, z) < 1.8;
-    if (!inRiver && !inPond) return 0;
-    return Math.max(0, terrainField.waterLevel - terrainField.getTerrainHeight(x, z));
+  const causeways = settlementLayout.items.filter((it) => it.type === "causeway");
+  function getSurfaceKind(x, z) {
+    if (getWaterDepthAt(x, z) > 0.04) return "water";
+    for (const cw of causeways) {
+      const cwLen = cw.bridgeLen ?? 7.4;
+      const cwW = cw.width ?? 4.6;
+      if (Math.abs(x - cw.x) <= cwLen * 0.5 && Math.abs(z - cw.z) <= cwW * 0.5) {
+        return "wood";
+      }
+    }
+    if (trailField.get(x, z, 0) > 0.35) return "path";
+    return "earth";
   }
 
-  function update(elapsed, dappleContrast = recipe.atmosphere.dappleContrast ?? 0.85) {
+  function update(elapsed, dappleContrast = recipe.atmosphere.dappleContrast ?? 0.85, avatarPos = null) {
     sharedUniforms.tForest.value = elapsed;
     sharedUniforms.uDappleContrast.value = dappleContrast;
+    if (avatarPos) {
+      sharedUniforms.uAvatarPos.value.set(avatarPos.x, avatarPos.y + 1.35, avatarPos.z);
+    }
     updateFauna(elapsed);
     updateGeology(elapsed);
   }
@@ -749,8 +831,11 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     root,
     recipe,
     terrainMesh,
+    cameraOccluders,
     getTerrainHeight: terrainField.getTerrainHeight,
     getWaterDepthAt,
+    getWaterSignedDistance: terrainField.getWaterSignedDistance,
+    getSurfaceKind,
     waterLevel: terrainField.waterLevel,
     getZoneAt: terrainField.getZoneAt,
     sampleSurfaceMotion: terrainField.sampleSurfaceMotion,

@@ -37,6 +37,20 @@ const COTANGENT_FRAME_GLSL = `
   }
 `;
 
+const OCCLUSION_DITHER_GLSL = `
+  uniform vec3 uAvatarPos;
+  float bayer4(vec2 p) {
+    vec2 c = mod(floor(p), 4.0);
+    int idx = int(c.x) + int(c.y) * 4;
+    float m = 0.0;
+    if (idx == 0) m = 0.0; else if (idx == 1) m = 8.0; else if (idx == 2) m = 2.0; else if (idx == 3) m = 10.0;
+    else if (idx == 4) m = 12.0; else if (idx == 5) m = 4.0; else if (idx == 6) m = 14.0; else if (idx == 7) m = 6.0;
+    else if (idx == 8) m = 3.0; else if (idx == 9) m = 11.0; else if (idx == 10) m = 1.0; else if (idx == 11) m = 9.0;
+    else if (idx == 12) m = 15.0; else if (idx == 13) m = 7.0; else if (idx == 14) m = 13.0; else m = 5.0;
+    return (m + 0.5) / 16.0;
+  }
+`;
+
 export function createWoodlandShaderApplier(sharedUniforms, { secondaryPair, cliffPair, trailTexRef }) {
   return function applyWoodlandShader(mat, kind) {
     mat.customProgramCacheKey = () => `patipada-v4-${kind}`;
@@ -98,6 +112,9 @@ export function createWoodlandShaderApplier(sharedUniforms, { secondaryPair, cli
         fPre += `\nvarying vec2 vPondUv;\nuniform vec3 deepCol, secondaryDeepCol, shoalCol;\n`;
       } else if (kind === "flora" || kind === "foliage_card") {
         fPre += `\nvarying vec2 vVeinUv;\n`;
+      }
+      if (kind === "foliage_card" || kind === "bark") {
+        fPre += OCCLUSION_DITHER_GLSL;
       }
       shader.fragmentShader = fPre + shader.fragmentShader;
 
@@ -202,6 +219,55 @@ export function createWoodlandShaderApplier(sharedUniforms, { secondaryPair, cli
             diffuseColor.rgb *= 0.91 + 0.36 * margin + 0.16 * pow(0.5 + 0.5 * ribs, 6.0);
             diffuseColor.rgb += vec3(0.036, 0.030, 0.010) * margin;
           }
+          `
+        );
+      }
+
+      if (kind === "foliage_card") {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <alphatest_fragment>",
+          `
+          #include <alphatest_fragment>
+          vec3 camToAv = uAvatarPos - cameraPosition;
+          float avDist = length(camToAv);
+          if (avDist < 38.0) {
+            vec3 camDir = camToAv / max(avDist, 1e-4);
+            vec3 toFrag = vWorldPos - cameraPosition;
+            float camDist = length(toFrag);
+            float proj = dot(toFrag, camDir);
+            float perp = length(toFrag - camDir * proj);
+            float inCorridor = smoothstep(0.15, 1.1, proj)
+              * (1.0 - smoothstep(avDist - 2.2, avDist - 0.7, proj))
+              * (1.0 - smoothstep(0.55, 1.45, perp));
+            float nearLens = 1.0 - smoothstep(1.1, 2.4, camDist);
+            float occFade = clamp(max(inCorridor * 0.92, nearLens), 0.0, 0.96);
+            if (occFade > 0.02 && bayer4(gl_FragCoord.xy) < occFade) discard;
+          }
+          `
+        );
+      }
+
+      if (kind === "bark") {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <lights_fragment_end>",
+          `
+          vec3 camToAvB = uAvatarPos - cameraPosition;
+          float avDistB = length(camToAvB);
+          if (avDistB < 36.0) {
+            vec3 camDirB = camToAvB / max(avDistB, 1e-4);
+            vec3 toFragB = vWorldPos - cameraPosition;
+            float camDistB = length(toFragB);
+            float projB = dot(toFragB, camDirB);
+            float perpB = length(toFragB - camDirB * projB);
+            float inCorridorB = smoothstep(0.1, 0.85, projB)
+              * (1.0 - smoothstep(avDistB - 2.0, avDistB - 1.2, projB))
+              * (1.0 - smoothstep(0.35, 0.85, perpB))
+              * (1.0 - smoothstep(4.2, 5.8, camDistB));
+            float nearLensB = 1.0 - smoothstep(0.85, 1.85, camDistB);
+            float occFadeB = clamp(max(inCorridorB * 0.90, nearLensB), 0.0, 0.95);
+            if (occFadeB > 0.02 && bayer4(gl_FragCoord.xy) < occFadeB) discard;
+          }
+          #include <lights_fragment_end>
           `
         );
       }

@@ -461,6 +461,7 @@ export function buildGeologyWorld({
   }
 
   // Build chunk meshes
+  const occluderMeshes = [];
   for (const ch of chunks.values()) {
     if (ch.count === 0) continue;
     const geo = ch.buildGeometry();
@@ -478,6 +479,9 @@ export function buildGeologyWorld({
     mesh.receiveShadow = true;
     mesh.castShadow = ch.kind !== "pebble";
     root.add(mesh);
+    if (ch.kind === "cliff" || ch.kind === "rock" || ch.kind === "earth") {
+      occluderMeshes.push(mesh);
+    }
   }
 
   function updateGeology(elapsed) {
@@ -490,5 +494,5 @@ export function buildGeologyWorld({
     }
   }
 
-  return { updateGeology };
+  return { updateGeology, occluderMeshes };
 }

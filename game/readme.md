@@ -37,10 +37,11 @@ game/
 │       ├── world_bounds.js           # Canonical playable bounds, terrain & field dimensions
 │       ├── mesh_chunk.js             # Shared indexed geometry builder (flora, cards, geology, fauna)
 │       ├── collision.js              # Spatial-hashed 2D CollisionWorld (circle/OBB/capsule, wall sliding, clear-start search)
+│       ├── audio.js                  # Zero-asset Web Audio API procedural soundscape (wind, water, wildlife, footsteps, gong)
 │       ├── walker.js                 # Locomotion physics, sliding, turning, slope/lying fit & preview pose state
-│       ├── controller.js             # WASD/Arrows, click-to-walk, dbl-click run, orbit, blur reset, dispose
+│       ├── controller.js             # WASD/Arrows, click-to-walk, dbl-click run, orbit, M mute, blur reset, dispose
 │       ├── minimap.js                # Fixed north-up 201x184 minimap (166x152m) + compass/pitch dials
-│       ├── renderer.js               # Follow default (0 deg, 7.71m), shadows, -22..85 pitch, dispose
+│       ├── renderer.js               # Follow default (0 deg, 7.71m), shadows, occlusion pull-in, -22..85 pitch, dispose
 │       ├── geology_builder.js        # Crags, ledges, domes, caves, ghats, hot springs
 │       ├── architecture/             # 5th-c BCE cities, ramparts, moats, horizon, monasteries, carts
 │       ├── fauna/                    # 8 sculpted species (deer, egrets, cranes, peafowl, elephant, Zebu)
@@ -73,6 +74,7 @@ game/
 | Pan camera | Middle-drag on viewport or click/drag minimap (double-click minimap to re-center) |
 | Zoom | Mouse wheel (`0.55–180` iso, `0.55–48` follow; face close-up without clipping) |
 | Toggle camera (`Follow` / `Iso`) | `C` or top-right button (defaults to `Follow` at `0°` pitch, `7.71 m` zoom) |
+| Toggle soundscape | `M` or top-right **Sound** / **Muted** button (persisted in `localStorage`) |
 | Graphics quality | Top-right **Quality** dropdown (`Auto`, `High`, `Med`, `Low` — persisted in `localStorage`) |
 | Switch location | Top-left **Location** dropdown (45 unique locations grouped by terrain region) |
 | Jump local landmark | Right-panel dynamic landmark chips |
@@ -80,9 +82,9 @@ game/
 | Reset heading / pitch | Click the `56×56` **compass** (smoothly rotates to North) or **pitch dial** above minimap |
 | Scrub sun arc | Top-left **Time of Day** slider (`Dawn` → `Dusk`) |
 
-> Note: Water collision is temporarily disabled in `src/engine/terrain/index.js` (`resolveCollision`) so the walker can wade freely through rivers and tanks while inspecting terrain.
+> Note: Water and moat traversal are depth-aware — shallow fords, sandbars, and shoreline edges (`<= 0.65 m`) are wadeable with subtle water drag, while deep river/tank channels (`> 0.65 m`) and off-bridge defensive moats are smoothly blocked.
 
-URL deep-links are supported: `?location=uruvela`, `?location=rajagaha`, `?location=kusinara`, `?role=nun`, `?posture=sit_meditate`, or `?quality=low`.
+URL deep-links are supported: `?location=uruvela`, `?location=rajagaha`, `?location=kusinara`, `?role=nun`, `?posture=sit_meditate`, `?quality=low`, or `?mute=1`.
 
 ## Pose Studio (`pose_editor.html`)
 

@@ -257,6 +257,9 @@ def main() -> int:
             elif msg.get("method") == "Runtime.exceptionThrown":
                 exceptions.append(msg["params"].get("exceptionDetails"))
             if msg.get("id") == cid:
+                res_exc = (msg.get("result") or {}).get("exceptionDetails")
+                if res_exc:
+                    exceptions.append(res_exc)
                 return msg
 
     def wait_frames(sock: socket.socket, count: int = 3) -> None:
@@ -265,14 +268,16 @@ def main() -> int:
             "Runtime.evaluate",
             {
                 "expression": f"""
-                    const start = window.__TERRAIN_DEBUG__.getState().frameCount;
-                    new Promise(res => {{
-                        const tick = () => {{
-                            if (window.__TERRAIN_DEBUG__.getState().frameCount >= start + {count}) res(true);
-                            else setTimeout(tick, 90);
-                        }};
-                        tick();
-                    }});
+                    (() => {{
+                        const start = window.__TERRAIN_DEBUG__.getState().frameCount;
+                        return new Promise(res => {{
+                            const tick = () => {{
+                                if (window.__TERRAIN_DEBUG__.getState().frameCount >= start + {count}) res(true);
+                                else setTimeout(tick, 90);
+                            }};
+                            tick();
+                        }});
+                    }})()
                 """,
                 "awaitPromise": True,
             },
@@ -411,6 +416,57 @@ def main() -> int:
             "uruvela_vedika_gap_approach",
             "window.__TERRAIN_DEBUG__.testMove(-8.5, -2.06, -13.5, -4.13)",
             "!r.collided && Math.hypot(r.x - (-13.5), r.z - (-4.13)) < 0.05",
+        )
+
+        # Depth-aware water & moat traversal + camera occlusion + audio checks
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.loadLocation('savatthi');"})
+        wait_frames(sock, 2)
+        check_move(
+            "savatthi_moat_blocks",
+            "window.__TERRAIN_DEBUG__.testMove(-29.0, -35.0, -21.0, -35.0)",
+            "r.collided && r.x < -27.2",
+        )
+        check_move(
+            "savatthi_deep_tank_blocks",
+            "(() => { const m = window.__TERRAIN_DEBUG__.testMove(-49.0, -14.0, -58.0, -6.0); return { ...m, depth: window.__TERRAIN_DEBUG__.getWaterDepthAt(m.x, m.z) }; })()",
+            "r.collided && r.depth <= 0.68",
+        )
+        check_move(
+            "savatthi_deep_river_blocks",
+            "(() => { const m = window.__TERRAIN_DEBUG__.testMove(52.0, 10.0, 73.0, 10.0); return { ...m, depth: window.__TERRAIN_DEBUG__.getWaterDepthAt(m.x, m.z) }; })()",
+            "r.collided && r.depth <= 0.68",
+        )
+
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.loadLocation('kusinara');"})
+        wait_frames(sock, 2)
+        check_move(
+            "kusinara_shallow_ford_wadeable",
+            "window.__TERRAIN_DEBUG__.testMove(12.0, 2.0, 42.0, 2.0)",
+            "!r.collided || r.x > 38.0",
+        )
+
+        call(
+            sock,
+            "Runtime.evaluate",
+            {
+                "expression": (
+                    "window.__TERRAIN_DEBUG__.loadLocation('savatthi', {"
+                    "x: -16.8, z: -40.0, cameraMode: 'third_person', distance: 8.0, "
+                    "cameraYaw: -1.5708, cameraPitch: 0.08, timeOfDay: 0.34"
+                    "});"
+                )
+            },
+        )
+        wait_frames(sock, 3)
+        check_move(
+            "camera_follow_occlusion",
+            "window.__TERRAIN_DEBUG__.getState()",
+            "r.cameraOccluded === true && r.effectiveFollowDistance < 6.0",
+        )
+        check_move(
+            "audio_toggle_clean",
+            "(() => { const a0 = window.__TERRAIN_DEBUG__.getAudioState(); const m1 = window.__TERRAIN_DEBUG__.toggleAudio(); const m2 = window.__TERRAIN_DEBUG__.toggleAudio(); return { a0, m1, m2 }; })()",
+            "typeof r.a0 === 'object' && r.m1 === !r.a0.muted && r.m2 === r.a0.muted",
         )
         print(f"COLLISION_CHECKS_FAILED={len(collision_failures)}")
 
