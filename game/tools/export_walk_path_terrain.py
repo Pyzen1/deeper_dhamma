@@ -401,9 +401,13 @@ export function getStopRecipe(key) {
     )
     out_js.write_text(js_body, encoding="utf-8")
 
+    try:
+        disp_path = out_js.relative_to(GAME_DIR)
+    except ValueError:
+        disp_path = out_js
     print(
         f"EXPORTED {len(locations_out)} unique locations ({len(stops_raw)} stops) "
-        f"into {out_js.relative_to(GAME_DIR)} ({out_js.stat().st_size:,} B)"
+        f"into {disp_path} ({out_js.stat().st_size:,} B)"
     )
     print("ARCHETYPE_DISTRIBUTION:", json.dumps(archetype_counts, sort_keys=True))
 

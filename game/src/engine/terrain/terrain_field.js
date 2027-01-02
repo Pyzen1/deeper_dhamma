@@ -3,6 +3,12 @@
  * Also provides sampleSurfaceMotion(x, z, yaw) for 4-point slope & 5-point curved lying fit.
  */
 import { lerp, smoothstep, fbm } from "../math_utils.js";
+import { TERRAIN_SIZE } from "../world_bounds.js";
+
+const HEIGHT_GRID_N = 513;
+const HEIGHT_HALF = TERRAIN_SIZE * 0.5;
+const HEIGHT_STEP = TERRAIN_SIZE / (HEIGHT_GRID_N - 1);
+const HEIGHT_INV_STEP = 1.0 / HEIGHT_STEP;
 
 export function createTerrainField(recipe) {
   const relief = recipe.relief;
@@ -91,7 +97,7 @@ export function createTerrainField(recipe) {
     return false;
   }
 
-  function getTerrainHeight(x, z) {
+  function evalTerrainHeight(x, z) {
     const rolling = (fbm(x * 0.015 + 9.2 + seedOff, z * 0.015 + 4.1, 4) - 0.5) * relief.baseAmplitude;
     const micro = (fbm(x * 0.085 + seedOff * 0.3, z * 0.085, 2) - 0.5) * relief.microAmplitude;
     let h = 0.28 + rolling + micro;
@@ -196,6 +202,36 @@ export function createTerrainField(recipe) {
     return h;
   }
 
+  // Pre-bake 513x513 Float32 height grid once per location for O(1) bilinear lookup
+  const heightGrid = new Float32Array(HEIGHT_GRID_N * HEIGHT_GRID_N);
+  for (let iz = 0; iz < HEIGHT_GRID_N; iz++) {
+    const z = -HEIGHT_HALF + iz * HEIGHT_STEP;
+    const rowOff = iz * HEIGHT_GRID_N;
+    for (let ix = 0; ix < HEIGHT_GRID_N; ix++) {
+      const x = -HEIGHT_HALF + ix * HEIGHT_STEP;
+      heightGrid[rowOff + ix] = evalTerrainHeight(x, z);
+    }
+  }
+
+  function getTerrainHeight(x, z) {
+    const fx = (x + HEIGHT_HALF) * HEIGHT_INV_STEP;
+    const fz = (z + HEIGHT_HALF) * HEIGHT_INV_STEP;
+    if (fx < 0 || fz < 0 || fx > HEIGHT_GRID_N - 1 || fz > HEIGHT_GRID_N - 1) {
+      return evalTerrainHeight(x, z);
+    }
+    const ix = Math.min(HEIGHT_GRID_N - 2, Math.floor(fx));
+    const iz = Math.min(HEIGHT_GRID_N - 2, Math.floor(fz));
+    const tx = fx - ix;
+    const tz = fz - iz;
+    const r0 = iz * HEIGHT_GRID_N + ix;
+    const r1 = r0 + HEIGHT_GRID_N;
+    const h00 = heightGrid[r0];
+    const h10 = heightGrid[r0 + 1];
+    const h01 = heightGrid[r1];
+    const h11 = heightGrid[r1 + 1];
+    return lerp(lerp(h00, h10, tx), lerp(h01, h11, tx), tz);
+  }
+
   function getSlope(x, z) {
     const e = 1.1;
     const dhx = getTerrainHeight(x + e, z) - getTerrainHeight(x - e, z);
@@ -289,6 +325,7 @@ export function createTerrainField(recipe) {
     getPondSignedDistance,
     getWaterSignedDistance,
     isWalkableWaterFord,
+    evalTerrainHeight,
     getTerrainHeight,
     getSlope,
     getZoneAt,

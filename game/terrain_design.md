@@ -26,7 +26,7 @@ Unified world-building specification for **The Awakened One: Path of the Buddha*
 +----------------------------------------------------------------------------+
 |      The Awakened One 3D Terrain Engine (Zero-Build Three.js)              |
 | - math_utils / world_bounds / mesh_chunk : shared engine primitives        |
-| - terrain/           : 760x760 heightmap, slope/lying fit, trails, shaders |
+| - terrain/           : 513x513 Float32 height grid, trails, shaders, disposal|
 | - geology_builder.js : crags, ledges, domes, caves, ghats, springs, walls  |
 | - flora/             : 11 trees (shared broadleaf builder), 6 archetypes     |
 | - fauna_builder.js   : shared-geometry deer, egrets, cranes, peafowl, etc.   |

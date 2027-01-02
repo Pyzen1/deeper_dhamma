@@ -42,7 +42,9 @@ game/
 │       ├── fauna_builder.js          # Shared-geometry deer, egrets, Sarus cranes, peafowl, elephant, vultures
 │       ├── avatar/                   # SkinnedMesh rig, required poses.json, breath overlay, drape, rice bowl
 │       ├── flora/                    # 11 hero trees (parameterized broadleaf), 6 archetypes, understory
-│       └── terrain/                  # Heightmap, slope/lying fit, trail field, shaders & full GPU disposal
+│       └── terrain/                  # Pre-baked 513x513 height grid, trails, shaders & full GPU disposal
+├── tests/
+│   └── test_game_tools.py            # Pytest suite for CLI gates, dev_server, recipes & asset integrity
 └── tools/
     ├── build_avatars.py              # CLI wrapper for avatar_pipeline/ (-r/--run, --blender-exe)
     ├── avatar_pipeline/              # Modular MakeHuman CC0 + Blender 5.2 builder (math/mh/rig/cloth/ao)
@@ -50,7 +52,7 @@ game/
     ├── gen_textures.py               # Downloads & encodes 8 CC0 Poly Haven WebP pairs (-r/--run)
     ├── terrain_archetypes.json       # Declarative 8-biome config & 45 place -> archetype mappings
     ├── export_walk_path_terrain.py   # Exports buddha_map.db -> deduplicated walk_path_recipes.js (-r/--run)
-    └── inspect_views.py              # Headless Chrome 8-biome, 18-avatar, leak & Pose Studio verifier (-r/--run)
+    └── inspect_views.py              # Headless Chrome verifier (-r/--run, --chrome / CHROME_EXE)
 ```
 
 ## Controls & Deep Links
@@ -93,4 +95,5 @@ make avatars                      # Rebuild MakeHuman CC0 SkinnedMesh binaries v
 make textures                     # Regenerate 8 seamless 512x512 CC0 WebP albedo + normal pairs
 make recipes                      # Re-export 65 Walk Path recipes from databases/buddha_map.db
 make inspect                      # Capture 8 biome PNGs + 18 avatar close-ups + leak & Pose Studio checks
+make test                         # Run pytest suite for game/tools and asset integrity
 ```

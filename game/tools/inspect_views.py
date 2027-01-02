@@ -18,6 +18,7 @@ import functools
 import http.server
 import json
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -33,7 +34,30 @@ from PIL import Image
 GAME_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = GAME_DIR / "scratch" / "inspect"
 AVATAR_OUT_DIR = OUT_DIR / "avatars"
-CHROME_PATH = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+
+
+def find_chrome_path(override: Path | None = None) -> Path | None:
+    """Resolves Chrome/Chromium/Edge binary from --chrome, CHROME_EXE env, standard paths, or PATH."""
+    if override is not None:
+        return override if override.exists() else None
+    env_chrome = os.environ.get("CHROME_EXE")
+    if env_chrome:
+        p = Path(env_chrome)
+        if p.exists():
+            return p
+    for candidate in (
+        Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+        Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
+        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+    ):
+        if candidate.exists():
+            return candidate
+    for cmd in ("chrome", "google-chrome", "chromium", "msedge"):
+        found = shutil.which(cmd)
+        if found:
+            return Path(found)
+    return None
 
 # (filename, place_slug, x, z, cam_mode, dist, cam_yaw, tod)
 BIOME_VIEWS = [
@@ -135,13 +159,20 @@ def main() -> int:
         action="store_true",
         help="Run headless Chrome inspection and capture biome/avatar screenshots.",
     )
+    parser.add_argument(
+        "--chrome",
+        type=Path,
+        default=None,
+        help="Path to Chrome/Chromium executable (env: CHROME_EXE).",
+    )
     args = parser.parse_args()
     if not args.run:
         parser.print_help()
         return 0
 
-    if not CHROME_PATH.exists():
-        print(f"ERROR: Chrome not found at {CHROME_PATH}")
+    chrome_path = find_chrome_path(args.chrome)
+    if chrome_path is None:
+        print("ERROR: Chrome/Chromium not found. Pass --chrome or set CHROME_EXE.")
         return 2
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -176,7 +207,7 @@ def main() -> int:
 
     proc = subprocess.Popen(
         [
-            str(CHROME_PATH),
+            str(chrome_path),
             "--headless=new",
             "--enable-unsafe-swiftshader",
             "--use-gl=angle",
