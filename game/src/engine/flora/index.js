@@ -15,7 +15,14 @@ import { getBotanicalPalettes } from "./species_catalog.js";
 import { createUnderstoryBuilders } from "./understory.js";
 import { createHeroTreeBuilders } from "./hero_trees.js";
 
-export { buildDistantArchetypeGeometries } from "./perimeter_archetypes.js";
+export {
+  buildDistantArchetypeGeometries,
+  buildFarPerimeterArchetypeGeometries,
+} from "./perimeter_archetypes.js";
+export {
+  CARD_KINDS,
+  createFoliageCardTextures,
+} from "./foliage_cards.js";
 export {
   SPECIES_HEIGHT_RANGES,
   sampleHeightT,
@@ -31,6 +38,7 @@ export function buildBotanicalWorld({
   terrainField,
   trailField,
   settlementLayout,
+  qualityProfile,
   getTerrainHeight,
   getRiverCenterX,
   getRiverHalfWidth,
@@ -48,13 +56,24 @@ export function buildBotanicalWorld({
   rockMat,
   floraMat,
   clayMat,
+  cardMats,
+  cardDepthMats,
 }) {
   const chunks = new Map();
   const getChunk = (x, z, kind = "flora") => {
-    const key = `${kind}:${Math.floor(x / 28)}:${Math.floor(z / 28)}`;
+    const key = `${kind}:${Math.floor(x / 56)}:${Math.floor(z / 56)}`;
     let ch = chunks.get(key);
     if (!ch) {
       ch = new MeshChunk(kind);
+      chunks.set(key, ch);
+    }
+    return ch;
+  };
+  const getCardChunk = (x, z, cardKind = "broadleaf") => {
+    const key = `card:${cardKind}:${Math.floor(x / 84)}:${Math.floor(z / 84)}`;
+    let ch = chunks.get(key);
+    if (!ch) {
+      ch = new MeshChunk(`card:${cardKind}`, { withBend: true, withCustomNormals: true });
       chunks.set(key, ch);
     }
     return ch;
@@ -79,6 +98,7 @@ export function buildBotanicalWorld({
 
   const trees = createHeroTreeBuilders({
     getChunk,
+    getCardChunk,
     getTerrainHeight,
     trailField,
     rand,
@@ -190,8 +210,11 @@ export function buildBotanicalWorld({
     }
   }
 
+  const uMul = qualityProfile?.understoryMul ?? 1.0;
+  const tMul = qualityProfile?.turfMul ?? 1.0;
+
   // 6. Pinnate Ferns
-  const fernCount = uCfg.ferns ?? 320;
+  const fernCount = Math.round((uCfg.ferns ?? 320) * uMul);
   for (let i = 0; i < fernCount; i++) {
     const inForest = recipe?.archetypeId === "kosala_monastery_park" && i < fernCount * 0.6;
     const x = inForest ? -86 + rand() * 116 : -88 + rand() * 150;
@@ -201,7 +224,7 @@ export function buildBotanicalWorld({
   }
 
   // 7. Human-Scale Indian Wildflower Clusters
-  const flowerCount = uCfg.wildflowers ?? 360;
+  const flowerCount = Math.round((uCfg.wildflowers ?? 360) * uMul);
   for (let i = 0; i < flowerCount; i++) {
     const x = -88 + rand() * 154;
     const z = -68 + rand() * 142;
@@ -211,28 +234,28 @@ export function buildBotanicalWorld({
   }
 
   // 8. Plumed Kusa / Munja Grass Clumps + Kans Reeds + Cattails + Dry Scrub
-  const kusaCount = uCfg.kusa ?? 120;
+  const kusaCount = Math.round((uCfg.kusa ?? 120) * uMul);
   for (let i = 0; i < kusaCount; i++) {
     const x = -86 + rand() * 152;
     const z = -70 + rand() * 144;
     if (!canPlaceDry(x, z, 1.0, 0.45)) continue;
     understory.addKusaGrass(x, z, range(0.82, 1.22));
   }
-  const kansCount = uCfg.kans_reeds ?? 40;
+  const kansCount = Math.round((uCfg.kans_reeds ?? 40) * uMul);
   for (let i = 0; i < kansCount; i++) {
     const x = -86 + rand() * 152;
     const z = -70 + rand() * 144;
     if (!canPlaceDry(x, z, 0.6, 0.45)) continue;
     understory.addKansReedClump(x, z, range(0.75, 1.15));
   }
-  const cattailCount = uCfg.cattails ?? 20;
+  const cattailCount = Math.round((uCfg.cattails ?? 20) * uMul);
   for (let i = 0; i < cattailCount; i++) {
     const z = -62 + rand() * 124;
     const x = getRiverCenterX(z) - getRiverHalfWidth(z) - range(0.1, 2.8);
     if (trailField.get(x, z, 0) > 0.42) continue;
     understory.addCattailReeds(x, z, range(0.82, 1.22));
   }
-  const scrubCount = uCfg.dry_scrub ?? 20;
+  const scrubCount = Math.round((uCfg.dry_scrub ?? 20) * uMul);
   for (let i = 0; i < scrubCount; i++) {
     const x = -86 + rand() * 152;
     const z = -70 + rand() * 144;
@@ -241,7 +264,7 @@ export function buildBotanicalWorld({
   }
 
   // 9. Fine Short Turf Grass Micro-Carpet
-  const turfCount = uCfg.turf ?? 3600;
+  const turfCount = Math.round((uCfg.turf ?? 3600) * tMul);
   const turfSpanX = PLAYABLE_MAX_X - PLAYABLE_MIN_X - 2; // 164m
   const turfSpanZ = PLAYABLE_MAX_Z - PLAYABLE_MIN_Z;     // 152m
   for (let i = 0; i < turfCount; i++) {
@@ -252,7 +275,7 @@ export function buildBotanicalWorld({
   }
 
   // 10. Curled 3D Fallen Ochre/Russet Leaves
-  const leafCount = aridity > 0.6 ? 900 : 1900;
+  const leafCount = Math.round((aridity > 0.6 ? 900 : 1900) * tMul);
   for (let i = 0; i < leafCount; i++) {
     const x = (PLAYABLE_MIN_X + 2) + rand() * (turfSpanX - 4);
     const z = (PLAYABLE_MIN_Z + 2) + rand() * (turfSpanZ - 4);
@@ -267,6 +290,18 @@ export function buildBotanicalWorld({
   for (const ch of chunks.values()) {
     if (ch.count === 0) continue;
     const geo = ch.buildGeometry();
+    if (ch.kind.startsWith("card:")) {
+      const cardKind = ch.kind.slice(5);
+      const mat = cardMats[cardKind] || cardMats.broadleaf;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      if (cardDepthMats && cardDepthMats[cardKind]) {
+        mesh.customDepthMaterial = cardDepthMats[cardKind];
+      }
+      root.add(mesh);
+      continue;
+    }
     const mat = ch.kind === "bark" ? barkMat : ch.kind === "rock" ? rockMat : ch.kind === "clay" ? clayMat : floraMat;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;

@@ -1,6 +1,6 @@
 # Ancient India Multi-Biome Terrain & Ecology Design
 
-Unified world-building specification for **The Awakened One: Path of the Buddha** (`deeper_dhamma/game`), driving all **65 Walk Path stops (45 unique places)** from `databases/buddha_map.db` through **8 physiographic terrain archetypes**, **8 CC0 Poly Haven PBR texture pairs**, **10+ botanical species**, **10 procedural landform builders**, and **7 living fauna types**.
+Unified world-building specification for **The Awakened One: Path of the Buddha** (`deeper_dhamma/game`), driving all **65 Walk Path stops (45 unique places)** from `databases/buddha_map.db` through **8 physiographic terrain archetypes**, **8 CC0 Poly Haven PBR texture pairs**, **11 species-accurate tree species**, **10 procedural landform builders**, and **8 realistic living fauna types**.
 
 ---
 
@@ -30,7 +30,7 @@ Unified world-building specification for **The Awakened One: Path of the Buddha*
 | - geology_builder.js : crags, ledges, domes, caves, ghats, springs, walls  |
 | - architecture/      : 5th-c BCE gates, houses, monasteries, huts, props   |
 | - flora/             : 11 trees (shared broadleaf builder), 6 archetypes     |
-| - fauna_builder.js   : shared-geometry deer, egrets, cranes, peafowl, etc.   |
+| - fauna/             : sculpted deer, egrets, cranes, peafowl, elephant, Zebu |
 | - avatar/            : SkinnedMesh rig, single-source poses.json, drape      |
 | - walker.js / ui/hud : decoupled locomotion physics & DOM HUD controller     |
 | - minimap.js         : north-up 201x184 minimap + compass & pitch dials    |
@@ -45,7 +45,9 @@ Unified world-building specification for **The Awakened One: Path of the Buddha*
 - **Temporary Water Traversal:** River and tank/pond blocks are temporarily disabled in `resolveCollision()` so the walker can wade freely through water during exploration (world bounds and solid object colliders remain active).
 - **WebGL Sampler Safety:** Although 8 Poly Haven CC0 512×512 albedo+normal pairs are cached globally (`getSharedTerrainAssets()`), each built terrain binds only the active archetype's **3 ground pairs (`primary`, `secondary`, `cliff` = 6 samplers)** plus `trailMap` and `noiseForest`, staying well below WebGL's 16-sampler limit.
 - **Clean Disposal Across Switches:** Switching Walk Path stops or biomes disposes all per-scene geometries, all child materials (including architecture, fauna & geology), and the `TrailField` `DataTexture` (verified zero geometry/texture delta by `make inspect`) while reusing immutable textures and the 6 distant perimeter tree archetypes.
-- **Architectural Integration:** See [settlement_design.md](settlement_design.md) for the 5th-century BCE settlement tiers across all 45 locations, modular `src/engine/architecture/` asset builders, and 5 additional CC0 architectural PBR texture pairs (`clay_plaster`, `ancient_brick`, `thatch_reed`, `terracotta_tile`, `teak_timber`).
+- **Auto-Detecting Graphics Quality & Unified Species Foliage Card System (`src/engine/quality.js`, `src/engine/flora/foliage_cards.js`):** Automatically selects `low`, `medium`, or `high` from WebGL renderer strings, `hardwareConcurrency`, `deviceMemory`, and mobile UA (with persistent manual override in the top HUD bar or `?quality=` deep-link). **All 11 hero tree species AND all 6 near/far perimeter archetypes** use sculpted 3D trunks/buttresses/prop roots/culms paired with **9 species-accurate procedural `256×256` RGBA painted leaf-sprig cards** (`broadleaf`, `sala`, `pipal` heart-shaped Bodhi leaves, `mango` lance rosettes, `pinnate`, `bamboo`, `palmyra`, `palasa`, `campaka`), billowing crown card orientation, per-tree smooth spherical canopy normals (`MeshChunk` `withCustomNormals`), wind sway, and `MeshDepthMaterial` leafy shadow cutouts. Verified Sāvatthī WebGL2 render totals (shadow + main pass): **`818,178` tris / `120` draw calls (`High`, `-72.6%` vs `2.99M` baseline)** and **`630,214` tris / `118` draw calls (`Low`, `-78.9%`)**.
+- **Follow Camera:** `DEFAULT_FOLLOW_PITCH = 0°` (level horizontal eye-level view behind the monastic avatar).
+- **Architectural Integration:** See [settlement_design.md](settlement_design.md) for the 5th-century BCE settlement tiers across all 45 locations, continuous ramparts/moats/bastions, walled courtyard blocks, bunded *khetta* fields, instanced outer-city skyline (`city_horizon.js`, 3 draw calls), and 5 CC0 architectural PBR pairs.
 - **World-Space Slope Rock Blending:** Floor shader passes `varying vec3 vWorldNormal;` so steep folded quartzite ridges, Vindhyan ledges, granite domes, and kankar ravine walls blend cleanly into normal-mapped cliff texture without UV stretching.
 
 ---
@@ -116,14 +118,16 @@ All hero trees use a skewed multi-aged distribution (`25%` saplings, `55%` matur
 - **Understory:** Plumed *kusa* grass, tall silvery-white *kans* reeds, wetland *Typha* cattails, thorny *badara* scrub & golden tussocks, pinnate ferns, Indian wildflowers (marigold, *mallikā* jasmine, wild indigo), raised-stem 20-petal sacred lotuses, mossy fallen logs, *vammika* termite mounds, and fallen Sāla/Palāsa blossom carpets.
 - **Geology & Cultural Landforms (`src/engine/geology_builder.js`):** Folded quartzite crags, Vindhyan/Chunar sandstone escarpments, Chotanagpur granite-gneiss domes, rock-shelter caves, talus scree & river cobble bars, kankar ravine spurs, terraced earthen *cetiya*/*khera* mounds & *vajrāsana* stone seat, stepped bathing/ferry ghats, steaming turquoise *Tapodā* hot spring, and dry-laid Cyclopean stone walls.
 
-### 7 Living Fauna Types (`src/engine/fauna_builder.js`)
-- Spotted Chital deer (`Cittalā Migā`)
-- White river egrets (`Balākā`)
-- Sarus cranes (`Sārasa` — Terai, Diara, Mallian wetlands)
-- Indian peafowl (`Mora`)
-- Solitary forest elephant (`Pārileyyaka Nāga` — stop #27)
-- Soaring vultures / kites (`Gijjha` — Magadha, Gayāsīsa, Vindhyan, Doab)
-- Instanced fluttering butterflies & teal dragonflies
+### 8 Realistic Living Fauna Types (`src/engine/fauna/`)
+Built from merged anatomical `MeshChunk` lofted geometries (`1–2` draw calls per animal group instead of dozens of raw primitives) and 5 shared cached `256×256` Canvas2D coat/plumage textures (`fauna_textures.js`):
+- Spotted Chital deer (`Cittalā Migā`, *Axis axis* — dappled chestnut/cream coat texture, bent knees/hocks, cloven hooves, 3-tine lyre-shaped stag antlers)
+- White river egrets (`Balākā` — S-curved lofted neck, folded wings, backward-bent ankle joints, splayed toes, golden dagger bill)
+- Sarus cranes (`Sārasa`, *Antigone antigone* — tall `1.52 m` pearl-grey cranes with tertial wing-bustle plumes, bare crimson head/neck, pale ash-grey crown cap, rose-pink wading legs)
+- Indian peafowl (`Mora`, *Pavo cristatus* — cobalt neck, white facial patch, 5-shaft *kalgi* crest, barred folded wings, arched alpha-cutout ocelli train fan)
+- Solitary forest elephant (`Pārileyyaka Nāga`, *Elephas maximus* — stop #27, arched dome back, twin-domed forehead, smaller rimmed ears, curved ivory tusks, seamless columnar legs with pale toenails)
+- Humped Indian Zebu cattle (`Go / Balivadda`, *Bos indicus* — peaceful settlement cattle near `mahanagara` / `nigama` / `gama` sites with prominent shoulder hump, dewlap, and lyre-curved horns)
+- Soaring vultures / kites (`Gijjha` — cambered dihedral wings with 4 slotted fingered primary wingtips)
+- Instanced fluttering butterflies (Indian species tints: Plain Tiger, Common Grass Yellow, Common Mormon) & teal dragonflies
 
 ---
 

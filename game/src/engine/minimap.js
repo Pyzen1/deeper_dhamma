@@ -156,7 +156,7 @@ export class Minimap {
    * @param {object} data
    */
   bake(data) {
-    const { recipe, terrainField, trailField, heroTrees, settlementFootprints } = data;
+    const { recipe, terrainField, trailField, heroTrees, settlementFootprints, moats } = data;
     this.zones = recipe?.zones || [];
     const w = this.width;
     const h = this.height;
@@ -233,17 +233,32 @@ export class Minimap {
     }
     this.baseCtx.putImageData(img, 0, 0);
 
-    // Ancient Indian settlement & monastic footprints (terracotta roofs / ramparts / timber)
+    // Defensive moats (parikha) rendered in muted teal before ramparts
+    for (const m of moats || []) {
+      const [mx, my] = this.worldToPx(m.x, m.z);
+      const scaleX = this.width / (MINIMAP_MAX_X - MINIMAP_MIN_X);
+      const scaleZ = this.height / (MINIMAP_MAX_Z - MINIMAP_MIN_Z);
+      this.baseCtx.fillStyle = "rgba(38, 108, 114, 0.88)";
+      this.baseCtx.fillRect(mx - (m.w * scaleX) * 0.5, my - (m.d * scaleZ) * 0.5, Math.max(1.5, m.w * scaleX), Math.max(2, m.d * scaleZ));
+    }
+
+    // Ancient Indian settlement & monastic footprints (terracotta roofs / ramparts / timber / fields)
     for (const fp of settlementFootprints || []) {
       const [fx, fy] = this.worldToPx(fp.x, fp.z);
       const scaleX = this.width / (MINIMAP_MAX_X - MINIMAP_MIN_X);
       const scaleZ = this.height / (MINIMAP_MAX_Z - MINIMAP_MIN_Z);
-      const fwPx = Math.max(1.8, fp.w * scaleX);
-      const fdPx = Math.max(1.8, fp.d * scaleZ);
+      const fwPx = Math.max(1.6, fp.w * scaleX);
+      const fdPx = Math.max(1.6, fp.d * scaleZ);
       this.baseCtx.save();
       this.baseCtx.translate(fx, fy);
       this.baseCtx.rotate(-fp.yaw);
-      if (fp.kind === "vedika_enclosure") {
+      if (fp.kind === "bunded_fields") {
+        this.baseCtx.fillStyle = "rgba(128, 152, 68, 0.62)";
+        this.baseCtx.fillRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, fdPx);
+        this.baseCtx.strokeStyle = "rgba(116, 86, 52, 0.65)";
+        this.baseCtx.lineWidth = 0.7;
+        this.baseCtx.strokeRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, fdPx);
+      } else if (fp.kind === "vedika_enclosure") {
         this.baseCtx.strokeStyle = "rgba(124, 82, 48, 0.85)";
         this.baseCtx.lineWidth = 1.0;
         this.baseCtx.beginPath();
@@ -254,13 +269,16 @@ export class Minimap {
         this.baseCtx.beginPath();
         this.baseCtx.arc(0, 0, Math.max(1.6, fwPx * 0.35), 0, Math.PI * 2);
         this.baseCtx.fill();
-      } else if (fp.kind === "city_gate") {
-        this.baseCtx.fillStyle = "rgba(148, 66, 44, 0.92)";
+      } else if (fp.kind === "city_gate" || fp.kind === "rampart" || fp.kind === "bastion") {
+        this.baseCtx.fillStyle = "rgba(148, 66, 44, 0.94)";
         this.baseCtx.fillRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, fdPx);
         this.baseCtx.strokeStyle = "rgba(62, 34, 20, 0.72)";
-        this.baseCtx.lineWidth = 0.7;
+        this.baseCtx.lineWidth = 0.6;
         this.baseCtx.strokeRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, fdPx);
-      } else if (fp.kind === "stall" || fp.kind === "props" || fp.kind === "bullock_cart") {
+      } else if (fp.kind === "compound_wall") {
+        this.baseCtx.fillStyle = "rgba(196, 152, 108, 0.82)";
+        this.baseCtx.fillRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, Math.max(1.0, fdPx));
+      } else if (fp.kind === "stall" || fp.kind === "props" || fp.kind === "bullock_cart" || fp.kind === "causeway") {
         this.baseCtx.fillStyle = "rgba(212, 160, 88, 0.82)";
         this.baseCtx.fillRect(-fwPx * 0.5, -fdPx * 0.5, fwPx, fdPx);
       } else {

@@ -37,6 +37,8 @@ export function createTerrainHud({
   onToggleRole,
   onToggleCamera,
   onJumpLandmark,
+  qualityState,
+  onSelectQuality,
 }) {
   const locationSelect = document.getElementById("location-select");
   const landmarkChips = document.getElementById("landmark-chips");
@@ -47,6 +49,7 @@ export function createTerrainHud({
   const btnBowlFill = document.getElementById("btn-bowl-fill");
   const btnRole = document.getElementById("btn-role");
   const btnCamera = document.getElementById("btn-camera");
+  const qualitySelect = document.getElementById("quality-select");
   const linkPoseStudio = document.getElementById("link-pose-studio");
   const minimapLabel = document.getElementById("minimap-label");
 
@@ -74,6 +77,23 @@ export function createTerrainHud({
       postureSelect.appendChild(opt);
     }
     postureSelect.value = initialPosture;
+  }
+
+  if (qualitySelect && qualityState) {
+    const detLabel = qualityState.detectedId === "high" ? "High" : qualityState.detectedId === "low" ? "Low" : "Med";
+    for (const [val, lbl] of [
+      ["auto", `Auto (${detLabel})`],
+      ["high", "High"],
+      ["medium", "Med"],
+      ["low", "Low"],
+    ]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = lbl;
+      qualitySelect.appendChild(opt);
+    }
+    qualitySelect.value = qualityState.mode;
+    qualitySelect.addEventListener("change", () => onSelectQuality?.(qualitySelect.value));
   }
 
   locationSelect.addEventListener("change", () => onSelectLocation?.(locationSelect.value));
@@ -122,6 +142,9 @@ export function createTerrainHud({
     },
     setCameraLabel: (mode) => {
       if (btnCamera) btnCamera.textContent = mode === "isometric" ? "Iso" : "Follow";
+    },
+    setQualityMode: (mode) => {
+      if (qualitySelect) qualitySelect.value = mode;
     },
     syncBowlAndStudioLink: (role, posture, bowlFilled) => {
       if (btnBowlFill) {

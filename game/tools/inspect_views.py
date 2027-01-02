@@ -35,6 +35,7 @@ GAME_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = GAME_DIR / "scratch" / "inspect"
 AVATAR_OUT_DIR = OUT_DIR / "avatars"
 ARCH_OUT_DIR = OUT_DIR / "architecture"
+FAUNA_OUT_DIR = OUT_DIR / "fauna"
 
 
 def find_chrome_path(override: Path | None = None) -> Path | None:
@@ -80,6 +81,7 @@ ARCH_VIEWS = [
     ("04_kosambi_city.png", "kosambi", -14.0, -16.0, 34.0, 0.54, 0.48, 0.38),
     ("05_pataligama_village.png", "pataligama", -34.0, -8.0, 29.0, 0.52, 0.48, 0.36),
     ("06_uruvela_vedika.png", "uruvela", -15.5, -5.0, 21.0, 0.88, 0.42, 0.34),
+    ("07_savatthi_city_overview.png", "savatthi", -6.0, -34.0, 96.0, 0.36, 0.46, 0.38),
 ]
 
 # (filename, role, rel_yaw, dist, cam_pitch, pose_opts)
@@ -189,6 +191,7 @@ def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     AVATAR_OUT_DIR.mkdir(parents=True, exist_ok=True)
     ARCH_OUT_DIR.mkdir(parents=True, exist_ok=True)
+    FAUNA_OUT_DIR.mkdir(parents=True, exist_ok=True)
     requests_log: list[tuple[str, int]] = []
 
     class Handler(http.server.SimpleHTTPRequestHandler):
@@ -232,7 +235,7 @@ def main() -> int:
             "--window-size=1280,760",
             "--no-first-run",
             "--no-default-browser-check",
-            f"http://127.0.0.1:{port}/index.html",
+            f"http://127.0.0.1:{port}/index.html?quality=high",
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -364,6 +367,84 @@ def main() -> int:
             out_path.write_bytes(base64.b64decode(shot["result"]["data"]))
             print(f"CAPTURED architecture/{arch_name}  loc={place_slug}")
 
+        # Eye-level Follow-mode (0 deg pitch) perimeter forest checks (High & Low)
+        for q_mode, fname in [("high", "08_follow_perimeter_trees_high.png"), ("low", "09_follow_perimeter_trees_low.png")]:
+            call(
+                sock,
+                "Runtime.evaluate",
+                {
+                    "expression": (
+                        f"window.__TERRAIN_DEBUG__.setQuality('{q_mode}');"
+                        f"window.__TERRAIN_DEBUG__.loadLocation('savatthi', {{"
+                        f"x: -76, z: 22, cameraMode: 'third_person', distance: 10.5, "
+                        f"cameraYaw: 1.9, cameraPitch: 0, facingYaw: 1.9, timeOfDay: 0.34"
+                        f"}});"
+                    )
+                },
+            )
+            wait_frames(sock, 3)
+            shot = call(sock, "Page.captureScreenshot", {"format": "png"})
+            out_path = ARCH_OUT_DIR / fname
+            out_path.write_bytes(base64.b64decode(shot["result"]["data"]))
+            print(f"CAPTURED architecture/{fname}  quality={q_mode}")
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.setQuality('high');"})
+
+        # Close-up Fauna inspection captures framed dynamically on live animal positions
+        for old_png in FAUNA_OUT_DIR.glob("*.png"):
+            old_png.unlink()
+        fauna_specs = [
+            ("01_chital_stag_savatthi.png", "savatthi", "chital", 0, 7.2, 0.28, 0.16, 0.36),
+            ("02_peafowl_savatthi.png", "savatthi", "peafowl", 0, 4.6, 1.35, 0.22, 0.36),
+            ("03_sarus_crane_lumbini.png", "lumbini", "sarus_crane", 0, 5.8, -1.65, 0.20, 0.34),
+            ("04_egret_lumbini.png", "lumbini", "egret", 0, 4.4, 0.65, 0.20, 0.34),
+            ("05_parileyyaka_elephant.png", "palileyya", "elephant", 0, 10.5, 0.45, 0.14, 0.36),
+            ("06_zebu_cattle_savatthi.png", "savatthi", "zebu", 0, 7.6, 0.28, 0.16, 0.38),
+        ]
+        for fname, slug, species, idx, dist, cam_yaw, cam_pitch, tod in fauna_specs:
+            call(
+                sock,
+                "Runtime.evaluate",
+                {
+                    "expression": f"window.__TERRAIN_DEBUG__.loadLocation('{slug}', {{ timeOfDay: {tod} }});"
+                },
+            )
+            wait_frames(sock, 2)
+            pos_res = call(
+                sock,
+                "Runtime.evaluate",
+                {
+                    "expression": f"(window.__TERRAIN_DEBUG__.getFaunaPositions()['{species}'] || [])[{idx}] || null",
+                    "returnByValue": True,
+                },
+            )["result"]["result"]["value"]
+            if not pos_res:
+                print(f"SKIP fauna/{fname} (none spawned)")
+                continue
+            ox = 0.0
+            oz = 0.0
+            if species == "elephant":
+                ox, oz = 2.6, 1.4
+            elif species in ("chital", "zebu"):
+                ox, oz = 1.6, 0.9
+            elif species in ("peafowl", "egret", "sarus_crane"):
+                ox, oz = 1.3, 0.7
+            call(
+                sock,
+                "Runtime.evaluate",
+                {
+                    "expression": (
+                        f"window.__TERRAIN_DEBUG__.jumpTo({pos_res['x'] + ox}, {pos_res['z'] + oz}, {{"
+                        f"cameraMode: 'isometric', distance: {dist}, "
+                        f"cameraYaw: {cam_yaw}, cameraPitch: {cam_pitch}, timeOfDay: {tod}"
+                        f"}});"
+                    )
+                },
+            )
+            wait_frames(sock, 3)
+            shot = call(sock, "Page.captureScreenshot", {"format": "png"})
+            (FAUNA_OUT_DIR / fname).write_bytes(base64.b64decode(shot["result"]["data"]))
+            print(f"CAPTURED fauna/{fname}  loc={slug}  pos=({pos_res['x']:.2f}, {pos_res['z']:.2f})")
+
         # Avatar turnaround, run & posture close-ups on a clear sunlit Savatthi patch
         # (camera sits along cameraYaw direction, so facingYaw = cam_yaw + rel_yaw keeps exact 3/4 angles)
         for old_png in AVATAR_OUT_DIR.glob("*.png"):
@@ -423,11 +504,22 @@ def main() -> int:
             "Runtime.evaluate",
             {"expression": "window.__TERRAIN_DEBUG__.getRendererInfo()", "returnByValue": True},
         )["result"]["result"]["value"]
-        delta_geo = mem_after["geometries"] - mem_before["geometries"]
-        delta_tex = mem_after["textures"] - mem_before["textures"]
+        # Quality switch leak check (high -> low -> high)
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.setQuality('low');"})
+        wait_frames(sock, 2)
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.setQuality('high');"})
+        wait_frames(sock, 2)
+        mem_q_after = call(
+            sock,
+            "Runtime.evaluate",
+            {"expression": "window.__TERRAIN_DEBUG__.getRendererInfo()", "returnByValue": True},
+        )["result"]["result"]["value"]
+        delta_geo = mem_q_after["geometries"] - mem_before["geometries"]
+        delta_tex = mem_q_after["textures"] - mem_before["textures"]
         print(
             f"GPU_MEM before=({mem_before['geometries']}g, {mem_before['textures']}t) "
             f"after=({mem_after['geometries']}g, {mem_after['textures']}t) "
+            f"after_q=({mem_q_after['geometries']}g, {mem_q_after['textures']}t) "
             f"delta=({delta_geo}g, {delta_tex}t)"
         )
 

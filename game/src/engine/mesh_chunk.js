@@ -5,18 +5,24 @@
 import * as THREE from "three";
 import { TAU } from "./math_utils.js";
 
+const _cardQ = new THREE.Quaternion();
+const _cardE = new THREE.Euler(0, 0, 0, "YXZ");
+const _cardV = new THREE.Vector3();
+
 export class MeshChunk {
   /**
    * @param {string} kind
-   * @param {{withBend?: boolean}} [opts]
+   * @param {{withBend?: boolean, withCustomNormals?: boolean}} [opts]
    */
-  constructor(kind, { withBend = true } = {}) {
+  constructor(kind, { withBend = true, withCustomNormals = false } = {}) {
     this.kind = kind;
     this.withBend = withBend;
+    this.withCustomNormals = withCustomNormals;
     this.pos = [];
     this.col = [];
     this.uv = [];
     this.bend = withBend ? [] : null;
+    this.norm = withCustomNormals ? [] : null;
     this.ix = [];
     this._c = new THREE.Color();
   }
@@ -307,6 +313,49 @@ export class MeshChunk {
     }
   }
 
+  /**
+   * Adds a 2-triangle oriented foliage sprig quad (UV 0..1).
+   * When withCustomNormals is enabled, computes smooth outward spherical normals
+   * relative to crownCenter ([ccx, ccy, ccz, yBias=0.45]) for cohesive crown shading.
+   */
+  addFoliageCard(cx, cy, cz, w, h, yaw, pitch, roll, hex = 0xffffff, shade = 1.0, bend = 0.25, crownCenter = null) {
+    _cardE.set(pitch, yaw, roll, "YXZ");
+    _cardQ.setFromEuler(_cardE);
+    const hw = w * 0.5;
+    const hh = h * 0.5;
+    const ccx = crownCenter ? crownCenter[0] : cx;
+    const ccy = crownCenter ? crownCenter[1] : cy;
+    const ccz = crownCenter ? crownCenter[2] : cz;
+    const yBias = crownCenter && crownCenter.length > 3 ? crownCenter[3] : 0.45;
+    const corners = [
+      [-hw, -hh, 0, 0, 0],
+      [hw, -hh, 0, 1, 0],
+      [hw, hh, 0, 1, 1],
+      [-hw, hh, 0, 0, 1],
+    ];
+    const b = this.count;
+    for (const [lx, ly, lz, u, vt] of corners) {
+      _cardV.set(lx, ly, lz).applyQuaternion(_cardQ);
+      const vx = cx + _cardV.x;
+      const vy = cy + _cardV.y;
+      const vz = cz + _cardV.z;
+      this.vertex(vx, vy, vz, hex, shade, bend * (vt > 0.5 ? 1.0 : 0.45), u, vt);
+      if (this.withCustomNormals) {
+        let nx = vx - ccx;
+        let ny = (vy - ccy) + yBias;
+        let nz = vz - ccz;
+        const len = Math.hypot(nx, ny, nz);
+        if (len < 1e-4) {
+          nx = 0; ny = 1; nz = 0;
+        } else {
+          nx /= len; ny /= len; nz /= len;
+        }
+        this.norm.push(nx, ny, nz);
+      }
+    }
+    this.ix.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+
   buildGeometry() {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
@@ -316,7 +365,11 @@ export class MeshChunk {
       geo.setAttribute("bend", new THREE.Float32BufferAttribute(this.bend, 1));
     }
     geo.setIndex(this.ix);
-    geo.computeVertexNormals();
+    if (this.withCustomNormals) {
+      geo.setAttribute("normal", new THREE.Float32BufferAttribute(this.norm, 3));
+    } else {
+      geo.computeVertexNormals();
+    }
     return geo;
   }
 }

@@ -52,9 +52,11 @@ export class GameController {
         return;
       }
       if (e.button === 2) {
+        e.preventDefault();
         this.draggingOrbit = true;
         this.lastDragX = e.clientX;
         this.lastDragY = e.clientY;
+        this.canvas.setPointerCapture?.(e.pointerId);
         return;
       }
       if (e.button === 0 || e.pointerType === "touch") {
@@ -77,10 +79,13 @@ export class GameController {
       if (this.draggingPan) {
         this.callbacks.onPan?.(dx, dy);
       } else {
-        this.callbacks.onOrbit?.(-dx * 0.008, dy * 0.007);
+        this.callbacks.onOrbit?.(-dx * 0.008, dy * 0.007, true);
       }
     };
-    this._onPointerUp = () => {
+    this._onPointerUp = (e) => {
+      if (this.draggingOrbit || this.draggingPan) {
+        this.canvas.releasePointerCapture?.(e.pointerId);
+      }
       this.draggingOrbit = false;
       this.draggingPan = false;
     };
@@ -104,6 +109,7 @@ export class GameController {
     canvas.addEventListener("pointerdown", this._onPointerDown);
     window.addEventListener("pointermove", this._onPointerMove);
     window.addEventListener("pointerup", this._onPointerUp);
+    window.addEventListener("pointercancel", this._onPointerUp);
     canvas.addEventListener("wheel", this._onWheel, { passive: false });
     canvas.addEventListener("contextmenu", this._onContextMenu);
     canvas.addEventListener("auxclick", this._onAuxClick);
@@ -116,6 +122,7 @@ export class GameController {
     this.canvas.removeEventListener("pointerdown", this._onPointerDown);
     window.removeEventListener("pointermove", this._onPointerMove);
     window.removeEventListener("pointerup", this._onPointerUp);
+    window.removeEventListener("pointercancel", this._onPointerUp);
     this.canvas.removeEventListener("wheel", this._onWheel);
     this.canvas.removeEventListener("contextmenu", this._onContextMenu);
     this.canvas.removeEventListener("auxclick", this._onAuxClick);

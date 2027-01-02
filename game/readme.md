@@ -35,16 +35,18 @@ game/
 │   └── engine/
 │       ├── math_utils.js             # Shared math, noise, fbm, mulberry32, mirrorXYZ helpers
 │       ├── world_bounds.js           # Canonical playable bounds, terrain & field dimensions
-│       ├── mesh_chunk.js             # Shared indexed geometry builder (flora + geology)
+│       ├── mesh_chunk.js             # Shared indexed geometry builder (flora, cards, geology, fauna)
 │       ├── walker.js                 # Locomotion physics, turning, slope/lying fit & preview pose state
 │       ├── controller.js             # WASD/Arrows, click-to-walk, dbl-click run, orbit, blur reset, dispose
 │       ├── minimap.js                # Fixed north-up 201x184 minimap (166x152m) + compass/pitch dials
-│       ├── renderer.js               # 2048px shadows, sky/fog, 0.55-180 zoom, -5..85 pitch, dispose
+│       ├── renderer.js               # Follow default (0 deg, 7.71m), shadows, -22..85 pitch, dispose
 │       ├── geology_builder.js        # Crags, ledges, domes, caves, ghats, hot springs
-│       ├── architecture/             # 5th-c BCE cities, monasteries, huts, stalls, wells, carts
-│       ├── fauna_builder.js          # Shared-geometry deer, egrets, Sarus cranes, peafowl, elephant, vultures
+│       ├── architecture/             # 5th-c BCE cities, ramparts, moats, horizon, monasteries, carts
+│       ├── fauna/                    # 8 sculpted species (deer, egrets, cranes, peafowl, elephant, Zebu)
+│       ├── fauna_builder.js          # Compatibility re-export facade for ./fauna/index.js
 │       ├── avatar/                   # SkinnedMesh rig, required poses.json, breath overlay, drape, rice bowl
-│       ├── flora/                    # 11 hero trees (parameterized broadleaf), 6 archetypes, understory
+│       ├── flora/                    # 11 hero trees + 6 perimeter LODs on 9 species leaf-sprig cards
+│       ├── quality.js                # Auto-detecting WebGL quality tier (low/med/high) + manual override
 │       └── terrain/                  # Pre-baked 513x513 height grid, trails, shaders & full GPU disposal
 ├── tests/
 │   └── test_game_tools.py            # Pytest suite for CLI gates, dev_server, recipes & asset integrity
@@ -66,10 +68,11 @@ game/
 | Run | Hold `Shift` or Double-Click ground |
 | Change posture | `P` or top-right **Posture** selector (`Stand`, `Alms Bowl` + **Fill/Empty Bowl** rice toggle, `Añjali Bow`, `Sit (Seat)`, `Meditate`, `Sit (Rest)`, `Prostrate`, `Lie (Back)`, `Lie (Lion)`) |
 | Switch Monk / Nun | `R` or top-right **Monk** / **Nun** button |
-| Orbit & tilt camera | Right-drag (yaw left/right, pitch `-5°–85°` up/down) or `Q` / `E` |
+| Orbit & tilt camera | Right-drag (yaw left/right, pitch `-22°–85°` up/down, centered on avatar) or `Q` / `E` |
 | Pan camera | Middle-drag on viewport or click/drag minimap (double-click minimap to re-center) |
 | Zoom | Mouse wheel (`0.55–180` iso, `0.55–48` follow; face close-up without clipping) |
-| Toggle camera (`Iso` / `Follow`) | `C` or top-right button |
+| Toggle camera (`Follow` / `Iso`) | `C` or top-right button (defaults to `Follow` at `0°` pitch, `7.71 m` zoom) |
+| Graphics quality | Top-right **Quality** dropdown (`Auto`, `High`, `Med`, `Low` — persisted in `localStorage`) |
 | Switch location | Top-left **Location** dropdown (45 unique locations grouped by terrain region) |
 | Jump local landmark | Right-panel dynamic landmark chips |
 | Pan / scout camera | Click or click+drag on minimap (instant, clamped to world edges; double-click to re-center) |
@@ -78,7 +81,7 @@ game/
 
 > Note: Water collision is temporarily disabled in `src/engine/terrain/index.js` (`resolveCollision`) so the walker can wade freely through rivers and tanks while inspecting terrain.
 
-URL deep-links are supported: `?location=uruvela`, `?location=rajagaha`, `?location=kusinara`, `?role=nun`, or `?posture=sit_meditate`.
+URL deep-links are supported: `?location=uruvela`, `?location=rajagaha`, `?location=kusinara`, `?role=nun`, `?posture=sit_meditate`, or `?quality=low`.
 
 ## Pose Studio (`pose_editor.html`)
 
@@ -97,6 +100,6 @@ make run                          # Serve at http://127.0.0.1:34270/ via dev_ser
 make avatars                      # Rebuild MakeHuman CC0 SkinnedMesh binaries via Blender 5.2
 make textures                     # Regenerate 13 seamless 512x512 CC0 WebP albedo + normal pairs
 make recipes                      # Re-export 65 Walk Path recipes from databases/buddha_map.db
-make inspect                      # Capture 8 biome + 6 arch + 18 avatar PNGs, leak & Pose Studio checks
+make inspect                      # Capture 8 biome + 9 arch + 6 fauna + 18 avatar PNGs & leak checks
 make test                         # Run pytest suite for game/tools and asset integrity
 ```

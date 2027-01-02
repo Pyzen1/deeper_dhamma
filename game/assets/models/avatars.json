@@ -11,64 +11,64 @@
   "roles": {
     "bhikkhu": {
       "bin": "bhikkhu.bin",
-      "vertexCount": 15932,
-      "indexCount": 94326,
+      "vertexCount": 16190,
+      "indexCount": 95868,
       "indexType": "uint16",
-      "byteLength": 1272028,
-      "sha256": "9d46c50323d2",
+      "byteLength": 1292656,
+      "sha256": "415c73a066e5",
       "buffers": {
         "position": {
           "byteOffset": 0,
-          "byteLength": 191184
+          "byteLength": 194280
         },
         "normal": {
-          "byteOffset": 191184,
-          "byteLength": 191184
+          "byteOffset": 194280,
+          "byteLength": 194280
         },
         "uv": {
-          "byteOffset": 382368,
-          "byteLength": 127456
+          "byteOffset": 388560,
+          "byteLength": 129520
         },
         "color": {
-          "byteOffset": 509824,
-          "byteLength": 191184
+          "byteOffset": 518080,
+          "byteLength": 194280
         },
         "skinWeight": {
-          "byteOffset": 701008,
-          "byteLength": 254912
+          "byteOffset": 712360,
+          "byteLength": 259040
         },
         "skinIndex": {
-          "byteOffset": 955920,
-          "byteLength": 127456
+          "byteOffset": 971400,
+          "byteLength": 129520
         },
         "index": {
-          "byteOffset": 1083376,
-          "byteLength": 188652
+          "byteOffset": 1100920,
+          "byteLength": 191736
         }
       },
       "groups": [
         {
           "start": 0,
-          "count": 64758,
+          "count": 66300,
           "materialIndex": 0
         },
         {
-          "start": 64758,
+          "start": 66300,
           "count": 19236,
           "materialIndex": 1
         },
         {
-          "start": 83994,
+          "start": 85536,
           "count": 6036,
           "materialIndex": 2
         },
         {
-          "start": 90030,
+          "start": 91572,
           "count": 3456,
           "materialIndex": 3
         },
         {
-          "start": 93486,
+          "start": 95028,
           "count": 840,
           "materialIndex": 4
         }
@@ -429,64 +429,64 @@
     },
     "bhikkhuni": {
       "bin": "bhikkhuni.bin",
-      "vertexCount": 15668,
-      "indexCount": 91908,
+      "vertexCount": 16056,
+      "indexCount": 94338,
       "indexType": "uint16",
-      "byteLength": 1249240,
-      "sha256": "3fdc6b9f1931",
+      "byteLength": 1280484,
+      "sha256": "97d09db05844",
       "buffers": {
         "position": {
           "byteOffset": 0,
-          "byteLength": 188016
+          "byteLength": 192672
         },
         "normal": {
-          "byteOffset": 188016,
-          "byteLength": 188016
+          "byteOffset": 192672,
+          "byteLength": 192672
         },
         "uv": {
-          "byteOffset": 376032,
-          "byteLength": 125344
+          "byteOffset": 385344,
+          "byteLength": 128448
         },
         "color": {
-          "byteOffset": 501376,
-          "byteLength": 188016
+          "byteOffset": 513792,
+          "byteLength": 192672
         },
         "skinWeight": {
-          "byteOffset": 689392,
-          "byteLength": 250688
+          "byteOffset": 706464,
+          "byteLength": 256896
         },
         "skinIndex": {
-          "byteOffset": 940080,
-          "byteLength": 125344
+          "byteOffset": 963360,
+          "byteLength": 128448
         },
         "index": {
-          "byteOffset": 1065424,
-          "byteLength": 183816
+          "byteOffset": 1091808,
+          "byteLength": 188676
         }
       },
       "groups": [
         {
           "start": 0,
-          "count": 59196,
+          "count": 61626,
           "materialIndex": 0
         },
         {
-          "start": 59196,
+          "start": 61626,
           "count": 20352,
           "materialIndex": 1
         },
         {
-          "start": 79548,
+          "start": 81978,
           "count": 6912,
           "materialIndex": 2
         },
         {
-          "start": 86460,
+          "start": 88890,
           "count": 4608,
           "materialIndex": 3
         },
         {
-          "start": 91068,
+          "start": 93498,
           "count": 840,
           "materialIndex": 4
         }

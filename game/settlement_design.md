@@ -116,6 +116,14 @@ All architecture compiles into **7 static material-batched `MeshChunk`s per worl
 | `addRingWell` | `civic_buildings.js` | `r = 1.1 m` | NBPW stacked brick rim, dark water plane, stepped paving apron, teak A-frame pulley & clay *ghaṭa* jars |
 | `addBullockCart` | `civic_buildings.js` | `4.4 × 1.8 × 2.2 m` | Twin 8-spoke wooden wheels (`r = 0.68 m`), plank bed, side rails, arched bamboo canopy, yoke poles |
 | `addStreetPropsCluster` | `civic_buildings.js` | `3.0 × 2.4 m` | Terracotta *ghaṭa* jars, plastered grain silo, stone oil-lamp pillar (*dīpastambha*), wooden bench, bamboo fence |
+| `addRampartWallRun` | `civic_buildings.js` | continuous segments | Terrain-conforming battered fired-brick *pākāra* rampart with stepped merlons & spaced colliders |
+| `addBastionTower` | `civic_buildings.js` | `4.2 × 4.2 × 9.6 m` | Corner/flank *aṭṭālaka* brick watchtower with timber *vedikā* gallery & *śālā* cap |
+| `addMoatCauseway` | `civic_buildings.js` | `7.4 × 4.6 m` | Timber-and-brick bridge crossing a terrain-conforming dark-teal exterior *parikhā* moat |
+| `addCompoundWall` | `civic_buildings.js` | continuous (`1.45–1.85 m`) | Mud-brick courtyard/monastery enclosure wall (`kudya`) with terracotta coping tiles |
+| `addCivicSanthagara` | `civic_buildings.js` | `9.2 × 6.2 × 6.2 m` | Pillared crossroads civic assembly hall with raised dais & *śālā* barrel-vault roof |
+| `addArtisanWorkshop` | `civic_buildings.js` | `5.4 × 4.2 m` | Potter's domed brick kiln + drying jars **or** open weaver's timber loom shed with dyed cloth bolts |
+| `addBundedFields` | `civic_buildings.js` | `4 × 2` grid (`~30 × 11 m`) | Rectangular Magadhan bunded *khetta* rice-paddy & barley plots outside villages & market towns |
+| `mountCityHorizon` | `city_horizon.js` | outer ring (135–185 inst) | Ultra-light instanced *śālā* rooftops, courtyard mansions & watchtowers (**3 draw calls**, `castShadow = false`) |
 
 ---
 
@@ -140,3 +148,4 @@ Architecture quality is verified via `python tools/inspect_views.py --run` into 
 - `04_kosambi_city.png` — Kosambī procedural `mahanagara` on Kankar bluff
 - `05_pataligama_village.png` — Pāṭaligāma procedural `gama` huts & village commons
 - `06_uruvela_vedika.png` — Uruvelā `sacred_grove` *Vedikā* enclosure & *Toraṇa* around Bodhi tree
+- `07_savatthi_city_overview.png` — aerial overview of walled Jetavana → *parikhā* moat & continuous rampart → multi-block Sāvatthī → instanced outer-city skyline

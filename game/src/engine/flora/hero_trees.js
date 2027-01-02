@@ -1,29 +1,17 @@
 /**
  * Hero-grade procedural Ancient Indian tree species builders (11 species).
- * Sala, Mango, Pipal, Nimba, Campaka, and Simsapa share the parameterized
- * addBroadleafTree() pipeline; Banyan, Bamboo, Palmyra, Palasa, and Acacia
- * retain dedicated structural builders.
+ * Retains sculpted 3D fluted/ringed/buttressed trunks, aerial prop roots, bamboo culms,
+ * hanging mangoes, palm fruits, and ground blossom carpets — while replacing heavy
+ * dark-underside 3D polygon leaves with luminous species-accurate alpha-cutout leaf-sprig
+ * cards shaded with smooth per-tree spherical canopy normals.
  */
 import { TAU, lerp, createRngHelpers } from "../math_utils.js";
 import { alloR, alloSpan } from "./species_catalog.js";
+import { addBillowingCardCluster } from "./foliage_cards.js";
 
-export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField, rand, palettes, addBlossomCarpet }) {
+export function createHeroTreeBuilders({ getChunk, getCardChunk, getTerrainHeight, trailField, rand, palettes, addBlossomCarpet }) {
   const { range, pick } = createRngHelpers(rand);
-  const {
-    greens,
-    salaPalette,
-    banyanPalette,
-    pipalPalette,
-    mangoPalette,
-    bambooPalette,
-    palmPalette,
-    palasaLeafPalette,
-    palasaBloomPalette,
-    nimbaPalette,
-    acaciaPalette,
-    campakaPalette,
-    simsapaPalette,
-  } = palettes;
+  const { greens, cardPalettes, palasaBloomPalette } = palettes;
 
   function addTrunkDetails(barkCh, floraCh, x, z, gy, baseR, trunkH, ph, vineTurns = 1) {
     const vPts = [];
@@ -78,31 +66,9 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     }
   }
 
-  function addLeafSprayCluster(floraCh, cx, cy, cz, count, spread, leafLen, leafW, pal, randFn, innerSegs = 2) {
-    const innerCount = Math.max(3, Math.round(count * 0.40));
-    for (let i = 0; i < innerCount; i++) {
-      const la = i * 2.399 + randFn() * 0.6;
-      const rad = Math.sqrt(i / innerCount) * spread * 0.56;
-      const lx = cx + Math.cos(la) * rad;
-      const lz = cz + Math.sin(la) * rad;
-      const ly = cy - 0.12 + (randFn() - 0.42) * spread * 0.56;
-      const len = leafLen * range(0.75, 1.08);
-      floraCh.leaf(lx, ly, lz, la + range(-0.6, 0.6), len, leafW * range(0.90, 1.24), range(-0.24, 0.28) * len, len * range(0.14, 0.26), pal[0], 0.26, "round", randFn, innerSegs);
-    }
-    for (let i = 0; i < count; i++) {
-      const la = i * 2.399 + randFn() * 0.5;
-      const rad = Math.sqrt(i / count) * spread;
-      const lx = cx + Math.cos(la) * rad * 0.74;
-      const lz = cz + Math.sin(la) * rad * 0.74;
-      const ly = cy + (randFn() - 0.36) * spread * 0.80;
-      const len = leafLen * range(0.68, 1.16);
-      floraCh.leaf(lx, ly, lz, la + range(-0.55, 0.55), len, leafW * range(0.84, 1.18), range(-0.34, 0.38) * len, len * range(0.14, 0.28), pick(pal), 0.32, "point", randFn, 3);
-    }
-  }
-
   /**
    * Parameterized 3-order broadleaf tree builder (trunk -> buttresses -> limbs ->
-   * optional secondary branches & twigs -> layered leaf sprays -> optional blossoms/fruit).
+   * optional secondary branches & twigs -> billowing alpha-cutout card canopy).
    */
   function addBroadleafTree(x, z, height, cfg, opts = {}) {
     const girth = opts.girth ?? 1.0;
@@ -110,17 +76,21 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     const spread = opts.spread ?? 1.0;
     const barkCh = getChunk(x, z, "bark");
     const floraCh = getChunk(x, z, "flora");
+    const cardCh = getCardChunk(x, z, cfg.cardKind);
     const gy = getTerrainHeight(x, z);
     const ph = rand() * TAU;
 
     const baseR = cfg.fixedBaseR ? cfg.fixedBaseR * girth : alloR(height, cfg.refH, cfg.refR, girth);
     const crownSpan = alloSpan(height, cfg.refH, spread);
-    const crownRich = cfg.useCrownRich ? Math.min(cfg.crownRichCap, Math.pow(Math.max(0.75, height / cfg.refH), cfg.crownRichExp)) : 1.0;
     const boleH = height * range(cfg.boleMin, cfg.boleMax);
-    const leafScale = Math.max(cfg.leafScaleMin, Math.min(cfg.leafScaleMax, 0.82 + foliage * 0.28));
+    const leafScale = Math.max(cfg.leafScaleMin, Math.min(cfg.leafScaleMax, 0.84 + foliage * 0.28));
 
     const swayX = cfg.tallSway ? range(-0.48, 0.48) : 0;
     const swayZ = cfg.tallSway ? range(-0.48, 0.48) : 0;
+    const crownCenter = [x + swayX, gy + boleH + height * (cfg.crownCenterFrac ?? 0.34), z + swayZ, cfg.crownBiasY ?? 0.55];
+    const flatRatio = cfg.flatRatio ?? 0.92;
+    const cardPal = cfg.cardPal;
+
     const trunkPts = cfg.tallSway
       ? [
           [x, gy - 0.3, z],
@@ -142,6 +112,9 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     }
 
     const limbs = cfg.limbCountFn ? cfg.limbCountFn(spread, foliage) : Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + foliage * 0.25))));
+    const tipSize = (cfg.tipCardSize ?? 2.35) * crownSpan * leafScale;
+    const tipCount = Math.max(2, Math.round((cfg.tipCardCount ?? 2.6) * (0.75 + foliage * 0.35)));
+
     for (let b = 0; b < limbs; b++) {
       const ba = ph + (TAU * b) / limbs + range(-cfg.limbYawJit, cfg.limbYawJit);
       const startX = cfg.tallSway ? x + swayX * 0.8 : x;
@@ -165,8 +138,11 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       );
 
       if (cfg.secLevels === 0) {
-        addLeafSprayCluster(floraCh, ex, ey, ez, Math.max(8, Math.round(cfg.limbLeafBase * foliage)), cfg.limbSpray * spread, cfg.leafLen * leafScale, cfg.leafW * leafScale, cfg.pal, rand, 2);
-        if (cfg.onLimbTip) cfg.onLimbTip(floraCh, ex, ey, ez, foliage);
+        addBillowingCardCluster(cardCh, ex, ey + 0.35 * flatRatio, ez, tipSize * 1.15, Math.max(3, tipCount + 1), cardPal, rand, {
+          flatRatio,
+          crownCenter,
+          bend: 0.28,
+        });
         continue;
       }
 
@@ -180,8 +156,11 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
         barkCh.stalk([[ex, ey, ez], [sx, sy, sz]], cfg.secRadii(baseR), cfg.secHex, cfg.secSegs, 0, cfg.secUvU, cfg.secUvV);
 
         if (!cfg.hasTwigs) {
-          addLeafSprayCluster(floraCh, sx, sy, sz, Math.max(7, Math.round(cfg.twigLeafBase * foliage)), cfg.twigSpray * spread, cfg.leafLen * leafScale, cfg.leafW * leafScale, cfg.pal, rand, 2);
-          if (cfg.onSecTip) cfg.onSecTip(floraCh, sx, sy, sz, foliage);
+          addBillowingCardCluster(cardCh, sx, sy + 0.28 * flatRatio, sz, tipSize * 1.08, Math.max(3, tipCount), cardPal, rand, {
+            flatRatio,
+            crownCenter,
+            bend: 0.28,
+          });
           continue;
         }
 
@@ -192,17 +171,24 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
           const tz = sz + Math.sin(ta) * tLen;
           const ty = sy + range(cfg.twigRiseMin, cfg.twigRiseMax);
           barkCh.stalk([[sx, sy, sz], [tx, ty, tz]], cfg.twigRadii, cfg.twigHex, 4, 0, 0.9, 0.4);
-          const leafCnt = Math.max(cfg.minTwigLeaves, Math.round(cfg.twigLeafBase * foliage * crownRich));
-          addLeafSprayCluster(floraCh, tx, ty, tz, leafCnt, cfg.twigSpray * crownSpan, cfg.leafLen * leafScale, cfg.leafW * leafScale, cfg.pal, rand, 2);
+          addBillowingCardCluster(cardCh, tx, ty + 0.22 * flatRatio, tz, tipSize, tipCount, cardPal, rand, {
+            flatRatio,
+            crownCenter,
+            bend: 0.28,
+          });
           if (cfg.onTwigTip) cfg.onTwigTip(floraCh, tx, ty, tz, foliage);
         }
       }
     }
 
     const capY = cfg.capFromBole ? gy + boleH + height * cfg.capFrac : gy + height * cfg.capFrac;
-    const capSpan = cfg.capUsesCrownSpan ? cfg.capSpray * crownSpan : cfg.capSpray * spread;
-    const capLeaves = Math.max(cfg.minCapLeaves, Math.round(cfg.capLeafBase * foliage * (cfg.capUsesCrownRich ? crownRich : 1)));
-    addLeafSprayCluster(floraCh, x + swayX, capY, z + swayZ, capLeaves, capSpan, cfg.capLeafLen * leafScale, cfg.capLeafW * leafScale, cfg.pal, rand, 2);
+    const capSize = (cfg.capCardSize ?? 3.15) * crownSpan * leafScale;
+    const capCount = Math.max(4, Math.round((cfg.capCardCount ?? 5) * (0.78 + foliage * 0.30)));
+    addBillowingCardCluster(cardCh, x + swayX, capY, z + swayZ, capSize, capCount, cardPal, rand, {
+      flatRatio,
+      crownCenter,
+      bend: 0.30,
+    });
     trailField.dab(x, z, height * cfg.aoFrac * spread, 1, cfg.aoStrength);
   }
 
@@ -214,8 +200,7 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       trunkSegs: 14, fluteAmp: 0.095, fluteFreq: 8, uvU: 3.4, uvV: 0.44,
       rootBaseMul: 1.15, rootCountFn: (g) => Math.max(4, Math.round(5 + g * 2)), rootMin: 1.35, rootMax: 2.25,
       vineTurns: 1.0, detailRMul: 0.82,
-      useCrownRich: true, crownRichCap: 1.60, crownRichExp: 0.40,
-      leafScaleMin: 0.82, leafScaleMax: 1.24,
+      leafScaleMin: 0.84, leafScaleMax: 1.24,
       limbCountFn: (_s, f) => Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + f * 0.26)))),
       limbYawJit: 0.22, reachMin: 2.8, reachMax: 4.9, riseMin: 0.11, riseMax: 0.23, midArch: 0.3,
       limbRadii: [0.32, 0.19, 0.085], limbHex: 0xe8d0b5, limbSegs: 8, limbFlute: 0.045, limbUvU: 1.8, limbUvV: 0.38,
@@ -223,17 +208,10 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       secLenMin: 1.3, secLenMax: 2.4, secRiseMin: 0.4, secRiseMax: 1.8,
       secRadii: (r) => [r * 0.08, r * 0.038], secHex: 0xdec4a6, secSegs: 5, secUvU: 1.1, secUvV: 0.36,
       hasTwigs: true, twigLenMin: 0.55, twigLenMax: 1.15, twigRiseMin: 0.1, twigRiseMax: 0.42,
-      twigRadii: [0.042, 0.016], twigHex: 0xd6ba9c, minTwigLeaves: 5, twigLeafBase: 13, twigSpray: 1.75,
-      leafLen: 0.56, leafW: 0.24, pal: salaPalette,
-      onTwigTip: (fc, tx, ty, tz, f) => {
-        if (rand() < 0.38 * f) {
-          for (let bl = 0; bl < 4; bl++) {
-            fc.oval(tx + range(-0.65, 0.65), ty + range(-0.08, 0.42), tz + range(-0.65, 0.65), 0.11, 0.075, 0.11, pick([0xf5ecbe, 0xeee0a6]), 5, 3, 0.30);
-          }
-        }
-      },
-      capFrac: 0.86, minCapLeaves: 14, capLeafBase: 38, capSpray: 2.4, capUsesCrownSpan: true, capUsesCrownRich: true,
-      capLeafLen: 0.62, capLeafW: 0.26, aoFrac: 0.30, aoStrength: 0.72,
+      twigRadii: [0.042, 0.016], twigHex: 0xd6ba9c,
+      cardKind: "sala", cardPal: cardPalettes.sala, flatRatio: 0.90,
+      tipCardSize: 2.55, tipCardCount: 2.5, capCardSize: 3.55, capCardCount: 5,
+      crownCenterFrac: 0.30, capFrac: 0.86, aoFrac: 0.30, aoStrength: 0.72,
     }, opts);
   }
 
@@ -244,16 +222,17 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       trunkRadii: [1.26, 0.82, 0.66], barkHex: 0xf0dcc4,
       trunkSegs: 13, fluteAmp: 0.08, fluteFreq: 7, uvU: 3.2, uvV: 0.42,
       rootMin: 1.25, rootMax: 1.95, vineTurns: 0.85, detailRMul: 0.82,
-      useCrownRich: true, crownRichCap: 1.55, crownRichExp: 0.36,
-      leafScaleMin: 0.82, leafScaleMax: 1.24,
+      leafScaleMin: 0.84, leafScaleMax: 1.24,
       limbStartFrac: 0.92, limbYawJit: 0.22, reachMin: 2.7, reachMax: 4.3, riseMin: 0.22, riseMax: 0.44, midArch: 0,
       limbRadii: [0.32, 0.20, 0.085], limbHex: 0xe5ccb0, limbSegs: 8, limbFlute: 0.045, limbUvU: 1.8, limbUvV: 0.38,
       secLevels: 1, secCountFn: (f) => (f > 0.85 ? 3 : 2), secSpreadAng: 0.58,
       secLenMin: 1.3, secLenMax: 2.2, secRiseMin: -0.2, secRiseMax: 1.6,
       secRadii: (r) => [r * 0.08, r * 0.035], secHex: 0xd8bc9e, secSegs: 5, secUvU: 1.1, secUvV: 0.36,
       hasTwigs: true, twigLenMin: 0.55, twigLenMax: 1.0, twigRiseMin: 0.08, twigRiseMax: 0.38,
-      twigRadii: [0.04, 0.015], twigHex: 0xcfb090, minTwigLeaves: 6, twigLeafBase: 14, twigSpray: 1.65,
-      leafLen: 0.54, leafW: 0.18, pal: mangoPalette,
+      twigRadii: [0.04, 0.015], twigHex: 0xcfb090,
+      cardKind: "mango", cardPal: cardPalettes.mango, flatRatio: 0.92,
+      tipCardSize: 2.40, tipCardCount: 2.5, capCardSize: 3.35, capCardCount: 5,
+      crownCenterFrac: 0.36,
       onTwigTip: (fc, tx, ty, tz, f) => {
         if (rand() < 0.42 * f) {
           const mx = tx + range(-0.45, 0.45);
@@ -263,8 +242,7 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
           fc.oval(mx, my, mz, 0.105, 0.145, 0.095, pick([0xeba428, 0xf2b938, 0xd88820]), 6, 4, 0.28);
         }
       },
-      capFrac: 0.78, minCapLeaves: 16, capLeafBase: 40, capSpray: 2.2, capUsesCrownSpan: false, capUsesCrownRich: false,
-      capLeafLen: 0.58, capLeafW: 0.19, aoFrac: 0.34, aoStrength: 0.72,
+      capFrac: 0.78, aoFrac: 0.34, aoStrength: 0.72,
     }, opts);
   }
 
@@ -277,8 +255,7 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       trunkSegs: 14, fluteAmp: 0.095, fluteFreq: 8, uvU: 3.4, uvV: 0.42,
       rootCountFn: (g) => (monumental ? 9 : Math.max(5, Math.round(5 + g * 2.5))), rootMin: 1.45, rootMax: 2.35,
       vineTurns: 0.75, detailRMul: 0.76,
-      useCrownRich: true, crownRichCap: 1.55, crownRichExp: 0.38,
-      leafScaleMin: 0.84, leafScaleMax: 1.18,
+      leafScaleMin: 0.86, leafScaleMax: 1.22,
       limbCountFn: (s) => Math.max(5, Math.min(9, Math.round((monumental ? 8 : 6) * (0.8 + s * 0.22)))),
       limbStartFrac: 0.90, limbYawJit: 0.2,
       reachMin: monumental ? 5.6 : 4.4, reachMax: monumental ? 7.6 : 6.6,
@@ -288,11 +265,10 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       secLenMin: 1.9, secLenMax: 3.0, secRiseMin: 0.7, secRiseMax: 2.2,
       secRadii: (r) => [r * 0.08, r * 0.038], secHex: 0xdfd5c4, secSegs: 5, secUvU: 1.1, secUvV: 0.36,
       hasTwigs: true, twigLenMin: 0.65, twigLenMax: 1.15, twigRiseMin: 0.12, twigRiseMax: 0.44,
-      twigRadii: [0.044, 0.016], twigHex: 0xd4c9b6, minTwigLeaves: 6, twigLeafBase: 14,
-      twigSpray: monumental ? 2.15 : 1.75, leafLen: 0.60, leafW: 0.29, pal: pipalPalette,
-      capFromBole: true, capFrac: 0.48, minCapLeaves: 16, capLeafBase: 42, capSpray: 2.7,
-      capUsesCrownSpan: true, capUsesCrownRich: true,
-      capLeafLen: 0.66, capLeafW: 0.31, aoFrac: 0.38, aoStrength: 0.72,
+      twigRadii: [0.044, 0.016], twigHex: 0xd4c9b6,
+      cardKind: "pipal", cardPal: cardPalettes.pipal, flatRatio: 0.90,
+      tipCardSize: monumental ? 3.15 : 2.75, tipCardCount: 2.6, capCardSize: monumental ? 4.2 : 3.7, capCardCount: 5.5,
+      crownCenterFrac: 0.38, capFromBole: true, capFrac: 0.48, aoFrac: 0.38, aoStrength: 0.72,
     }, opts);
   }
 
@@ -303,23 +279,16 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       trunkRadii: [1.24, 0.80, 0.62], barkHex: 0xbba68e,
       trunkSegs: 12, fluteAmp: 0.09, fluteFreq: 8, uvU: 3.4, uvV: 0.44,
       rootMin: 1.25, rootMax: 1.9, vineTurns: 0,
-      leafScaleMin: 0.84, leafScaleMax: 1.18,
+      leafScaleMin: 0.86, leafScaleMax: 1.20,
       limbCountFn: (_s, f) => Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + f * 0.26)))),
       limbStartFrac: 0.9, limbYawJit: 0.2, reachMin: 2.7, reachMax: 4.5, riseMin: 0.24, riseMax: 0.42, midArch: 0.2,
       limbRadii: [0.30, 0.18, 0.08], limbHex: 0xae9880, limbSegs: 7, limbFlute: 0.05, limbUvU: 1.6, limbUvV: 0.4,
       secLevels: 1, secSpreadAng: 0.5, secLenFixed: 1.35, secRiseMin: 0.15, secRiseMax: 0.55, secUseSpread: true,
       secRadii: () => [0.06, 0.025], secHex: 0xa08b72, secSegs: 4, secUvU: 1.0, secUvV: 0.4,
-      hasTwigs: false, twigLeafBase: 18, twigSpray: 1.85,
-      leafLen: 0.50, leafW: 0.16, pal: nimbaPalette,
-      onSecTip: (fc, sx, sy, sz, f) => {
-        if (rand() < 0.38 * f) {
-          for (let c = 0; c < 4; c++) {
-            fc.oval(sx + range(-0.6, 0.6), sy + range(-0.1, 0.35), sz + range(-0.6, 0.6), 0.09, 0.06, 0.09, 0xf2f0dc, 5, 2, 0.24);
-          }
-        }
-      },
-      capFrac: 0.80, minCapLeaves: 14, capLeafBase: 36, capSpray: 2.3, capUsesCrownSpan: false, capUsesCrownRich: false,
-      capLeafLen: 0.54, capLeafW: 0.17, aoFrac: 0.35, aoStrength: 0.68,
+      hasTwigs: false,
+      cardKind: "pinnate", cardPal: cardPalettes.nimba, flatRatio: 0.92,
+      tipCardSize: 2.65, tipCardCount: 3.0, capCardSize: 3.5, capCardCount: 5,
+      crownCenterFrac: 0.36, capFrac: 0.80, aoFrac: 0.35, aoStrength: 0.68,
     }, opts);
   }
 
@@ -332,29 +301,18 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       trunkRadii: [1.24, 0.80, 0.58], barkHex: isCampaka ? 0xd8c8b0 : 0xc0ae98,
       trunkSegs: 12, fluteAmp: 0.08, fluteFreq: 7, uvU: 3.0, uvV: 0.42,
       rootMin: 1.25, rootMax: 1.9, vineTurns: 0,
-      leafScaleMin: 0.84, leafScaleMax: 1.18,
+      leafScaleMin: 0.86, leafScaleMax: 1.20,
       limbStartFrac: 0.88, limbYawJit: 0.2,
       reachMin: isCampaka ? 1.9 : 2.7, reachMax: isCampaka ? 3.4 : 4.4,
       riseMin: isCampaka ? 0.18 : 0.22, riseMax: isCampaka ? 0.48 : 0.42, midArch: 0,
       limbRadii: [0.26, 0.16, 0.07], limbHex: 0xcab8a0, limbSegs: 7, limbFlute: 0.04, limbUvU: 1.4, limbUvV: 0.4,
-      secLevels: 0, limbLeafBase: 20, limbSpray: 1.65,
-      leafLen: 0.56, leafW: 0.22, pal: isCampaka ? campakaPalette : simsapaPalette,
-      onLimbTip: isCampaka
-        ? (fc, ex, ey, ez, f) => {
-            const blCount = Math.max(3, Math.round(6 * f));
-            for (let bl = 0; bl < blCount; bl++) {
-              const bx = ex + range(-0.85, 0.85);
-              const bz = ez + range(-0.85, 0.85);
-              const by = ey + range(-0.15, 0.55);
-              for (let p = 0; p < 5; p++) {
-                fc.leaf(bx, by, bz, p * 1.256 + bl, 0.24, 0.085, 0.05, 0.03, pick([0xf7dca0, 0xfff4d8, 0xf2c66a]), 0.24, "petal", rand, 2);
-              }
-            }
-          }
-        : null,
-      capFrac: isCampaka ? 0.86 : 0.78, minCapLeaves: 14, capLeafBase: 34,
-      capSpray: isCampaka ? 1.85 : 2.25, capUsesCrownSpan: false, capUsesCrownRich: false,
-      capLeafLen: 0.58, capLeafW: 0.22, aoFrac: 0.30, aoStrength: 0.68,
+      secLevels: 0,
+      cardKind: isCampaka ? "campaka" : "pinnate",
+      cardPal: isCampaka ? cardPalettes.campaka : cardPalettes.simsapa,
+      flatRatio: 0.90,
+      tipCardSize: isCampaka ? 2.5 : 2.8, tipCardCount: 3.0,
+      capCardSize: isCampaka ? 3.2 : 3.6, capCardCount: 4.5,
+      crownCenterFrac: 0.38, capFrac: isCampaka ? 0.86 : 0.78, aoFrac: 0.30, aoStrength: 0.68,
     }, opts);
   }
 
@@ -365,6 +323,7 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     const spread = opts.spread ?? 1.0;
     const barkCh = getChunk(x, z, "bark");
     const floraCh = getChunk(x, z, "flora");
+    const cardCh = getCardChunk(x, z, "broadleaf");
     const gy = getTerrainHeight(x, z);
     const ph = rand() * TAU;
     const baseR = grand ? 1.55 * girth : alloR(height, 12.0, 1.02, girth);
@@ -372,6 +331,7 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     const trunkH = height * range(0.30, 0.38);
     const leanX = range(-0.48, 0.48);
     const leanZ = range(-0.48, 0.48);
+    const crownCenter = [x + leanX, gy + trunkH + height * 0.34, z + leanZ, 0.55];
 
     barkCh.flutedTrunk(
       [
@@ -395,8 +355,7 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
 
     const limbCount = Math.max(5, Math.min(9, Math.round((grand ? 8 : 6.5) * (0.8 + spread * 0.22))));
     const propTargets = Math.max(4, Math.round((grand ? 14 : 9) * (0.65 + foliage * 0.45)));
-    const leafScale = Math.max(0.84, Math.min(1.24, 0.82 + foliage * 0.28));
-    const crownRich = Math.min(1.55, Math.pow(Math.max(0.75, height / 12.0), 0.38));
+    const leafScale = Math.max(0.86, Math.min(1.24, 0.84 + foliage * 0.28));
     let propsAdded = 0;
     for (let b = 0; b < limbCount; b++) {
       const ba = ph + (TAU * b) / limbCount + range(-0.22, 0.22);
@@ -473,11 +432,19 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
           const tz = sz + Math.sin(ta) * tLen;
           const ty = sy + range(0.12, 0.48);
           barkCh.stalk([[sx, sy, sz], [tx, ty, tz]], [0.048, 0.018], 0xd8bc9d, 4, 0, 0.9, 0.4);
-          addLeafSprayCluster(floraCh, tx, ty, tz, Math.max(6, Math.round(14 * foliage * crownRich)), (grand ? 2.2 : 1.85) * crownSpan, 0.58 * leafScale, 0.25 * leafScale, banyanPalette, rand, 2);
+          addBillowingCardCluster(cardCh, tx, ty + 0.25, tz, (grand ? 3.2 : 2.75) * crownSpan * leafScale, Math.max(2, Math.round(2.6 * foliage)), cardPalettes.banyan, rand, {
+            flatRatio: 0.84,
+            crownCenter,
+            bend: 0.28,
+          });
         }
       }
     }
-    addLeafSprayCluster(floraCh, x + leanX, gy + trunkH + height * 0.44, z + leanZ, Math.max(18, Math.round(42 * foliage * crownRich)), 2.8 * crownSpan, 0.64 * leafScale, 0.28 * leafScale, banyanPalette, rand, 2);
+    addBillowingCardCluster(cardCh, x + leanX, gy + trunkH + height * 0.44, z + leanZ, (grand ? 4.4 : 3.85) * crownSpan * leafScale, Math.max(5, Math.round(6 * foliage)), cardPalettes.banyan, rand, {
+      flatRatio: 0.84,
+      crownCenter,
+      bend: 0.30,
+    });
     trailField.dab(x, z, height * 0.42 * spread, 1, 0.78);
   }
 
@@ -486,8 +453,10 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     const foliage = opts.foliage ?? 1.0;
     const spread = opts.spread ?? 1.0;
     const floraCh = getChunk(x, z, "flora");
+    const cardCh = getCardChunk(x, z, "bamboo");
+    const gy0 = getTerrainHeight(x, z);
+    const crownCenter = [x, gy0 + height * 0.72, z, 0.5];
     const culms = Math.max(7, Math.min(19, Math.round((11 + rand() * 5) * (0.72 + foliage * 0.38))));
-    const bladesPerTwig = Math.max(3, Math.min(7, Math.round(5 * (0.68 + foliage * 0.38))));
     for (let c = 0; c < culms; c++) {
       const a = (c / culms) * TAU + range(-0.26, 0.26);
       const rad = range(0.18, 1.15) * spread;
@@ -521,10 +490,9 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
             const bz = pz + Math.sin(ba) * bLen;
             const by = py + range(0.05, 0.35);
             floraCh.stalk([[px, py, pz], [bx, by, bz]], [0.022, 0.009], 0x6f8636, 4, t * 0.5);
-            for (let l = 0; l < bladesPerTwig; l++) {
-              const la = ba + (l - (bladesPerTwig - 1) * 0.5) * 0.42 + range(-0.15, 0.15);
-              floraCh.leaf(bx, by, bz, la, range(0.40, 0.72), 0.065, range(-0.26, 0.12), 0.09, pick(bambooPalette), t * 0.60, "point", rand, 3);
-            }
+            const fSize = range(1.15, 1.55) * (0.85 + foliage * 0.2);
+            cardCh.addFoliageCard(bx, by, bz, fSize, fSize * 0.92, ba + range(-0.35, 0.35), range(0.45, 0.95), range(-0.3, 0.3), pick(cardPalettes.bamboo), 0.92 + t * 0.14, t * 0.45, crownCenter);
+            cardCh.addFoliageCard(bx, by + 0.06, bz, fSize * 0.95, fSize * 0.88, ba + 1.45, range(0.35, 0.85), range(-0.3, 0.3), pick(cardPalettes.bamboo), 0.88 + t * 0.14, t * 0.45, crownCenter);
           }
         }
       }
@@ -539,6 +507,7 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     const spread = opts.spread ?? 1.0;
     const barkCh = getChunk(x, z, "bark");
     const floraCh = getChunk(x, z, "flora");
+    const cardCh = getCardChunk(x, z, "palmyra");
     const gy = getTerrainHeight(x, z);
     const leanA = rand() * TAU;
     const leanD = range(0.45, 2.25) * (height / 11.8);
@@ -566,6 +535,7 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     }
 
     const top = pts[pts.length - 1];
+    const crownCenter = [top[0], top[1] - 0.2, top[2], 0.55];
     for (let c = 0; c < 10; c++) {
       const a = (c / 10) * TAU + leanA;
       const by = top[1] - 0.72 + (c % 2) * 0.22;
@@ -591,8 +561,7 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
         floraCh.oval(cx + Math.cos(da) * 0.12, cy - (d % 2) * 0.10, cz + Math.sin(da) * 0.12, 0.11, 0.11, 0.11, d % 2 === 0 ? 0x3d251e : 0x6e4428, 6, 4, 0.22);
       }
     }
-    const frondCount = Math.max(12, Math.min(24, Math.round(18 * (0.68 + foliage * 0.42))));
-    const halfLeaflets = Math.max(3, Math.min(6, Math.round(4.6 * (0.72 + foliage * 0.34))));
+    const frondCount = Math.max(12, Math.min(20, Math.round(16 * (0.72 + foliage * 0.34))));
     for (let f = 0; f < frondCount; f++) {
       const a = (f / frondCount) * TAU + (f % 2) * 0.10;
       const tier = f % 3;
@@ -605,15 +574,10 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       const hz = top[2] + Math.sin(a) * petLen;
       const hy = top[1] + rise;
       barkCh.stalk([[top[0], top[1], top[2]], [midX, midY, midZ], [hx, hy, hz]], [0.075, 0.052, 0.032], 0x9b866a, 5, 0, 1.0, 0.45);
-      floraCh.oval(hx, hy, hz, 0.08, 0.05, 0.08, 0x5c7232, 5, 2, 0.3);
-      for (let lf = -halfLeaflets; lf <= halfLeaflets; lf++) {
-        const fanA = a + lf * (0.85 / halfLeaflets);
-        const lLen = ((tier === 1 ? 1.52 : 1.24) - Math.abs(lf) * 0.07) * spread;
-        const lRise = (tier === 1 ? -0.68 : -0.18) - Math.abs(lf) * 0.03;
-        const lArch = 0.24 + (halfLeaflets - Math.abs(lf)) * 0.028;
-        const shadeHex = Math.abs(lf) > 3 ? palmPalette[0] : pick(palmPalette);
-        floraCh.leaf(hx, hy, hz, fanA, lLen, 0.095 + (Math.abs(lf) < 2 ? 0.015 : 0), lRise, lArch, shadeHex, 0.38, "point", rand, 3);
-      }
+      const fanW = (tier === 1 ? 2.8 : 2.45) * spread;
+      const fanH = (tier === 1 ? 2.95 : 2.55) * spread;
+      const pitch = tier === 0 ? 0.72 : tier === 1 ? 1.12 : 0.42;
+      cardCh.addFoliageCard(hx + Math.cos(a) * 0.45, hy + (tier === 2 ? 0.28 : -0.05), hz + Math.sin(a) * 0.45, fanW, fanH, a + Math.PI * 0.5, pitch, range(-0.14, 0.14), pick(cardPalettes.palmyra), tier === 2 ? 1.04 : tier === 0 ? 0.96 : 0.88, 0.30, crownCenter);
     }
     trailField.dab(x, z, 2.5 * spread, 1, 0.58);
   }
@@ -623,14 +587,15 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     const foliage = opts.foliage ?? 1.0;
     const spread = opts.spread ?? 1.0;
     const barkCh = getChunk(x, z, "bark");
-    const floraCh = getChunk(x, z, "flora");
+    const cardCh = getCardChunk(x, z, "palasa");
     const gy = getTerrainHeight(x, z);
     const ph = rand() * TAU;
     const baseR = alloR(height, 8.4, 0.60, girth);
     const crownSpan = alloSpan(height, 8.4, spread);
     const kX = range(-0.55, 0.55);
     const kZ = range(-0.55, 0.55);
-    const leafScale = Math.max(0.84, Math.min(1.18, 0.84 + foliage * 0.26));
+    const leafScale = Math.max(0.86, Math.min(1.20, 0.86 + foliage * 0.26));
+    const crownCenter = [x, gy + height * 0.70, z, 0.5];
 
     barkCh.flutedTrunk(
       [[x, gy - 0.25, z], [x + kX, gy + height * 0.22, z + kZ], [x - kX * 0.4, gy + height * 0.44, z - kZ * 0.4]],
@@ -646,7 +611,6 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     addButtressRoots(barkCh, x, z, baseR, 5, 1.25, 1.85, ph);
 
     const limbs = Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + spread * 0.25))));
-    const bloomCount = Math.max(7, Math.round(14 * foliage));
     for (let b = 0; b < limbs; b++) {
       const ba = ph + (TAU * b) / limbs + range(-0.24, 0.24);
       const reach = range(2.2, 3.8) * crownSpan;
@@ -654,13 +618,17 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       const bz = z + Math.sin(ba) * reach;
       const by = gy + height * range(0.56, 0.86);
       barkCh.flutedTrunk([[x - kX * 0.3, gy + height * 0.40, z - kZ * 0.3], [(x + bx) * 0.5, (gy + height * 0.42 + by) * 0.5 + 0.25, (z + bz) * 0.5], [bx, by, bz]], [baseR * 0.28, baseR * 0.16, baseR * 0.065], 0x9b8676, 7, 0.06, 5, ph + b, 1.5, 0.4);
-      addLeafSprayCluster(floraCh, bx, by, bz, Math.max(5, Math.round(12 * foliage)), 1.55 * spread, 0.50 * leafScale, 0.24 * leafScale, palasaLeafPalette, rand, 2);
-      for (let bl = 0; bl < bloomCount; bl++) {
-        const la = bl * 2.399 + ba;
-        const rr = Math.sqrt(bl / bloomCount) * 1.35 * spread;
-        floraCh.leaf(bx + Math.cos(la) * rr, by + range(-0.25, 0.55), bz + Math.sin(la) * rr, la, range(0.32, 0.52), 0.20, range(-0.1, 0.34), 0.12, pick(palasaBloomPalette), 0.26, "petal", rand, 2);
-      }
+      addBillowingCardCluster(cardCh, bx, by + 0.32, bz, 2.55 * crownSpan * leafScale, Math.max(3, Math.round(3.4 * foliage)), cardPalettes.palasa, rand, {
+        flatRatio: 0.90,
+        crownCenter,
+        bend: 0.28,
+      });
     }
+    addBillowingCardCluster(cardCh, x, gy + height * 0.84, z, 3.05 * crownSpan * leafScale, 3, cardPalettes.palasa, rand, {
+      flatRatio: 0.90,
+      crownCenter,
+      bend: 0.30,
+    });
     addBlossomCarpet(x, z, height * 0.46 * spread, palasaBloomPalette, Math.max(14, Math.round(28 * foliage)));
     trailField.dab(x, z, height * 0.32 * spread, 1, 0.62);
   }
@@ -671,6 +639,7 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     const spread = opts.spread ?? 1.0;
     const barkCh = getChunk(x, z, "bark");
     const floraCh = getChunk(x, z, "flora");
+    const cardCh = getCardChunk(x, z, "pinnate");
     const gy = getTerrainHeight(x, z);
     const ph = rand() * TAU;
     const baseR = alloR(height, 6.8, 0.48, girth);
@@ -678,6 +647,8 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     const leanX = range(-0.55, 0.55);
     const leanZ = range(-0.55, 0.55);
     const forkY = gy + height * range(0.36, 0.48);
+    const crownCenter = [x + leanX, gy + height * 0.78, z + leanZ, 0.55];
+
     barkCh.flutedTrunk(
       [[x, gy - 0.25, z], [x + leanX * 0.5, gy + height * 0.22, z + leanZ * 0.5], [x + leanX, forkY, z + leanZ]],
       [baseR * 1.18, baseR * 0.78, baseR * 0.58],
@@ -691,7 +662,6 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     );
     addButtressRoots(barkCh, x, z, baseR, 5, 1.2, 1.8, ph);
     const limbs = Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + spread * 0.26))));
-    const padLeaves = Math.max(10, Math.round(24 * foliage));
     for (let b = 0; b < limbs; b++) {
       const ba = ph + (TAU * b) / limbs + range(-0.2, 0.2);
       const reach = range(3.0, 4.6) * crownSpan;
@@ -699,21 +669,20 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       const bz = z + leanZ + Math.sin(ba) * reach;
       const by = gy + height * range(0.76, 0.92);
       barkCh.stalk([[x + leanX, forkY, z + leanZ], [(x + leanX + bx) * 0.5, forkY + (by - forkY) * 0.65, (z + leanZ + bz) * 0.5], [bx, by, bz]], [baseR * 0.28, baseR * 0.15, baseR * 0.06], 0x8e7860, 6, 0, 1.4, 0.4);
-      for (let i = 0; i < padLeaves; i++) {
-        const la = ba + i * 2.399;
-        const rr = Math.sqrt(i / padLeaves) * 2.05 * spread;
-        floraCh.leaf(bx + Math.cos(la) * rr, by + range(-0.22, 0.26), bz + Math.sin(la) * rr, la, range(0.45, 0.68), 0.17, range(-0.08, 0.14), 0.08, pick(acaciaPalette), 0.28, "point", rand, 2);
-      }
+      addBillowingCardCluster(cardCh, bx, by + 0.14, bz, 3.0 * crownSpan, Math.max(3, Math.round(3.2 * foliage)), cardPalettes.acacia, rand, {
+        flatRatio: 0.52,
+        crownCenter,
+        bend: 0.28,
+      });
       if (rand() < 0.55 * foliage) {
         for (let g = 0; g < 3; g++) floraCh.oval(bx + range(-0.8, 0.8), by + 0.18, bz + range(-0.8, 0.8), 0.075, 0.075, 0.075, 0xf2c844, 5, 3, 0.28);
       }
     }
-    const capLeaves = Math.max(12, Math.round(30 * foliage));
-    for (let i = 0; i < capLeaves; i++) {
-      const la = i * 2.399;
-      const rr = Math.sqrt(i / capLeaves) * 2.3 * spread;
-      floraCh.leaf(x + leanX + Math.cos(la) * rr, gy + height * 0.88 + range(-0.18, 0.24), z + leanZ + Math.sin(la) * rr, la, 0.52, 0.17, 0.04, 0.08, pick(acaciaPalette), 0.30, "point", rand, 2);
-    }
+    addBillowingCardCluster(cardCh, x + leanX, gy + height * 0.88, z + leanZ, 3.45 * crownSpan, 4, cardPalettes.acacia, rand, {
+      flatRatio: 0.50,
+      crownCenter,
+      bend: 0.30,
+    });
     trailField.dab(x, z, height * 0.40 * spread, 1, 0.52);
   }
 

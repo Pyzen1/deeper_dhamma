@@ -51,7 +51,7 @@ export function createWoodlandShaderApplier(sharedUniforms, { secondaryPair, cli
       }
 
       let vPre = `varying vec3 vWorldPos;\nvarying vec3 vWorldNormal;\nuniform float tForest;\n`;
-      if (kind === "flora") vPre += `attribute float bend;\nvarying vec2 vVeinUv;\n`;
+      if (kind === "flora" || kind === "foliage_card") vPre += `attribute float bend;\nvarying vec2 vVeinUv;\n`;
       if (kind === "water") vPre += `varying vec2 vPondUv;\n`;
 
       shader.vertexShader = vPre + shader.vertexShader.replace(
@@ -59,7 +59,7 @@ export function createWoodlandShaderApplier(sharedUniforms, { secondaryPair, cli
         `
         #include <begin_vertex>
         ${
-          kind === "flora"
+          kind === "flora" || kind === "foliage_card"
             ? `
             #ifdef USE_INSTANCING
               vec3 wpBase = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
@@ -81,7 +81,7 @@ export function createWoodlandShaderApplier(sharedUniforms, { secondaryPair, cli
         #endif
         `
       );
-      if (kind === "flora") {
+      if (kind === "flora" || kind === "foliage_card") {
         shader.vertexShader = shader.vertexShader.replace("#include <uv_vertex>", "#include <uv_vertex>\nvVeinUv = uv;");
       }
       if (kind === "water") {
@@ -96,7 +96,7 @@ export function createWoodlandShaderApplier(sharedUniforms, { secondaryPair, cli
         fPre += COTANGENT_FRAME_GLSL + `\nuniform sampler2D trailMap, duffMap, duffNormal, cliffMap, cliffNormal;\n`;
       } else if (kind === "water") {
         fPre += `\nvarying vec2 vPondUv;\nuniform vec3 deepCol, secondaryDeepCol, shoalCol;\n`;
-      } else if (kind === "flora") {
+      } else if (kind === "flora" || kind === "foliage_card") {
         fPre += `\nvarying vec2 vVeinUv;\n`;
       }
       shader.fragmentShader = fPre + shader.fragmentShader;
@@ -206,12 +206,14 @@ export function createWoodlandShaderApplier(sharedUniforms, { secondaryPair, cli
         );
       }
 
-      if (kind === "floor" || kind === "water" || kind === "flora" || kind === "rock" || kind === "bark" || kind === "arch") {
-        const dMul = kind === "rock" ? "1.45" : kind === "arch" ? "1.38" : "1.22";
-        const iMul = kind === "bark" || kind === "rock" ? "1.28" : kind === "arch" ? "1.56" : "0.78";
+      if (kind === "floor" || kind === "water" || kind === "flora" || kind === "foliage_card" || kind === "rock" || kind === "bark" || kind === "arch") {
+        const dMul = kind === "rock" ? "1.45" : kind === "arch" ? "1.38" : kind === "foliage_card" ? "1.32" : "1.22";
+        const iMul = kind === "bark" || kind === "rock" ? "1.28" : kind === "arch" ? "1.56" : kind === "foliage_card" ? "1.24" : "0.78";
         const sunMix = kind === "arch"
           ? "mix(vec3(1.0), woodlandSunlight(vWorldPos), 0.30)"
-          : "woodlandSunlight(vWorldPos)";
+          : kind === "foliage_card"
+            ? "mix(vec3(1.0), woodlandSunlight(vWorldPos), 0.55)"
+            : "woodlandSunlight(vWorldPos)";
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <lights_fragment_end>",
           `

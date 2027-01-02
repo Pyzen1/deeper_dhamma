@@ -1,439 +1,412 @@
 /**
- * Builds 6 hero-grade multi-part instanced perimeter tree archetypes sharing
- * identical bark fluting/ringing, buttress roots, and curved veinUV leaf fidelity:
- *   - sala:    12-seg fluted bole + 6 buttress roots + 5 limbs + 12 twigs + ~190 curved 2-seg leaves
- *   - banyan:  12-seg fluted bole + 6 buttress roots + 5 limbs + 12 twigs + 4 prop roots + ~200 curved 2-seg leaves
- *   - palmyra: 12-seg ringed palm trunk (18 scars + root bulb + boots) + 16x9 = 144 curved fan leaflets
- *   - pipal:   pale silver-ash trunk, no prop-roots, heart-leaf dome
- *   - acacia:  wide flat-topped savanna umbrella crown (Doab/Kuru horizon)
- *   - palasa:  vermilion-orange blossom crown (Flame of the Forest)
+ * Builds 6 branched perimeter tree archetypes for BOTH near (100-148 m) and far (148-335 m)
+ * rings using real forked trunks + species-accurate alpha-cutout painted leaf-sprig cards
+ * with smooth spherical canopy normals and billowing crown layering.
+ *
+ * Triangle budget (vs. previous ~2,400 tris/tree hero-leaf near & ~250-tri blob far):
+ *   - Near perimeter archetype: ~140-185 tris/tree (lacy real-leaf silhouette + leafy shadow)
+ *   - Far perimeter archetype:   ~65-95 tris/tree  (forked trunk + crossed leaf-sprig cards)
  */
+import * as THREE from "three";
 import { MeshChunk } from "../mesh_chunk.js";
 import { TAU } from "../math_utils.js";
+import { createFoliageCardTextures, addBillowingCardCluster } from "./foliage_cards.js";
 
-export function buildDistantArchetypeGeometries() {
-  const makeRng = (seed) => {
-    let s = seed | 0;
-    return () => {
-      s = (Math.imul(s, 1664525) + 1013904223) | 0;
-      return (s >>> 0) / 4294967296;
-    };
+export { createFoliageCardTextures };
+
+function makeRng(seed) {
+  let s = seed | 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) | 0;
+    return (s >>> 0) / 4294967296;
   };
-  const pickR = (arr, r) => arr[Math.floor(r() * arr.length)];
-  const salaColors = [0x3e6b2c, 0x4c7a33, 0x5c8a3a, 0x6f9840, 0x84a844];
-  const banyanColors = [0x36642a, 0x437330, 0x548336, 0x68923c, 0x7ca242];
-  const palmColors = [0x4c7230, 0x5b8236, 0x6c903e, 0x7e9e46];
+}
 
-  const addLocalButtresses = (ch, count, rBase, len, ph) => {
-    for (let k = 0; k < count; k++) {
-      const a = (TAU * k) / count + ph;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      ch.stalk(
-        [
-          [ca * rBase * 0.35, rBase * 1.1, sa * rBase * 0.35],
-          [ca * rBase * 1.05, rBase * 0.35, sa * rBase * 1.05],
-          [ca * len, -0.22, sa * len],
-        ],
-        [rBase * 0.34, rBase * 0.22, rBase * 0.06],
-        0xead4ba,
-        5,
-        0,
-        1.4,
-        0.38
-      );
-    }
-  };
+function pickR(arr, r) {
+  return arr[Math.floor(r() * arr.length)];
+}
 
-  // --- Archetype 1: Sala ---
-  const sTrunk = new MeshChunk("bark");
-  const sCrown = new MeshChunk("flora");
-  {
-    const r = makeRng(1041);
-    sTrunk.flutedTrunk(
-      [[0, -0.45, 0], [0.06, 2.2, 0.04], [-0.04, 5.4, -0.05], [0.08, 8.3, 0.02]],
-      [0.86, 0.46, 0.35, 0.22],
-      0xf3e1ca,
-      12,
-      0.085,
-      7,
-      0.4,
-      3.2,
-      0.42
+/**
+ * Replaces flat crossed-card normals with smooth outward-pointing spherical canopy normals
+ * so intersecting leaf-sprig cards shade cohesively like a sunlit 3D tree crown.
+ */
+function applySphericalCrownNormals(geo, centerY, yBias = 0.42) {
+  const pos = geo.attributes.position;
+  const norm = new Float32Array(pos.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.set(pos.getX(i), (pos.getY(i) - centerY) + yBias, pos.getZ(i));
+    if (v.lengthSq() < 1e-5) v.set(0, 1, 0);
+    else v.normalize();
+    norm[i * 3] = v.x;
+    norm[i * 3 + 1] = v.y;
+    norm[i * 3 + 2] = v.z;
+  }
+  geo.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
+  return geo;
+}
+
+function addLocalButtresses(ch, count, rBase, len, ph) {
+  for (let k = 0; k < count; k++) {
+    const a = (TAU * k) / count + ph;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    ch.stalk(
+      [
+        [ca * rBase * 0.35, rBase * 1.1, sa * rBase * 0.35],
+        [ca * rBase * 1.02, rBase * 0.32, sa * rBase * 1.02],
+        [ca * len, -0.22, sa * len],
+      ],
+      [rBase * 0.32, rBase * 0.20, rBase * 0.06],
+      0xead4ba,
+      5,
+      0,
+      1.4,
+      0.38
     );
-    addLocalButtresses(sTrunk, 6, 0.72, 1.55, 0.4);
-    for (let b = 0; b < 5; b++) {
-      const a = (b / 5) * TAU + r() * 0.35;
-      const dist = 2.1 + r() * 0.85;
-      const bx = Math.cos(a) * dist;
-      const bz = Math.sin(a) * dist;
-      const by = 8.9 + r() * 1.3;
-      sTrunk.flutedTrunk(
-        [[0.04, 6.1 + b * 0.38, 0.0], [bx * 0.52, 7.6 + r() * 0.45, bz * 0.52], [bx, by, bz]],
-        [0.24, 0.15, 0.07],
-        0xead4ba,
-        7,
-        0.04,
-        5,
-        b,
-        1.6,
-        0.4
-      );
-      const twigCount = b < 2 ? 3 : 2;
-      for (let tw = 0; tw < twigCount; tw++) {
-        const ta = a + (tw - (twigCount - 1) * 0.5) * 0.72;
-        const tLen = 0.95 + r() * 0.55;
-        const tx = bx + Math.cos(ta) * tLen;
-        const tz = bz + Math.sin(ta) * tLen;
-        const ty = by + 0.35 + r() * 0.65;
-        sTrunk.stalk([[bx, by, bz], [tx, ty, tz]], [0.07, 0.025], 0xdec5a6, 4, 0, 1.0, 0.4);
-        for (let i = 0; i < 14; i++) {
-          const la = ta + i * 2.399;
-          const rr = Math.sqrt(i / 14) * 1.35;
-          const col = i < 5 ? salaColors[0] : pickR(salaColors, r);
-          sCrown.leaf(
-            tx + Math.cos(la) * rr * 0.68,
-            ty + (r() - 0.38) * 1.25,
-            tz + Math.sin(la) * rr * 0.68,
-            la + (r() - 0.5) * 0.7,
-            0.58 + r() * 0.34,
-            0.24 + r() * 0.08,
-            (r() - 0.32) * 0.45,
-            0.14 + r() * 0.12,
-            col,
-            0.26,
-            i < 5 ? "round" : "point",
-            r,
-            2
-          );
-        }
-      }
-    }
-    for (let i = 0; i < 22; i++) {
-      const la = i * 2.399;
-      const rr = Math.sqrt(i / 22) * 1.35;
-      sCrown.leaf(Math.cos(la) * rr, 10.6 + r() * 1.1, Math.sin(la) * rr, la, 0.62 + r() * 0.32, 0.27, 0.08 + r() * 0.34, 0.16, pickR(salaColors, r), 0.28, "point", r, 2);
-    }
+  }
+}
+
+function buildBroadleafArchetype({
+  seed,
+  trunkPts,
+  trunkRadii,
+  trunkHex,
+  buttressCount,
+  limbCount,
+  limbStartY,
+  limbDist,
+  limbY,
+  limbR,
+  cardsPerLimb,
+  cardSize,
+  topCards,
+  topY,
+  palette,
+  propRoots = 0,
+  flatRatio = 1.0,
+  trunkSegs = 8,
+  crownCenterY = 8.0,
+  cardKind = "broadleaf",
+}) {
+  const r = makeRng(seed);
+  const tr = new MeshChunk("bark");
+  const cr = new MeshChunk("flora");
+  const crownCenter = [0, crownCenterY, 0, 0.45];
+
+  tr.flutedTrunk(trunkPts, trunkRadii, trunkHex, trunkSegs, 0.075, 6, seed * 0.1, 2.8, 0.42);
+  if (buttressCount > 0) {
+    addLocalButtresses(tr, buttressCount, trunkRadii[0] * 0.85, trunkRadii[0] * 1.85, seed * 0.05);
   }
 
-  // --- Archetype 2: Banyan / Mango ---
-  const bTrunk = new MeshChunk("bark");
-  const bCrown = new MeshChunk("flora");
-  {
-    const r = makeRng(2083);
-    bTrunk.flutedTrunk(
-      [[0, -0.45, 0], [0.05, 1.6, -0.05], [-0.04, 3.8, 0.04], [0, 5.5, 0]],
-      [1.14, 0.60, 0.48, 0.34],
-      0xf2dfc6,
-      12,
-      0.095,
-      8,
-      1.1,
-      3.4,
-      0.42
+  for (let b = 0; b < limbCount; b++) {
+    const a = (b / limbCount) * TAU + (r() - 0.5) * 0.42;
+    const dist = limbDist * (0.85 + r() * 0.32);
+    const bx = Math.cos(a) * dist;
+    const bz = Math.sin(a) * dist;
+    const by = limbY + (r() - 0.35) * 1.1;
+    tr.stalk(
+      [[0, limbStartY + (b % 2) * 0.42, 0], [bx * 0.55, (limbStartY + by) * 0.52, bz * 0.55], [bx, by, bz]],
+      [limbR, limbR * 0.65, limbR * 0.30],
+      trunkHex,
+      5,
+      0,
+      1.5,
+      0.4
     );
-    addLocalButtresses(bTrunk, 6, 0.96, 2.05, 1.1);
-    for (let b = 0; b < 5; b++) {
-      const a = (b / 5) * TAU + r() * 0.32;
-      const dist = 2.6 + r() * 0.9;
-      const bx = Math.cos(a) * dist;
-      const bz = Math.sin(a) * dist;
-      const by = 6.2 + r() * 1.1;
-      bTrunk.flutedTrunk(
-        [[0, 4.1 + (b % 2) * 0.35, 0], [bx * 0.54, 5.4 + r() * 0.38, bz * 0.54], [bx, by, bz]],
-        [0.30, 0.19, 0.085],
-        0xe8d1b5,
-        7,
-        0.045,
-        5,
-        b,
-        1.8,
-        0.4
-      );
-      if (b < 4) {
-        const px = bx * 0.72;
-        const pz = bz * 0.72;
-        const py = by - 0.35;
-        bTrunk.stalk(
-          [[px, py, pz], [px + (r() - 0.5) * 0.35, py * 0.5, pz + (r() - 0.5) * 0.35], [px, -0.25, pz]],
-          [0.095, 0.068, 0.13],
-          0xe2c9aa,
-          6,
-          0,
-          1.2,
-          0.38
-        );
-      }
-      const twigCount = b < 2 ? 3 : 2;
-      for (let tw = 0; tw < twigCount; tw++) {
-        const ta = a + (tw - (twigCount - 1) * 0.5) * 0.76;
-        const tLen = 1.05 + r() * 0.55;
-        const tx = bx + Math.cos(ta) * tLen;
-        const tz = bz + Math.sin(ta) * tLen;
-        const ty = by + 0.35 + r() * 0.6;
-        bTrunk.stalk([[bx, by, bz], [tx, ty, tz]], [0.08, 0.03], 0xdbc1a2, 4, 0, 1.0, 0.4);
-        for (let i = 0; i < 14; i++) {
-          const la = ta + i * 2.399;
-          const rr = Math.sqrt(i / 14) * 1.48;
-          const col = i < 5 ? banyanColors[0] : pickR(banyanColors, r);
-          bCrown.leaf(
-            tx + Math.cos(la) * rr * 0.7,
-            ty + (r() - 0.38) * 1.25,
-            tz + Math.sin(la) * rr * 0.7,
-            la + (r() - 0.5) * 0.75,
-            0.62 + r() * 0.34,
-            0.27 + r() * 0.08,
-            (r() - 0.32) * 0.42,
-            0.16 + r() * 0.12,
-            col,
-            0.25,
-            i < 5 ? "round" : "point",
-            r,
-            2
-          );
-        }
-      }
-    }
-    for (let i = 0; i < 32; i++) {
-      const la = i * 2.399;
-      const rr = Math.sqrt(i / 32) * 1.85;
-      bCrown.leaf(Math.cos(la) * rr, 7.6 + r() * 1.0, Math.sin(la) * rr, la, 0.68 + r() * 0.32, 0.29, 0.06 + r() * 0.34, 0.18, pickR(banyanColors, r), 0.26, "point", r, 2);
-    }
-  }
-
-  // --- Archetype 3: Palmyra Fan Palm ---
-  const pTrunk = new MeshChunk("bark");
-  const pCrown = new MeshChunk("flora");
-  {
-    const r = makeRng(3119);
-    const pts = [
-      [0, -0.35, 0],
-      [0.24, 2.8, 0.10],
-      [0.58, 6.2, 0.18],
-      [0.72, 9.2, 0.14],
-      [0.64, 11.4, 0.06],
-    ];
-    pTrunk.ringedPalmTrunk(pts, [0.46, 0.36, 0.30, 0.26, 0.24], 12, 18, 2.6, 0.55);
-    const top = pts[pts.length - 1];
-    for (let c = 0; c < 8; c++) {
-      const a = (c / 8) * TAU;
-      pTrunk.stalk(
-        [[top[0] + Math.cos(a) * 0.14, top[1] - 0.55, top[2] + Math.sin(a) * 0.14], [top[0] + Math.cos(a) * 0.44, top[1] - 0.06, top[2] + Math.sin(a) * 0.44]],
-        [0.11, 0.065],
-        0xcab59c,
+    if (b < propRoots) {
+      const px = bx * 0.72;
+      const pz = bz * 0.72;
+      tr.stalk(
+        [[px, by - 0.3, pz], [px + (r() - 0.5) * 0.28, by * 0.48, pz + (r() - 0.5) * 0.28], [px, -0.25, pz]],
+        [0.09, 0.065, 0.12],
+        trunkHex,
         4,
         0,
-        0.8,
+        1.2,
         0.4
       );
     }
-    for (let f = 0; f < 16; f++) {
-      const a = (f / 16) * TAU + (f % 2) * 0.12;
-      const tier = f % 3;
-      const petLen = tier === 0 ? 1.45 : tier === 1 ? 1.72 : 1.25;
-      const rise = tier === 0 ? 0.65 : tier === 1 ? -0.15 : 1.25;
-      const hx = top[0] + Math.cos(a) * petLen;
-      const hz = top[2] + Math.sin(a) * petLen;
-      const hy = top[1] + rise;
-      pTrunk.stalk([[top[0], top[1], top[2]], [hx, hy, hz]], [0.065, 0.032], 0x8f7a60, 4, 0, 0.8, 0.4);
-      for (let lf = -4; lf <= 4; lf++) {
-        const fanA = a + lf * 0.21;
-        const lLen = (tier === 1 ? 1.38 : 1.18) - Math.abs(lf) * 0.08;
-        pCrown.leaf(
-          hx,
-          hy,
-          hz,
-          fanA,
-          lLen,
-          0.095,
-          tier === 1 ? -0.58 : -0.12,
-          0.22 + (4 - Math.abs(lf)) * 0.025,
-          pickR(palmColors, r),
-          0.32,
-          "point",
-          r,
-          2
-        );
-      }
-    }
+    addBillowingCardCluster(cr, bx, by + 0.50 * flatRatio, bz, cardSize, cardsPerLimb, palette, r, {
+      flatRatio,
+      crownCenter,
+      bend: 0.26,
+    });
   }
 
-  // --- Archetype 4: Pipal / Assattha ---
-  const piTrunk = new MeshChunk("bark");
-  const piCrown = new MeshChunk("flora");
-  {
-    const r = makeRng(4211);
-    const pipalColors = [0x2e6426, 0x3b762d, 0x4c8a34, 0x629b3e, 0x9ab046];
-    piTrunk.flutedTrunk(
-      [[0, -0.45, 0], [0.06, 1.8, -0.04], [-0.04, 4.1, 0.05], [0.02, 5.9, 0]],
-      [1.06, 0.56, 0.44, 0.30],
-      0xeee8dc,
-      12,
-      0.09,
-      8,
-      0.7,
-      3.2,
-      0.42
-    );
-    addLocalButtresses(piTrunk, 6, 0.90, 1.95, 0.7);
-    for (let b = 0; b < 5; b++) {
-      const a = (b / 5) * TAU + r() * 0.3;
-      const dist = 2.7 + r() * 0.85;
-      const bx = Math.cos(a) * dist;
-      const bz = Math.sin(a) * dist;
-      const by = 6.9 + r() * 1.1;
-      piTrunk.flutedTrunk(
-        [[0, 4.6 + (b % 2) * 0.35, 0], [bx * 0.52, 6.0 + r() * 0.4, bz * 0.52], [bx, by, bz]],
-        [0.26, 0.16, 0.07],
-        0xeae2d4,
-        7,
-        0.04,
-        5,
-        b,
-        1.6,
-        0.4
-      );
-      for (let tw = 0; tw < 2; tw++) {
-        const ta = a + (tw === 0 ? -0.48 : 0.48);
-        const tx = bx + Math.cos(ta) * 1.15;
-        const tz = bz + Math.sin(ta) * 1.15;
-        const ty = by + 0.45 + r() * 0.5;
-        piTrunk.stalk([[bx, by, bz], [tx, ty, tz]], [0.07, 0.026], 0xe2d8c6, 4, 0, 1.0, 0.4);
-        for (let i = 0; i < 16; i++) {
-          const la = ta + i * 2.399;
-          const rr = Math.sqrt(i / 16) * 1.45;
-          piCrown.leaf(
-            tx + Math.cos(la) * rr * 0.72,
-            ty + (r() - 0.35) * 1.2,
-            tz + Math.sin(la) * rr * 0.72,
-            la,
-            0.58 + r() * 0.3,
-            0.29,
-            (r() - 0.35) * 0.36,
-            0.14,
-            pickR(pipalColors, r),
-            0.38,
-            "point",
-            r,
-            2
-          );
-        }
-      }
-    }
-    for (let i = 0; i < 28; i++) {
-      const la = i * 2.399;
-      const rr = Math.sqrt(i / 28) * 1.75;
-      piCrown.leaf(Math.cos(la) * rr, 8.2 + r() * 1.0, Math.sin(la) * rr, la, 0.64 + r() * 0.3, 0.30, 0.08 + r() * 0.3, 0.16, pickR(pipalColors, r), 0.40, "point", r, 2);
-    }
-  }
-
-  // --- Archetype 5: Flat-Topped Savanna Acacia ---
-  const aTrunk = new MeshChunk("bark");
-  const aCrown = new MeshChunk("flora");
-  {
-    const r = makeRng(5303);
-    const acColors = [0x5d7236, 0x6f8440, 0x7f9048, 0x4f632e];
-    aTrunk.flutedTrunk(
-      [[0, -0.45, 0], [0.18, 1.8, 0.08], [0.28, 3.6, 0.14]],
-      [0.62, 0.38, 0.28],
-      0x9b866e,
-      10,
-      0.07,
-      6,
-      0.2,
-      2.6,
-      0.42
-    );
-    addLocalButtresses(aTrunk, 5, 0.56, 1.25, 0.2);
-    for (let b = 0; b < 5; b++) {
-      const a = (b / 5) * TAU + r() * 0.25;
-      const dist = 3.1 + r() * 0.7;
-      const bx = 0.28 + Math.cos(a) * dist;
-      const bz = 0.14 + Math.sin(a) * dist;
-      const by = 5.6 + r() * 0.45;
-      aTrunk.stalk([[0.28, 3.4, 0.14], [bx * 0.58, 4.7, bz * 0.58], [bx, by, bz]], [0.20, 0.12, 0.055], 0x8d7860, 5, 0, 1.2, 0.4);
-      for (let i = 0; i < 24; i++) {
-        const la = a + i * 2.399;
-        const rr = Math.sqrt(i / 24) * 1.9;
-        aCrown.leaf(
-          bx + Math.cos(la) * rr,
-          by + (r() - 0.5) * 0.52,
-          bz + Math.sin(la) * rr,
-          la,
-          0.54 + r() * 0.24,
-          0.18,
-          (r() - 0.5) * 0.18,
-          0.08,
-          pickR(acColors, r),
-          0.28,
-          "point",
-          r,
-          2
-        );
-      }
-    }
-    for (let i = 0; i < 26; i++) {
-      const la = i * 2.399;
-      const rr = Math.sqrt(i / 26) * 2.2;
-      aCrown.leaf(0.28 + Math.cos(la) * rr, 6.0 + r() * 0.42, 0.14 + Math.sin(la) * rr, la, 0.56 + r() * 0.2, 0.18, 0.04, 0.08, pickR(acColors, r), 0.30, "point", r, 2);
-    }
-  }
-
-  // --- Archetype 6: Palasa / Flame of the Forest ---
-  const flTrunk = new MeshChunk("bark");
-  const flCrown = new MeshChunk("flora");
-  {
-    const r = makeRng(6421);
-    const flLeaf = [0x4c712e, 0x5c8034];
-    const flBloom = [0xe6491c, 0xf26b20, 0xfc8e2a];
-    flTrunk.flutedTrunk(
-      [[0, -0.45, 0], [-0.22, 1.9, 0.15], [0.16, 4.1, -0.10], [0.24, 5.8, 0.05]],
-      [0.68, 0.44, 0.32, 0.20],
-      0x9a8878,
-      10,
-      0.095,
-      6,
-      0.9,
-      2.6,
-      0.42
-    );
-    addLocalButtresses(flTrunk, 5, 0.60, 1.3, 0.9);
-    for (let b = 0; b < 5; b++) {
-      const a = (b / 5) * TAU + r() * 0.35;
-      const dist = 2.0 + r() * 0.85;
-      const bx = 0.2 + Math.cos(a) * dist;
-      const bz = Math.sin(a) * dist;
-      const by = 6.6 + r() * 1.4;
-      flTrunk.stalk([[0.18, 4.6 + (b % 2) * 0.5, 0], [bx, by, bz]], [0.18, 0.06], 0x8e7c6c, 5, 0, 1.2, 0.4);
-      for (let i = 0; i < 18; i++) {
-        const la = a + i * 2.399;
-        const rr = Math.sqrt(i / 18) * 1.4;
-        const isBloom = i % 3 !== 0;
-        flCrown.leaf(
-          bx + Math.cos(la) * rr * 0.72,
-          by + (r() - 0.35) * 1.15,
-          bz + Math.sin(la) * rr * 0.72,
-          la,
-          isBloom ? 0.42 + r() * 0.18 : 0.55 + r() * 0.2,
-          isBloom ? 0.22 : 0.25,
-          (r() - 0.3) * 0.35,
-          0.12,
-          isBloom ? pickR(flBloom, r) : pickR(flLeaf, r),
-          0.26,
-          isBloom ? "petal" : "round",
-          r,
-          2
-        );
-      }
-    }
+  if (topCards > 0) {
+    addBillowingCardCluster(cr, 0, topY, 0, cardSize * 1.12, topCards, palette, r, {
+      flatRatio,
+      crownCenter,
+      bend: 0.28,
+    });
   }
 
   return {
-    sala: { trunkGeo: sTrunk.buildGeometry(), crownGeo: sCrown.buildGeometry() },
-    banyan: { trunkGeo: bTrunk.buildGeometry(), crownGeo: bCrown.buildGeometry() },
-    palmyra: { trunkGeo: pTrunk.buildGeometry(), crownGeo: pCrown.buildGeometry() },
-    pipal: { trunkGeo: piTrunk.buildGeometry(), crownGeo: piCrown.buildGeometry() },
-    acacia: { trunkGeo: aTrunk.buildGeometry(), crownGeo: aCrown.buildGeometry() },
-    palasa: { trunkGeo: flTrunk.buildGeometry(), crownGeo: flCrown.buildGeometry() },
+    trunkGeo: tr.buildGeometry(),
+    crownGeo: applySphericalCrownNormals(cr.buildGeometry(), crownCenterY),
+    cardKind,
+  };
+}
+
+function buildPalmyraArchetype(seed, fanCount, trunkSegs) {
+  const r = makeRng(seed);
+  const tr = new MeshChunk("bark");
+  const cr = new MeshChunk("flora");
+  const palmPalette = [0xd8ecc0, 0xe8f4cc, 0xc8e0b2, 0xf0f8d8];
+
+  tr.stalk(
+    [[0, -0.45, 0], [0.18, 4.2, 0.08], [0.06, 8.2, -0.05], [0.04, 11.4, 0]],
+    [0.52, 0.32, 0.24, 0.18],
+    0xcfb89c,
+    trunkSegs,
+    0,
+    1.6,
+    0.45
+  );
+  for (let i = 0; i < fanCount; i++) {
+    const a = (i / fanCount) * TAU + (r() - 0.5) * 0.18;
+    const tierPitch = i % 2 === 0 ? 0.62 : 1.08;
+    const ox = 0.04 + Math.cos(a) * 1.45;
+    const oz = Math.sin(a) * 1.45;
+    const oy = 11.45 + (i % 2 === 0 ? 0.65 : -0.15);
+    cr.addFoliageCard(ox, oy, oz, 3.0, 3.2, a + Math.PI * 0.5, tierPitch, (r() - 0.5) * 0.2, pickR(palmPalette, r), 0.90 + (i % 2) * 0.14, 0.22);
+  }
+  return {
+    trunkGeo: tr.buildGeometry(),
+    crownGeo: applySphericalCrownNormals(cr.buildGeometry(), 11.2, 0.5),
+    cardKind: "palmyra",
+  };
+}
+
+/**
+ * Near perimeter ring (100-148 m, shadow-casting on Medium/High):
+ * branched fluted trunks + species-matched alpha-cutout painted leaf-sprig cards (~140-185 tris/tree).
+ */
+export function buildDistantArchetypeGeometries() {
+  const salaTint = [0x86b466, 0x9ac476, 0xacd484, 0xbce094];
+  const banyanTint = [0x76a25c, 0x88b46a, 0x9cc478, 0xaed286];
+  const pipalTint = [0x88b866, 0x9cc876, 0xb4da86, 0xc8e498];
+  const acTint = [0x9ab268, 0xaec476, 0xc0d484];
+  const palasaTint = [0xf6f2ec, 0xffece0, 0xffe4d2];
+
+  return {
+    sala: buildBroadleafArchetype({
+      seed: 1041,
+      trunkPts: [[0, -0.45, 0], [0.06, 2.4, 0.04], [-0.04, 5.8, -0.05], [0.08, 8.6, 0.02]],
+      trunkRadii: [0.84, 0.45, 0.34, 0.20],
+      trunkHex: 0xf0deca,
+      buttressCount: 5,
+      limbCount: 5,
+      limbStartY: 6.2,
+      limbDist: 2.35,
+      limbY: 9.2,
+      limbR: 0.22,
+      cardsPerLimb: 3,
+      cardSize: 3.5,
+      topCards: 4,
+      topY: 11.0,
+      palette: salaTint,
+      crownCenterY: 9.2,
+      cardKind: "sala",
+    }),
+    banyan: buildBroadleafArchetype({
+      seed: 2083,
+      trunkPts: [[0, -0.45, 0], [0.05, 1.8, -0.05], [-0.04, 3.8, 0.04], [0, 5.6, 0]],
+      trunkRadii: [1.10, 0.58, 0.46, 0.32],
+      trunkHex: 0xeedcc4,
+      buttressCount: 5,
+      limbCount: 5,
+      limbStartY: 4.3,
+      limbDist: 3.1,
+      limbY: 6.8,
+      limbR: 0.28,
+      cardsPerLimb: 3,
+      cardSize: 4.1,
+      topCards: 4,
+      topY: 8.5,
+      palette: banyanTint,
+      propRoots: 3,
+      flatRatio: 0.86,
+      crownCenterY: 6.9,
+      cardKind: "broadleaf",
+    }),
+    palmyra: buildPalmyraArchetype(3119, 10, 7),
+    pipal: buildBroadleafArchetype({
+      seed: 4211,
+      trunkPts: [[0, -0.45, 0], [-0.05, 2.2, 0.04], [0.05, 4.8, -0.04], [0, 6.8, 0]],
+      trunkRadii: [0.92, 0.52, 0.38, 0.24],
+      trunkHex: 0xdad0c2,
+      buttressCount: 4,
+      limbCount: 5,
+      limbStartY: 5.0,
+      limbDist: 2.8,
+      limbY: 8.2,
+      limbR: 0.24,
+      cardsPerLimb: 3,
+      cardSize: 3.9,
+      topCards: 4,
+      topY: 10.2,
+      palette: pipalTint,
+      crownCenterY: 8.4,
+      cardKind: "pipal",
+    }),
+    acacia: buildBroadleafArchetype({
+      seed: 5309,
+      trunkPts: [[0, -0.45, 0], [0.14, 2.2, 0.06], [0.22, 4.6, 0.04]],
+      trunkRadii: [0.58, 0.34, 0.20],
+      trunkHex: 0x9f8b76,
+      buttressCount: 3,
+      limbCount: 5,
+      limbStartY: 4.0,
+      limbDist: 3.4,
+      limbY: 5.7,
+      limbR: 0.16,
+      cardsPerLimb: 3,
+      cardSize: 3.6,
+      topCards: 3,
+      topY: 6.3,
+      palette: acTint,
+      flatRatio: 0.54,
+      crownCenterY: 5.6,
+      cardKind: "pinnate",
+    }),
+    palasa: buildBroadleafArchetype({
+      seed: 6421,
+      trunkPts: [[0, -0.45, 0], [-0.20, 1.9, 0.14], [0.14, 4.2, -0.08], [0.22, 5.8, 0.05]],
+      trunkRadii: [0.66, 0.42, 0.30, 0.19],
+      trunkHex: 0x9a8878,
+      buttressCount: 4,
+      limbCount: 4,
+      limbStartY: 4.6,
+      limbDist: 2.2,
+      limbY: 6.8,
+      limbR: 0.18,
+      cardsPerLimb: 3,
+      cardSize: 3.3,
+      topCards: 3,
+      topY: 7.9,
+      palette: palasaTint,
+      crownCenterY: 6.9,
+      cardKind: "palasa",
+    }),
+  };
+}
+
+/**
+ * Far horizon ring (148-335 m, AND near ring on Low quality):
+ * lightweight forked trunks + crossed alpha-cutout leaf-sprig cards (~65-95 tris/tree).
+ */
+export function buildFarPerimeterArchetypeGeometries() {
+  const salaTint = [0x86b466, 0x9ac476, 0xacd484];
+  const banyanTint = [0x76a25c, 0x88b46a, 0x9cc478];
+  const pipalTint = [0x88b866, 0xa0c87a, 0xb4d888];
+  const acTint = [0x9ab268, 0xb2c67a];
+  const palasaTint = [0xf6f2ec, 0xffece0];
+
+  return {
+    sala: buildBroadleafArchetype({
+      seed: 1041,
+      trunkPts: [[0, -0.45, 0], [0.04, 4.2, 0.02], [0.02, 8.6, 0]],
+      trunkRadii: [0.78, 0.40, 0.22],
+      trunkHex: 0xebd6bc,
+      buttressCount: 0,
+      limbCount: 3,
+      limbStartY: 6.2,
+      limbDist: 2.1,
+      limbY: 9.0,
+      limbR: 0.20,
+      cardsPerLimb: 2,
+      cardSize: 4.2,
+      topCards: 3,
+      topY: 10.9,
+      palette: salaTint,
+      trunkSegs: 6,
+      crownCenterY: 9.2,
+      cardKind: "sala",
+    }),
+    banyan: buildBroadleafArchetype({
+      seed: 2083,
+      trunkPts: [[0, -0.45, 0], [0, 3.0, 0], [0, 5.5, 0]],
+      trunkRadii: [1.02, 0.54, 0.34],
+      trunkHex: 0xead4ba,
+      buttressCount: 0,
+      limbCount: 3,
+      limbStartY: 4.2,
+      limbDist: 2.8,
+      limbY: 6.6,
+      limbR: 0.26,
+      cardsPerLimb: 2,
+      cardSize: 4.9,
+      topCards: 3,
+      topY: 8.1,
+      palette: banyanTint,
+      flatRatio: 0.85,
+      trunkSegs: 6,
+      crownCenterY: 6.8,
+      cardKind: "broadleaf",
+    }),
+    palmyra: buildPalmyraArchetype(3119, 7, 5),
+    pipal: buildBroadleafArchetype({
+      seed: 4211,
+      trunkPts: [[0, -0.45, 0], [0, 3.4, 0], [0, 6.6, 0]],
+      trunkRadii: [0.86, 0.46, 0.26],
+      trunkHex: 0xdad0c2,
+      buttressCount: 0,
+      limbCount: 3,
+      limbStartY: 4.8,
+      limbDist: 2.5,
+      limbY: 8.0,
+      limbR: 0.22,
+      cardsPerLimb: 2,
+      cardSize: 4.5,
+      topCards: 3,
+      topY: 9.8,
+      palette: pipalTint,
+      trunkSegs: 6,
+      crownCenterY: 8.2,
+      cardKind: "pipal",
+    }),
+    acacia: buildBroadleafArchetype({
+      seed: 5309,
+      trunkPts: [[0, -0.45, 0], [0.16, 4.5, 0.04]],
+      trunkRadii: [0.54, 0.24],
+      trunkHex: 0x9f8b76,
+      buttressCount: 0,
+      limbCount: 3,
+      limbStartY: 3.9,
+      limbDist: 3.1,
+      limbY: 5.6,
+      limbR: 0.15,
+      cardsPerLimb: 2,
+      cardSize: 4.3,
+      topCards: 2,
+      topY: 6.1,
+      palette: acTint,
+      flatRatio: 0.54,
+      trunkSegs: 5,
+      crownCenterY: 5.5,
+      cardKind: "pinnate",
+    }),
+    palasa: buildBroadleafArchetype({
+      seed: 6421,
+      trunkPts: [[0, -0.45, 0], [0.14, 3.1, -0.05], [0.20, 5.7, 0.04]],
+      trunkRadii: [0.62, 0.34, 0.20],
+      trunkHex: 0x9a8878,
+      buttressCount: 0,
+      limbCount: 3,
+      limbStartY: 4.6,
+      limbDist: 2.1,
+      limbY: 6.8,
+      limbR: 0.17,
+      cardsPerLimb: 2,
+      cardSize: 3.9,
+      topCards: 2,
+      topY: 7.8,
+      palette: palasaTint,
+      trunkSegs: 5,
+      crownCenterY: 6.8,
+      cardKind: "palasa",
+    }),
   };
 }

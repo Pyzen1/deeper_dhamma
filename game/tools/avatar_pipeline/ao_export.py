@@ -390,12 +390,12 @@ def build_character(cfg: dict, mh_base: dict[str, Any], cache_dir: Path, out_dir
 
         enforce_bvh_clearance(
             grid_v, monk_upper_bvh, 26, n_y_tot,
-            min_clear=0.0065, top_down_x_min=0.04, top_down_y_min=float(sh_l[1]) - 0.03, top_down_ray_y=neck_y + 0.06,
+            min_clear=0.0085, top_down_x_min=0.04, top_down_y_min=float(sh_l[1]) - 0.03, top_down_ray_y=neck_y + 0.06,
         )
         smooth_grid_rows(grid_v, 28, n_y_tot - 1, iters=2, alpha=0.40)
         enforce_bvh_clearance(
             grid_v, monk_upper_bvh, 26, n_y_tot,
-            min_clear=0.0065, top_down_x_min=0.04, top_down_y_min=float(sh_l[1]) - 0.03, top_down_ray_y=neck_y + 0.06,
+            min_clear=0.0085, top_down_x_min=0.04, top_down_y_min=float(sh_l[1]) - 0.03, top_down_ray_y=neck_y + 0.06,
         )
 
         out_v, out_t = grid_to_mesh(grid_v)
@@ -589,35 +589,38 @@ def build_character(cfg: dict, mh_base: dict[str, Any], cache_dir: Path, out_dir
         parts.append(("inner_collar", col_v, col_t, 3))
         _assign("inner_collar", col_v, col_t, mask_right_arm=True, mask_left_arm=True)
 
-    # 4. Cull hidden interior body faces
+    # 4. Cull hidden interior body faces (generous overlap margins prevent edge holes!)
     keep_vert = np.zeros(posed_all.shape[0], dtype=bool)
     for vi in body_v_idx:
         p = posed_all[vi]
-        if is_monk and p[0] < 0.064:
-            if p[1] >= neck_y - 0.012:
-                keep_vert[vi] = True
-                continue
-            if (mh_weights[vi, BONE_IDX["upper_arm_R"]] + mh_weights[vi, BONE_IDX["forearm_R"]] + mh_weights[vi, BONE_IDX["clavicle_R"]]) > 0.12:
+        if is_monk:
+            if (
+                mh_weights[vi, BONE_IDX["upper_arm_R"]]
+                + mh_weights[vi, BONE_IDX["forearm_R"]]
+                + mh_weights[vi, BONE_IDX["hand_R"]]
+                + mh_weights[vi, BONE_IDX["clavicle_R"]]
+            ) > 0.05:
                 keep_vert[vi] = True
                 continue
             th = math.atan2(float(p[0]), float(p[2]) - cz_at(float(p[1])))
-            if p[1] >= monk_ekamsa_y(th) - 0.025:
+            if p[1] >= monk_ekamsa_y(th) - 0.065 and p[0] < 0.145:
                 keep_vert[vi] = True
                 continue
-        if p[1] >= neck_y - 0.012:
-            if math.hypot(float(p[0]), float(p[2]) - cz_at(neck_y)) < 0.080 or p[1] >= head_y - 0.055:
-                keep_vert[vi] = True
-        elif p[1] <= (0.172 if is_monk else 0.162):
+        if p[1] >= head_y - 0.055 or (
+            p[1] >= neck_y - 0.055 and math.hypot(float(p[0]), float(p[2]) - cz_at(neck_y)) < 0.115
+        ):
+            keep_vert[vi] = True
+        elif p[1] <= (0.195 if is_monk else 0.185):
             keep_vert[vi] = True
         elif (
-            mh_weights[vi, BONE_IDX["hand_L"]] > 0.10
-            or mh_weights[vi, BONE_IDX["hand_R"]] > 0.10
-            or (mh_weights[vi, BONE_IDX["forearm_L"]] > 0.35 and p[1] <= float(wr_l[1]) + 0.085)
-            or (mh_weights[vi, BONE_IDX["forearm_R"]] > 0.35 and p[1] <= float(wr_r[1]) + 0.085)
+            mh_weights[vi, BONE_IDX["hand_L"]] > 0.05
+            or mh_weights[vi, BONE_IDX["hand_R"]] > 0.05
+            or (mh_weights[vi, BONE_IDX["forearm_L"]] > 0.25 and p[1] <= float(wr_l[1]) + 0.11)
+            or (mh_weights[vi, BONE_IDX["forearm_R"]] > 0.25 and p[1] <= float(wr_r[1]) + 0.11)
         ):
             keep_vert[vi] = True
 
-    kept_body_tris = body_tris_raw[np.all(keep_vert[body_tris_raw], axis=1)]
+    kept_body_tris = body_tris_raw[np.any(keep_vert[body_tris_raw], axis=1)]
     used_bv = np.unique(kept_body_tris.reshape(-1))
     b_remap = {int(old): i for i, old in enumerate(used_bv)}
     b_pos = posed_all[used_bv]

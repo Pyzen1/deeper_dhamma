@@ -4,7 +4,7 @@
  *   - Horizon-matched gradient sky dome shader (radius 720)
  *   - Linear distance fog fading seamlessly before the 760x760 terrain edge
  *   - Direct sculpted terrain raycasting
- *   - Dual camera profiles: "isometric" (default) + "third_person" (follow)
+ *   - Dual camera profiles: "third_person" (follow, default) + "isometric"
  */
 import * as THREE from "three";
 import {
@@ -17,9 +17,10 @@ import {
   MINIMAP_HEIGHT,
 } from "./world_bounds.js";
 
-export const MIN_CAMERA_PITCH = THREE.MathUtils.degToRad(-5); // -5 deg low upward-looking orbit limit
+export const MIN_CAMERA_PITCH = THREE.MathUtils.degToRad(-22); // -22 deg low upward-looking orbit limit
 export const MAX_CAMERA_PITCH = THREE.MathUtils.degToRad(85); // 85 deg near-overhead top limit
-export const DEFAULT_FOLLOW_PITCH = Math.atan2(3.2, 17.7); // ~10.2 deg default Follow mode elevation
+export const DEFAULT_FOLLOW_PITCH = 0; // 0 deg level horizontal Follow mode view
+export const DEFAULT_FOLLOW_DISTANCE = Number((13.5 / 1.75).toFixed(2)); // 7.71 m (+75% default zoom vs 13.5 m)
 export const DEFAULT_ISO_PITCH = Math.atan2(0.66, 0.88); // ~36.9 deg default isometric angle
 
 export class GameRenderer {
@@ -27,22 +28,28 @@ export class GameRenderer {
    * @param {HTMLCanvasElement} canvas
    * @param {"isometric"|"third_person"} initialCameraMode
    */
-  constructor(canvas, initialCameraMode = "isometric") {
+  constructor(canvas, initialCameraMode = "third_person") {
     this.canvas = canvas;
     this.cameraMode = initialCameraMode;
     this.cameraYaw = 0.52;
     this.cameraPitch = initialCameraMode === "third_person" ? DEFAULT_FOLLOW_PITCH : DEFAULT_ISO_PITCH;
     this.isoDistance = 34;
-    this.followDistance = 13.5;
+    this.followDistance = DEFAULT_FOLLOW_DISTANCE;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color("#e8d4b2");
     this.scene.fog = new THREE.Fog("#e8d4b2", 95, 295);
 
-    this.camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.08, 860);
+    this.camera = new THREE.PerspectiveCamera(
+      initialCameraMode === "third_person" ? 48 : 34,
+      window.innerWidth / window.innerHeight,
+      0.08,
+      860
+    );
 
+    this._maxDpr = 2.0;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._maxDpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -282,11 +289,29 @@ export class GameRenderer {
     if (typeof profile.fogFar === "number") this._fogFar = profile.fogFar;
   }
 
+  applyQuality(profile) {
+    if (!profile) return;
+    this._maxDpr = profile.maxDpr ?? 2.0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._maxDpr));
+    this.resize();
+    const sSize = profile.shadowSize ?? 2048;
+    if (this.sunLight.shadow.mapSize.x !== sSize || this.sunLight.shadow.mapSize.y !== sSize) {
+      this.sunLight.shadow.mapSize.set(sSize, sSize);
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+    this.renderer.shadowMap.type = profile.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._maxDpr));
     this.renderer.setSize(w, h);
   }
 
@@ -313,7 +338,11 @@ export class GameRenderer {
    * @param {number} deltaYaw
    * @param {number} [deltaPitch=0]
    */
-  orbit(deltaYaw, deltaPitch = 0) {
+  orbit(deltaYaw, deltaPitch = 0, { centerOnAvatar = false } = {}) {
+    if (centerOnAvatar) {
+      this.cameraFocus = null;
+      this._snapNextFrame = true;
+    }
     if (deltaYaw !== 0) {
       this._targetYaw = null;
       this.cameraYaw += deltaYaw;
@@ -475,21 +504,23 @@ export class GameRenderer {
       }
     }
 
-    // Clamp camera center so the white view box and the actual 3D camera stop together
-    const rawX = this.cameraFocus ? this.cameraFocus.x : targetPos.x;
-    const rawZ = this.cameraFocus ? this.cameraFocus.z : targetPos.z;
-    const clamped = this._clampCameraCenter(rawX, rawZ);
+    // Clamp camera center only during free pan; when following/orbiting avatar, stay strictly centered on avatar
+    let cx = targetPos.x;
+    let cz = targetPos.z;
     if (this.cameraFocus) {
+      const clamped = this._clampCameraCenter(this.cameraFocus.x, this.cameraFocus.z);
       this.cameraFocus.x = clamped.x;
       this.cameraFocus.z = clamped.z;
+      cx = clamped.x;
+      cz = clamped.z;
     }
-    const cx = clamped.x;
-    const cz = clamped.z;
     const focusY = this.cameraFocus
       ? (this.getTerrainHeight ? this.getTerrainHeight(cx, cz) : targetPos.y)
       : targetPos.y;
     const isoCloseT = Math.max(0, Math.min(1, (8 - this.isoDistance) / 7.8));
-    const lookY = this.cameraFocus ? focusY + 1.4 : focusY + 1.4 + isoCloseT * 0.16;
+    const lookY = this.cameraMode === "third_person"
+      ? focusY + 1.48
+      : (this.cameraFocus ? focusY + 1.4 : focusY + 1.4 + isoCloseT * 0.16);
     const desiredLook = this._desiredLook.set(cx, lookY, cz);
     const desiredPos = this._desiredPos;
 
@@ -503,22 +534,13 @@ export class GameRenderer {
         cz + Math.cos(this.cameraYaw) * cosP * r
       );
     } else {
-      const fwdX = -Math.sin(this.cameraYaw);
-      const fwdZ = -Math.cos(this.cameraYaw);
-      const followFarT = Math.max(0, Math.min(1, (this.followDistance - 0.8) / 5.2));
-      const fwdOff = 4.2 * followFarT;
-      desiredLook.set(
-        cx + fwdX * fwdOff,
-        focusY + 1.56 + 0.44 * followFarT,
-        cz + fwdZ * fwdOff
-      );
-      const r = Math.hypot(this.followDistance + fwdOff, 3.2 * followFarT);
+      const r = this.followDistance;
       const cosP = Math.cos(this.cameraPitch);
       const sinP = Math.sin(this.cameraPitch);
       desiredPos.set(
-        desiredLook.x - fwdX * cosP * r,
-        desiredLook.y + sinP * r,
-        desiredLook.z - fwdZ * cosP * r
+        cx + Math.sin(this.cameraYaw) * cosP * r,
+        lookY + sinP * r,
+        cz + Math.cos(this.cameraYaw) * cosP * r
       );
     }
     if (this.getTerrainHeight) {

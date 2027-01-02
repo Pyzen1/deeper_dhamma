@@ -403,9 +403,10 @@ def build_structured_sanghati(
             u = iu / float(n_u - 1)
             q_x = lerp(x_lo, x_hi, u)
             orig = Vector((q_x, q_y, q_z))
-            aim = Vector((q_x * 0.18, min(q_y - 0.04, target_y) if (0.28 < v < 0.72) else q_y, cz_ref))
-            if 0.28 < v < 0.72:
-                aim = Vector((q_x * 0.45, target_y, cz_ref))
+            top_w = smoothstep(0.16, 0.42, v) * smoothstep(0.84, 0.58, v)
+            aim_x = lerp(q_x * 0.22, q_x * 0.48, top_w)
+            aim_y = lerp(q_y, min(q_y - 0.04, target_y), top_w)
+            aim = Vector((aim_x, aim_y, cz_ref))
             ray_d = aim - orig
             hit = (None, None, None, None)
             if ray_d.length > 1e-5:
@@ -427,12 +428,13 @@ def build_structured_sanghati(
             grid[iv, iu] = (hp.x, hp.y, hp.z)
             hit_nrms[iv, iu] = (hn.x, hn.y, hn.z)
 
-    nxt = grid.copy()
-    for iv in range(1, n_v - 1):
-        for iu in range(1, n_u - 1):
-            avg = (grid[iv - 1, iu] + grid[iv + 1, iu] + grid[iv, iu - 1] + grid[iv, iu + 1]) * 0.25
-            nxt[iv, iu] = grid[iv, iu] * 0.65 + avg * 0.35
-    grid = nxt
+    for _ in range(3):
+        nxt = grid.copy()
+        for iv in range(1, n_v - 1):
+            for iu in range(1, n_u - 1):
+                avg = (grid[iv - 1, iu] + grid[iv + 1, iu] + grid[iv, iu - 1] + grid[iv, iu + 1]) * 0.25
+                nxt[iv, iu] = grid[iv, iu] * 0.65 + avg * 0.35
+        grid = nxt
 
     tris = []
     for iv in range(n_v - 1):
@@ -456,8 +458,21 @@ def build_structured_sanghati(
         end_fade = smoothstep(0.0, 0.07, v) * smoothstep(1.0, 0.93, v)
         for iu in range(n_u):
             u = iu / float(n_u - 1)
-            offsets[iv, iu] = 0.0060 + 0.0014 * math.sin(u * math.pi * 4.0) * (0.45 + 0.55 * end_fade)
+            offsets[iv, iu] = 0.0064 + 0.0014 * math.sin(u * math.pi * 4.0) * (0.45 + 0.55 * end_fade)
     ov = base_v + sn * offsets.reshape(-1, 1)
+
+    # Enforce >= 0.0062 m clearance against outer_robe so smoothed sash never clips
+    for i in range(ov.shape[0]):
+        p_vec = Vector((float(ov[i, 0]), float(ov[i, 1]), float(ov[i, 2])))
+        hit_loc, hit_n, _idx, _hit_d = outer_bvh.find_nearest(p_vec, 0.08)
+        if hit_loc is not None and hit_n is not None and hit_n.length > 1e-6:
+            hn = hit_n.normalized()
+            signed_d = (p_vec - hit_loc).dot(hn)
+            if signed_d < 0.0062:
+                p_vec = hit_loc + hn * 0.0062
+                ov[i, 0] = p_vec.x
+                ov[i, 1] = p_vec.y
+                ov[i, 2] = p_vec.z
 
     ply_thick = 0.0045
     nv = ov.shape[0]

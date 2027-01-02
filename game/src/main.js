@@ -5,12 +5,19 @@
  */
 import * as THREE from "three";
 import { GameController } from "./engine/controller.js";
-import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/renderer.js";
+import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH, DEFAULT_FOLLOW_DISTANCE } from "./engine/renderer.js";
 import { buildWorldTerrain } from "./engine/terrain/index.js";
 import { Minimap, renderCompass, renderPitchDial } from "./engine/minimap.js";
 import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar/index.js";
 import { createWalker } from "./engine/walker.js";
 import { createTerrainHud } from "./ui/hud.js";
+import {
+  detectHardwareQuality,
+  loadQualityPreference,
+  saveQualityPreference,
+  resolveQuality,
+  normalizeQualityMode,
+} from "./engine/quality.js";
 import {
   TERRAIN_ARCHETYPES,
   FLAGSHIP_BIOME_STOPS,
@@ -33,7 +40,13 @@ function boot() {
   const qPostureRaw = (params.get("posture") || "").toLowerCase();
   const initialPosture = POSTURE_LIST.some((p) => p.id === qPostureRaw) ? qPostureRaw : "stand";
 
-  const renderer = new GameRenderer(canvas, "isometric");
+  const renderer = new GameRenderer(canvas, "third_person");
+  const detectedQuality = detectHardwareQuality(renderer.renderer.getContext());
+  const qQualityRaw = params.get("quality");
+  const initialQualityMode = qQualityRaw ? normalizeQualityMode(qQualityRaw) : loadQualityPreference();
+  let qualityState = resolveQuality(initialQualityMode, detectedQuality);
+  renderer.applyQuality(qualityState.profile);
+
   const avatar = createMonasticAvatar({ role: initialRole, posture: initialPosture });
   avatar.group.rotation.y = Math.PI * 0.5;
   renderer.scene.add(avatar.group);
@@ -95,11 +108,40 @@ function boot() {
     },
     onToggleRole: toggleRole,
     onToggleCamera: toggleCamera,
-    onJumpLandmark: (zObj) => jumpTo(zObj.x, zObj.z, { cameraYaw: zObj.yaw, distance: zObj.dist }),
+    onJumpLandmark: (zObj) =>
+      jumpTo(zObj.x, zObj.z, {
+        cameraYaw: zObj.yaw,
+        distance: renderer.cameraMode === "isometric" ? zObj.dist : undefined,
+      }),
+    qualityState,
+    onSelectQuality: (mode) => setQuality(mode, true),
   });
+
+  function setQuality(mode, persist = true) {
+    const chosen = persist ? saveQualityPreference(mode) : normalizeQualityMode(mode);
+    qualityState = resolveQuality(chosen, detectedQuality);
+    hud.setQualityMode(qualityState.mode);
+    renderer.applyQuality(qualityState.profile);
+    if (activeRecipe) {
+      const p = avatar.group.position;
+      const savedOpts = {
+        x: p.x,
+        z: p.z,
+        cameraMode: renderer.cameraMode,
+        distance: renderer.cameraMode === "isometric" ? renderer.isoDistance : renderer.followDistance,
+        cameraYaw: renderer.cameraYaw,
+        cameraPitch: renderer.cameraPitch,
+        timeOfDay,
+        facingYaw: avatar.group.rotation.y,
+      };
+      mountRecipe(activeRecipe, savedOpts);
+    }
+    return { mode: qualityState.mode, effective: qualityState.profile.id, detected: qualityState.detectedId };
+  }
 
   let timeOfDay = hud.getInitialTimeOfDay();
   hud.setRoleLabel(avatar.getLabel());
+  hud.setCameraLabel(renderer.cameraMode);
   syncAvatarHud();
 
   const minimap = new Minimap(minimapCanvas, {
@@ -118,7 +160,7 @@ function boot() {
       marker.position.set(x, world.getTerrainHeight(x, z) + 0.07, z);
       marker.material.opacity = 0.78;
     },
-    onOrbit: (dYaw, dPitch = 0) => renderer.orbit(dYaw, dPitch),
+    onOrbit: (dYaw, dPitch = 0, centerOnAvatar = false) => renderer.orbit(dYaw, dPitch, { centerOnAvatar }),
     onPan: (dx, dy) => renderer.panScreen(dx, dy),
     onZoom: (d) => renderer.zoom(d),
     onToggleCamera: toggleCamera,
@@ -149,7 +191,7 @@ function boot() {
   function mountRecipe(recipe, cameraOpts = {}) {
     if (world) world.dispose();
     activeRecipe = recipe;
-    world = buildWorldTerrain(renderer.scene, recipe);
+    world = buildWorldTerrain(renderer.scene, recipe, qualityState.profile);
     renderer.setTerrainMesh(world.terrainMesh);
     renderer.setTerrainHeightFn(world.getTerrainHeight);
     renderer.setAtmosphereProfile(recipe.atmosphere);
@@ -158,12 +200,15 @@ function boot() {
     minimap.bake(world.minimapData);
 
     const z0 = (recipe.zones && recipe.zones[0]) || { x: -12, z: -6, yaw: 0.62, dist: 38 };
+    const targetMode = cameraOpts.cameraMode ?? renderer.cameraMode;
+    const targetDist =
+      cameraOpts.distance ?? (targetMode === "isometric" ? (z0.dist ?? 38) : DEFAULT_FOLLOW_DISTANCE);
     jumpTo(
       cameraOpts.x ?? z0.x,
       cameraOpts.z ?? z0.z,
       {
-        cameraMode: cameraOpts.cameraMode ?? "isometric",
-        distance: cameraOpts.distance ?? z0.dist ?? 38,
+        cameraMode: targetMode,
+        distance: targetDist,
         cameraYaw: cameraOpts.cameraYaw ?? z0.yaw ?? 0.62,
         cameraPitch: cameraOpts.cameraPitch,
         timeOfDay: cameraOpts.timeOfDay ?? timeOfDay,
@@ -208,6 +253,7 @@ function boot() {
         cameraYaw: Number(renderer.cameraYaw.toFixed(3)),
         cameraPitchDeg: Number(THREE.MathUtils.radToDeg(renderer.cameraPitch).toFixed(1)),
         isoDistance: Number(renderer.isoDistance.toFixed(1)),
+        followDistance: Number(renderer.followDistance.toFixed(2)),
         cameraFocus: renderer.cameraFocus
           ? { x: Number(renderer.cameraFocus.x.toFixed(2)), z: Number(renderer.cameraFocus.z.toFixed(2)) }
           : null,
@@ -220,10 +266,19 @@ function boot() {
         canvasHeight: canvas.height,
       };
     },
+    getQuality: () => ({
+      mode: qualityState.mode,
+      effective: qualityState.profile.id,
+      detected: qualityState.detectedId,
+    }),
+    setQuality: (mode) => setQuality(mode, false),
     getRendererInfo: () => ({
       geometries: renderer.renderer.info.memory.geometries,
       textures: renderer.renderer.info.memory.textures,
+      triangles: renderer.renderer.info.render.triangles,
+      calls: renderer.renderer.info.render.calls,
     }),
+    getFaunaPositions: () => (world && world.getFaunaPositions ? world.getFaunaPositions() : {}),
   };
 
   // Honor URL query deep-links (?location=uruvela | ?stop=10 | ?role=nun)

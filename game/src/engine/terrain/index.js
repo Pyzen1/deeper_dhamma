@@ -20,14 +20,18 @@ import {
 import {
   buildBotanicalWorld,
   buildDistantArchetypeGeometries,
+  buildFarPerimeterArchetypeGeometries,
+  CARD_KINDS,
+  createFoliageCardTextures,
   SPECIES_HEIGHT_RANGES,
   treeHeightForSpecies,
   treeTraits,
   pickWeightedSpecies,
 } from "../flora/index.js";
 import { buildGeologyWorld } from "../geology_builder.js";
-import { buildFaunaWorld } from "../fauna_builder.js";
+import { buildFaunaWorld, createFaunaTextures } from "../fauna/index.js";
 import { planSettlementLayout, buildArchitectureWorld } from "../architecture/index.js";
+import { buildCityHorizonArchetypes, mountCityHorizon } from "../architecture/city_horizon.js";
 import { getStopRecipe } from "../../data/walk_path_recipes.js";
 import { createTerrainField } from "./terrain_field.js";
 import { TrailField } from "./trail_field.js";
@@ -112,8 +116,12 @@ function getSharedTerrainAssets() {
     };
   }
   const noiseTex = createNoiseForestTexture(mulberry32(918273));
+  const foliageCardTextures = createFoliageCardTextures();
+  const faunaTextures = createFaunaTextures();
   const archetypes = buildDistantArchetypeGeometries();
-  _sharedAssets = { pairs, noiseTex, archetypes };
+  const farArchetypes = buildFarPerimeterArchetypeGeometries();
+  const horizonArchetypes = buildCityHorizonArchetypes();
+  _sharedAssets = { pairs, noiseTex, foliageCardTextures, faunaTextures, archetypes, farArchetypes, horizonArchetypes };
   return _sharedAssets;
 }
 
@@ -121,9 +129,9 @@ function getSharedTerrainAssets() {
  * Builds a complete disposable 760x760 terrain world from a Walk Path TerrainRecipe.
  * Defaults to Savatthi stop #41 if no recipe is passed.
  */
-export function buildWorldTerrain(scene, recipeInput = null) {
+export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = null) {
   const recipe = recipeInput || getStopRecipe("savatthi");
-  const { pairs, noiseTex, archetypes } = getSharedTerrainAssets();
+  const { pairs, noiseTex, foliageCardTextures, faunaTextures, archetypes, farArchetypes, horizonArchetypes } = getSharedTerrainAssets();
   const rand = mulberry32(recipe.seed || 20261231);
   const terrainField = createTerrainField(recipe);
   const trailField = new TrailField(recipe, terrainField);
@@ -200,6 +208,30 @@ export function buildWorldTerrain(scene, recipeInput = null) {
   };
   for (const m of Object.values(archMats)) applyWoodlandShader(m, "arch");
 
+  // Foliage card materials (shared by all 11 hero trees AND 6 perimeter archetypes)
+  const cardMats = {};
+  const cardDepthMats = {};
+  for (const ck of CARD_KINDS) {
+    const m = new THREE.MeshStandardMaterial({
+      color: "#ffffff",
+      map: foliageCardTextures[ck],
+      alphaTest: 0.42,
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 0.84,
+    });
+    applyWoodlandShader(m, "foliage_card");
+    cardMats[ck] = m;
+
+    const dm = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      map: foliageCardTextures[ck],
+      alphaTest: 0.42,
+    });
+    cardDepthMats[ck] = dm;
+    disposableMaterials.add(dm);
+  }
+
   // Plan settlement footprints BEFORE procedural trees/logs/boulders so streets & interiors stay clear
   const settlementLayout = planSettlementLayout(recipe, terrainField, trailField, rand);
 
@@ -229,7 +261,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
       { x: -72, z: -22, h: 17.5, species: "banyan", ...treeTraits(rand) },
       { x: -74, z: -4, h: 25.5, species: "sala", ...treeTraits(rand) },
       { x: -66, z: 11, h: 13.5, species: "mango", ...treeTraits(rand) },
-      { x: -35, z: -4, h: 14.5, species: "bamboo", ...treeTraits(rand) },
+      { x: -62, z: 16, h: 14.5, species: "bamboo", ...treeTraits(rand) },
       { x: -58, z: -26, h: 23.0, species: "palmyra", ...treeTraits(rand) }
     );
   }
@@ -256,8 +288,8 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     if (ov.bodhiTree && Math.hypot(x + 18, z + 6) < 9.0) continue;
     if (ov.twinSala && Math.hypot(x + 18, z + 6) < 7.5) continue;
     if (ov.parileyyakaElephant && Math.hypot(x + 16, z + 2) < 8.5) continue;
-    // Keep default Jetavana Grove & Tank camera (~(-33, +8)) -> walker (-49, -14) sightline clear
-    if (recipe.archetypeId === "kosala_monastery_park" && Math.hypot(x + 41, z - 1) < 13.0) continue;
+    // Keep default Jetavana Grove & Tank camera (~(-28, +14)) -> walker (-49, -14) sightline completely clear
+    if (recipe.archetypeId === "kosala_monastery_park" && (Math.hypot(x + 41, z - 1) < 16.0 || Math.hypot(x + 31, z - 11) < 19.0)) continue;
     // Keep foreground camera sightlines clear around Savatthi gate/lane & Kosambi bluff
     if (recipe.placeSlug === "savatthi" && Math.hypot(x + 27, z + 15) < 9.5) continue;
     if (recipe.placeSlug === "savatthi" && Math.hypot(x - 1, z + 22) < 9.5) continue;
@@ -327,6 +359,16 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     earthMat: clayMat,
   });
 
+  // Water material shared by river, lotus tank & defensive moats
+  const moatWaterMat = new THREE.MeshStandardMaterial({
+    color: "#2c6466",
+    roughness: 0.22,
+    metalness: 0.14,
+    transparent: true,
+    opacity: 0.90,
+  });
+  disposableMaterials.add(moatWaterMat);
+
   // 1b. Build 5th-century BCE Architecture & Settlement Assets (bakes AO into trailField)
   const { footprints: settlementFootprints } = buildArchitectureWorld({
     root,
@@ -336,6 +378,19 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     rand,
     solidColliders,
     archMats,
+    waterMat: moatWaterMat,
+  });
+
+  // 1c. Mount ultra-light instanced outer-city skyline in city horizon sector (3 draw calls)
+  mountCityHorizon({
+    root,
+    terrainField,
+    rand,
+    qualityProfile,
+    citySectorFn: settlementLayout.citySector,
+    horizonArchetypes,
+    applyShader: applyWoodlandShader,
+    baseCount: recipe.placeSlug === "savatthi" ? 185 : 135,
   });
 
   // 2. Build 11-Species Botanical World (bakes AO into trailField)
@@ -345,6 +400,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     terrainField,
     trailField,
     settlementLayout,
+    qualityProfile,
     getTerrainHeight: terrainField.getTerrainHeight,
     getRiverCenterX: terrainField.getWaterCenterX,
     getRiverHalfWidth: terrainField.getWaterHalfWidth,
@@ -362,6 +418,8 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     rockMat,
     floraMat,
     clayMat,
+    cardMats,
+    cardDepthMats,
   });
 
   // 3. Instanced Near & Far Perimeter Forest (6 archetypes matching biome weights)
@@ -383,8 +441,10 @@ export function buildWorldTerrain(scene, recipeInput = null) {
   let tries = 0;
   let nearCount = 0;
   let farCount = 0;
-  const nearMax = recipe.archetypeId === "western_doab_arid_scrub" ? 190 : 300;
-  const farMax = recipe.archetypeId === "western_doab_arid_scrub" ? 310 : 480;
+  const nearMul = qualityProfile?.nearTreesMul ?? 1.0;
+  const farMul = qualityProfile?.farTreesMul ?? 1.0;
+  const nearMax = Math.round((recipe.archetypeId === "western_doab_arid_scrub" ? 160 : 250) * nearMul);
+  const farMax = Math.round((recipe.archetypeId === "western_doab_arid_scrub" ? 280 : 440) * farMul);
   while ((nearCount < nearMax || farCount < farMax) && tries < 14000) {
     tries++;
     const x = (rand() - 0.5) * 680;
@@ -394,7 +454,9 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     if (x > -104 && x < 86 && z > -86 && z < 88) continue;
     if (terrainField.getWaterSignedDistance(x, z) < 3.8) continue;
     if (terrainField.getSlope(x, z) > 0.34) continue;
-    const isNear = d < 175;
+    // Leave outer-city skyline sector mostly open so rooftops dominate instead of forest
+    if (settlementLayout.citySector && settlementLayout.citySector(x, z, false) && rand() < 0.88) continue;
+    const isNear = d < 148;
     if (isNear && nearCount >= nearMax) continue;
     if (!isNear && farCount >= farMax) continue;
     const kind = pickWeightedSpecies(perimWeights, rand());
@@ -529,11 +591,13 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     root.add(pondMesh);
   }
 
-  // 6. Living Ancient India Fauna (7 species)
-  const { updateFauna } = buildFaunaWorld({
+  // 6. Living Ancient India Fauna (8 species including humped Zebu cattle)
+  const { updateFauna, getFaunaPositions } = buildFaunaWorld({
     root,
     recipe,
     terrainField,
+    settlementLayout,
+    faunaTextures,
     getTerrainHeight: terrainField.getTerrainHeight,
     getRiverCenterX: terrainField.getWaterCenterX,
     getRiverHalfWidth: terrainField.getWaterHalfWidth,
@@ -544,18 +608,17 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     applyShader: applyWoodlandShader,
   });
 
-  // 7. Mount 6 Perimeter Archetypes (Near shadow-casting + Far horizon ring)
-  const oCrownMat = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, side: THREE.DoubleSide, roughness: 0.86 });
-  applyWoodlandShader(oCrownMat, "flora");
+  // 7. Mount 6 Perimeter Archetypes (branched trunks + alpha-cutout leaf-sprig cards)
   const dummy = new THREE.Object3D();
   const cTmp = new THREE.Color();
-  const mountPerimeterRing = (buckets, castsShadow) => {
+  const mountPerimeterRing = (buckets, archSet, castsShadow) => {
     for (const kind of archKeys) {
       const list = buckets[kind];
       if (!list || list.length === 0) continue;
-      const arch = archetypes[kind];
+      const arch = archSet[kind];
+      const ck = arch.cardKind || "broadleaf";
       const tMesh = new THREE.InstancedMesh(arch.trunkGeo, barkMat, list.length);
-      const cMesh = new THREE.InstancedMesh(arch.crownGeo, oCrownMat, list.length);
+      const cMesh = new THREE.InstancedMesh(arch.crownGeo, cardMats[ck], list.length);
       list.forEach((tr, i) => {
         dummy.position.set(tr.x, tr.y - 0.15, tr.z);
         dummy.rotation.set(0, tr.yaw, 0);
@@ -571,13 +634,15 @@ export function buildWorldTerrain(scene, recipeInput = null) {
       if (cMesh.instanceColor) cMesh.instanceColor.needsUpdate = true;
       tMesh.castShadow = castsShadow;
       cMesh.castShadow = castsShadow;
+      if (castsShadow) cMesh.customDepthMaterial = cardDepthMats[ck];
       tMesh.receiveShadow = true;
       cMesh.receiveShadow = true;
       root.add(tMesh, cMesh);
     }
   };
-  mountPerimeterRing(nearBuckets, true);
-  mountPerimeterRing(farBuckets, false);
+  const nearArchSet = qualityProfile?.id === "low" ? farArchetypes : archetypes;
+  mountPerimeterRing(nearBuckets, nearArchSet, qualityProfile?.id !== "low");
+  mountPerimeterRing(farBuckets, farArchetypes, false);
 
   function resolveCollision(x, z) {
     let rx = Math.max(PLAYABLE_MIN_X, Math.min(PLAYABLE_MAX_X, x));
@@ -615,7 +680,11 @@ export function buildWorldTerrain(scene, recipeInput = null) {
    * and the baked trail DataTexture without touching shared cached assets.
    */
   function dispose() {
-    const sharedGeoSet = new Set(Object.values(archetypes).flatMap((a) => [a.trunkGeo, a.crownGeo]));
+    const sharedGeoSet = new Set([
+      ...Object.values(archetypes).flatMap((a) => [a.trunkGeo, a.crownGeo]),
+      ...Object.values(farArchetypes).flatMap((a) => [a.trunkGeo, a.crownGeo]),
+      ...Object.values(horizonArchetypes),
+    ]);
     const geosToDispose = new Set();
     const matsToDispose = new Set(disposableMaterials);
 
@@ -652,6 +721,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     resolveCollision,
     update,
     dispose,
+    getFaunaPositions,
     settlementFootprints,
     minimapData: {
       recipe,
@@ -659,6 +729,7 @@ export function buildWorldTerrain(scene, recipeInput = null) {
       trailField,
       heroTrees,
       settlementFootprints,
+      moats: settlementLayout.moats || [],
     },
   };
 }
