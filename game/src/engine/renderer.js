@@ -1,21 +1,21 @@
 /**
  * Three.js renderer for The Awakened One: Path of the Buddha's expanded 760x760 Ancient India world:
  *   - Camera-following texel-snapped 2048x2048 shadow map (sharp, zero shimmer)
- *   - Horizon-matched gradient sky dome shader (radius 460)
+ *   - Horizon-matched gradient sky dome shader (radius 720)
  *   - Linear distance fog fading seamlessly before the 760x760 terrain edge
  *   - Direct sculpted terrain raycasting
  *   - Dual camera profiles: "isometric" (default) + "third_person" (follow)
  */
 import * as THREE from "three";
 import {
-  MINIMAP_MIN_X,
-  MINIMAP_MAX_X,
-  MINIMAP_MIN_Z,
-  MINIMAP_MAX_Z,
+  PLAYABLE_MIN_X,
+  PLAYABLE_MAX_X,
+  PLAYABLE_MIN_Z,
+  PLAYABLE_MAX_Z,
   MINIMAP_VIEW_PAD,
   MINIMAP_WIDTH,
   MINIMAP_HEIGHT,
-} from "./minimap.js";
+} from "./world_bounds.js";
 
 export const MIN_CAMERA_PITCH = THREE.MathUtils.degToRad(-5); // -5 deg low upward-looking orbit limit
 export const MAX_CAMERA_PITCH = THREE.MathUtils.degToRad(85); // 85 deg near-overhead top limit
@@ -144,8 +144,18 @@ export class GameRenderer {
     this._sunOffset = new THREE.Vector3(-38, 56, -28);
     this._sunRight = new THREE.Vector3();
     this._sunUp = new THREE.Vector3();
+    this._desiredLook = new THREE.Vector3();
+    this._desiredPos = new THREE.Vector3();
 
-    window.addEventListener("resize", () => this.resize());
+    this._onResize = () => this.resize();
+    window.addEventListener("resize", this._onResize);
+  }
+
+  dispose() {
+    window.removeEventListener("resize", this._onResize);
+    this.skyDome.geometry.dispose();
+    this.skyDome.material.dispose();
+    this.renderer.dispose();
   }
 
   _setShadowSpan(n) {
@@ -193,15 +203,15 @@ export class GameRenderer {
    */
   _getCameraClampBounds() {
     const { halfW, halfH } = this._getViewHalfExtents();
-    const padMX = MINIMAP_VIEW_PAD * ((MINIMAP_MAX_X - MINIMAP_MIN_X) / MINIMAP_WIDTH);
-    const padMZ = MINIMAP_VIEW_PAD * ((MINIMAP_MAX_Z - MINIMAP_MIN_Z) / MINIMAP_HEIGHT);
+    const padMX = MINIMAP_VIEW_PAD * ((PLAYABLE_MAX_X - PLAYABLE_MIN_X) / MINIMAP_WIDTH);
+    const padMZ = MINIMAP_VIEW_PAD * ((PLAYABLE_MAX_Z - PLAYABLE_MIN_Z) / MINIMAP_HEIGHT);
     return {
-      loX: MINIMAP_MIN_X + halfW + padMX,
-      hiX: MINIMAP_MAX_X - halfW - padMX,
-      loZ: MINIMAP_MIN_Z + halfH + padMZ,
-      hiZ: MINIMAP_MAX_Z - halfH - padMZ,
-      centerX: (MINIMAP_MIN_X + MINIMAP_MAX_X) * 0.5,
-      centerZ: (MINIMAP_MIN_Z + MINIMAP_MAX_Z) * 0.5,
+      loX: PLAYABLE_MIN_X + halfW + padMX,
+      hiX: PLAYABLE_MAX_X - halfW - padMX,
+      loZ: PLAYABLE_MIN_Z + halfH + padMZ,
+      hiZ: PLAYABLE_MAX_Z - halfH - padMZ,
+      centerX: (PLAYABLE_MIN_X + PLAYABLE_MAX_X) * 0.5,
+      centerZ: (PLAYABLE_MIN_Z + PLAYABLE_MAX_Z) * 0.5,
     };
   }
 
@@ -480,8 +490,8 @@ export class GameRenderer {
       : targetPos.y;
     const isoCloseT = Math.max(0, Math.min(1, (8 - this.isoDistance) / 7.8));
     const lookY = this.cameraFocus ? focusY + 1.4 : focusY + 1.4 + isoCloseT * 0.16;
-    const desiredLook = new THREE.Vector3(cx, lookY, cz);
-    const desiredPos = new THREE.Vector3();
+    const desiredLook = this._desiredLook.set(cx, lookY, cz);
+    const desiredPos = this._desiredPos;
 
     if (this.cameraMode === "isometric") {
       const r = this.isoDistance * 1.1; // matches Math.hypot(0.88, 0.66) * isoDistance

@@ -4,11 +4,11 @@
  * grouped by their 8 physiographic terrain regions.
  */
 import * as THREE from "three";
-import { GameController } from "./engine/controller.js?v=7";
-import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/renderer.js?v=9";
-import { buildWorldTerrain } from "./engine/terrain.js";
-import { Minimap, renderCompass, renderPitchDial } from "./engine/minimap.js?v=6";
-import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar_builder.js?v=20";
+import { GameController } from "./engine/controller.js";
+import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/renderer.js";
+import { buildWorldTerrain } from "./engine/terrain/index.js";
+import { Minimap, renderCompass, renderPitchDial } from "./engine/minimap.js";
+import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar/index.js";
 import {
   TERRAIN_ARCHETYPES,
   FLAGSHIP_BIOME_STOPS,
@@ -363,6 +363,10 @@ function boot() {
         canvasHeight: canvas.height,
       };
     },
+    getRendererInfo: () => ({
+      geometries: renderer.renderer.info.memory.geometries,
+      textures: renderer.renderer.info.memory.textures,
+    }),
   };
 
   // Honor URL query deep-links (?location=uruvela | ?stop=10 | ?role=nun)
@@ -433,42 +437,7 @@ function boot() {
       turnRate = dt > 1e-4 ? stepYaw / dt : 0;
     }
 
-    // Sample local terrain slope & curved-surface lying footprint under avatar
-    const sinY = Math.sin(walker.rotation.y);
-    const cosY = Math.cos(walker.rotation.y);
-    const sampleD = 0.35;
-    const hFront = world.getTerrainHeight(res.x + sinY * sampleD, res.z + cosY * sampleD);
-    const hBack = world.getTerrainHeight(res.x - sinY * sampleD, res.z - cosY * sampleD);
-    const hLeft = world.getTerrainHeight(res.x + cosY * sampleD, res.z - sinY * sampleD);
-    const hRight = world.getTerrainHeight(res.x - cosY * sampleD, res.z + sinY * sampleD);
-    const slopePitch = Math.atan2(hFront - hBack, sampleD * 2);
-    const slopeRoll = Math.atan2(hRight - hLeft, sampleD * 2);
-
-    // 5-point longitudinal + flank least-squares plane & curvature fit for lying postures
-    const zPts = [-0.72, -0.36, 0.0, 0.42, 0.82];
-    let sumZ = 0, sumH = 0, sumZZ = 0, sumZH = 0;
-    const hPts = [0, 0, 0, 0, 0];
-    for (let i = 0; i < 5; i++) {
-      const zp = zPts[i];
-      const hp = world.getTerrainHeight(res.x + sinY * zp, res.z + cosY * zp);
-      hPts[i] = hp;
-      sumZ += zp;
-      sumH += hp;
-      sumZZ += zp * zp;
-      sumZH += zp * hp;
-    }
-    const nPts = 5;
-    const meanZ = sumZ / nPts;
-    const meanH = sumH / nPts;
-    const denom = sumZZ - nPts * meanZ * meanZ;
-    const slopeZ = denom > 1e-6 ? (sumZH - nPts * meanZ * meanH) / denom : 0;
-    const liePitch = Math.atan(slopeZ);
-    const lieGroundOffset = (meanH - slopeZ * meanZ) - walker.position.y;
-    // Convexity under torso relative to head-to-feet chord (+ = crest under back, - = hollow/bowl)
-    const chordMidH = 0.5 * (hPts[0] + hPts[4]);
-    const midAvgH = (hPts[1] + hPts[2] + hPts[3]) / 3;
-    const lieCurveDelta = midAvgH - chordMidH;
-    const lieRoll = Math.atan2(hRight - hLeft, sampleD * 2);
+    const surf = world.sampleSurfaceMotion(res.x, res.z, walker.rotation.y, walker.position.y);
     currentWaterDepth = world.getWaterDepthAt ? world.getWaterDepthAt(res.x, res.z) : 0;
 
     currentGait =
@@ -490,12 +459,12 @@ function boot() {
         speed: actualSpeed,
         hurry: move.fast,
         turnRate,
-        slopePitch,
-        slopeRoll,
-        liePitch,
-        lieRoll,
-        lieGroundOffset,
-        lieCurveDelta,
+        slopePitch: surf.slopePitch,
+        slopeRoll: surf.slopeRoll,
+        liePitch: surf.liePitch,
+        lieRoll: surf.lieRoll,
+        lieGroundOffset: surf.lieGroundOffset,
+        lieCurveDelta: surf.lieCurveDelta,
         waterDepth: currentWaterDepth,
       });
     }

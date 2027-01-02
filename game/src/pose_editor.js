@@ -9,7 +9,8 @@
  *   3. Falls back to downloading poses.json cleanly.
  */
 import * as THREE from "three";
-import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar_builder.js?v=20";
+import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar/index.js";
+import { mirrorXYZ } from "./engine/math_utils.js";
 
 const BONE_GROUPS = [
   { title: "Torso & Head", bones: ["pelvis", "spine", "chest", "neck", "head"] },
@@ -28,10 +29,6 @@ function mirrorBoneName(name) {
   if (name.endsWith("_L")) return name.slice(0, -2) + "_R";
   if (name.endsWith("_R")) return name.slice(0, -2) + "_L";
   return null;
-}
-
-function mirrorXYZ(r) {
-  return [r[0], -r[1], -r[2]];
 }
 
 function round3(n) {
@@ -238,7 +235,12 @@ async function boot() {
     const src = fullDoc.poses[pid] || { label: pid, bones: {} };
     const p = deepClone(src);
     if (!p.bones) p.bones = {};
-    if (!p.pelvis) p.pelvis = { x: 0, y: 0, z: 0 };
+    const restY = round3(avatar.getPelvisRestY());
+    if (!p.pelvis) {
+      p.pelvis = { x: 0, y: restY, z: 0 };
+    } else if (pid === "stand" && !p.pelvis.useChairY && p.pelvis.yScaleHs === undefined && p.pelvis.y === 0) {
+      p.pelvis.y = restY;
+    }
     if (!p.bowl) p.bowl = { visible: pid === "alms", xOff: 0, yOff: 0.114, yOffNun: 0.132, zOff: 0.405 };
     return p;
   }

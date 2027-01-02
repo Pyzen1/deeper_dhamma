@@ -1,16 +1,18 @@
 """
 Multi-biome visual inspector for The Awakened One: Path of the Buddha's Walk Path terrain explorer.
-Run via `make inspect` or `python tools/inspect_views.py`.
+Run via `make inspect` or `python tools/inspect_views.py --run`.
 
 Verifies all 45 unique Walk Path stops & 8 physiographic terrain archetypes are registered,
 captures 8 standardized 1280x760 biome PNGs into game/scratch/inspect/,
 captures 18 avatar turnaround, run, & posture close-up PNGs (520x560) into game/scratch/inspect/avatars/,
 tests switching across 4 extra iconic stops (baranasi, palileyya, payagapatitthana, campa),
-and confirms 100% HTTP 200, zero console errors, and zero uncaught JS exceptions.
+checks WebGL geometry/texture memory leak delta on a Savatthi round-trip,
+loads pose_editor.html, and confirms 100% HTTP 200, zero console errors, and zero uncaught JS exceptions.
 """
 
 from __future__ import annotations
 
+import argparse
 import base64
 import functools
 import http.server
@@ -125,6 +127,19 @@ def _ws_recv(sock: socket.socket) -> dict:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Headless Chrome visual, leak, and Pose Studio inspector for game/."
+    )
+    parser.add_argument(
+        "-r", "--run",
+        action="store_true",
+        help="Run headless Chrome inspection and capture biome/avatar screenshots.",
+    )
+    args = parser.parse_args()
+    if not args.run:
+        parser.print_help()
+        return 0
+
     if not CHROME_PATH.exists():
         print(f"ERROR: Chrome not found at {CHROME_PATH}")
         return 2
@@ -315,6 +330,15 @@ def main() -> int:
             print(f"CAPTURED avatars/{av_name}  role={role}  size={img.size}")
         call(sock, "Runtime.evaluate", {"expression": "document.querySelector('.hint-pill')?.style.removeProperty('display'); window.__TERRAIN_DEBUG__.setAvatarPose(null);"})
 
+        # GPU memory leak check across 4 extra stops + round-trip back to savatthi
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.loadLocation('savatthi');"})
+        wait_frames(sock, 2)
+        mem_before = call(
+            sock,
+            "Runtime.evaluate",
+            {"expression": "window.__TERRAIN_DEBUG__.getRendererInfo()", "returnByValue": True},
+        )["result"]["result"]["value"]
+
         for extra_slug in EXTRA_SWITCH_CHECKS:
             call(sock, "Runtime.evaluate", {"expression": f"window.__TERRAIN_DEBUG__.loadLocation('{extra_slug}');"})
             wait_frames(sock, 2)
@@ -324,6 +348,37 @@ def main() -> int:
                 {"expression": "window.__TERRAIN_DEBUG__.getState()", "returnByValue": True},
             )["result"]["result"]["value"]
             print(f"SWITCH_OK loc={st['placeSlug']}  arch={st['archetypeId']}")
+
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.loadLocation('savatthi');"})
+        wait_frames(sock, 2)
+        mem_after = call(
+            sock,
+            "Runtime.evaluate",
+            {"expression": "window.__TERRAIN_DEBUG__.getRendererInfo()", "returnByValue": True},
+        )["result"]["result"]["value"]
+        delta_geo = mem_after["geometries"] - mem_before["geometries"]
+        delta_tex = mem_after["textures"] - mem_before["textures"]
+        print(
+            f"GPU_MEM before=({mem_before['geometries']}g, {mem_before['textures']}t) "
+            f"after=({mem_after['geometries']}g, {mem_after['textures']}t) "
+            f"delta=({delta_geo}g, {delta_tex}t)"
+        )
+
+        # Pose Studio load check
+        call(sock, "Page.navigate", {"url": f"http://127.0.0.1:{port}/pose_editor.html?role=monk&posture=alms"})
+        pose_ok = False
+        for _ in range(40):
+            time.sleep(0.25)
+            r = call(
+                sock,
+                "Runtime.evaluate",
+                {"expression": "document.getElementById('save-status')?.textContent || ''", "returnByValue": True},
+            )
+            txt = r.get("result", {}).get("result", {}).get("value") or ""
+            if "Loaded assets/data/poses.json" in txt or "Editing alms" in txt:
+                pose_ok = True
+                break
+        print(f"POSE_STUDIO_OK={pose_ok}")
 
         non_200 = [x for x in requests_log if x[1] != 200]
         print(f"HTTP_TOTAL={len(requests_log)}  NON_200={non_200}")
@@ -337,6 +392,9 @@ def main() -> int:
         ok = (
             counts["locations"] == 45
             and counts["biomes"] == 8
+            and delta_geo == 0
+            and delta_tex == 0
+            and pose_ok
             and not non_200
             and not console_errors
             and not exceptions

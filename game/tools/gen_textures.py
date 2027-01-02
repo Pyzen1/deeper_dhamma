@@ -14,6 +14,7 @@ and saves crisp Lanczos-resized 512x512 WebP textures into game/assets/textures/
 
 from io import BytesIO
 from pathlib import Path
+import argparse
 import urllib.request
 from PIL import Image
 
@@ -82,7 +83,20 @@ def fetch_and_save(url: str, dest: Path, quality: int) -> None:
     img.save(dest, format="WEBP", quality=quality, method=6)
 
 
-def main() -> None:
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Download and encode 8 CC0 Poly Haven WebP albedo + normal texture pairs."
+    )
+    parser.add_argument(
+        "-r", "--run",
+        action="store_true",
+        help="Download and write 512x512 WebP textures into assets/textures/.",
+    )
+    args = parser.parse_args()
+    if not args.run:
+        parser.print_help()
+        return 0
+
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     license_lines = [
         "All PBR textures in this directory are derived from Poly Haven CC0 1.0 (Public Domain) assets:",
@@ -98,7 +112,8 @@ def main() -> None:
     license_path = OUT_DIR / "license_cc0.txt"
     license_path.write_text("\n".join(license_lines) + "\n", encoding="utf-8")
     print(f"Done. Wrote {len(ASSETS) * 2} CC0 Poly Haven WebP textures + {license_path.name}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

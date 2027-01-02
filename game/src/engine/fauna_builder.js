@@ -9,8 +9,7 @@
  *   - Fluttering butterflies & shimmering teal dragonflies
  */
 import * as THREE from "three";
-
-const TAU = Math.PI * 2;
+import { TAU, createRngHelpers } from "./math_utils.js";
 
 export function buildFaunaWorld({
   root,
@@ -29,7 +28,7 @@ export function buildFaunaWorld({
   faunaGroup.name = "ancient_india_fauna";
   root.add(faunaGroup);
 
-  const range = (a, b) => a + (b - a) * rand();
+  const { range } = createRngHelpers(rand);
   const fCfg = recipe?.fauna || {
     chital: 7,
     egrets: 8,

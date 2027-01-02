@@ -92,15 +92,33 @@ export class GameController {
       this.callbacks.onZoom?.(e.deltaY * 0.02);
     };
     this._onContextMenu = (e) => e.preventDefault();
+    this._onBlur = () => {
+      this.keys.clear();
+      this.draggingOrbit = false;
+      this.draggingPan = false;
+    };
 
     window.addEventListener("keydown", this._onKeyDown);
     window.addEventListener("keyup", this._onKeyUp);
+    window.addEventListener("blur", this._onBlur);
     canvas.addEventListener("pointerdown", this._onPointerDown);
     window.addEventListener("pointermove", this._onPointerMove);
     window.addEventListener("pointerup", this._onPointerUp);
     canvas.addEventListener("wheel", this._onWheel, { passive: false });
     canvas.addEventListener("contextmenu", this._onContextMenu);
     canvas.addEventListener("auxclick", this._onAuxClick);
+  }
+
+  dispose() {
+    window.removeEventListener("keydown", this._onKeyDown);
+    window.removeEventListener("keyup", this._onKeyUp);
+    window.removeEventListener("blur", this._onBlur);
+    this.canvas.removeEventListener("pointerdown", this._onPointerDown);
+    window.removeEventListener("pointermove", this._onPointerMove);
+    window.removeEventListener("pointerup", this._onPointerUp);
+    this.canvas.removeEventListener("wheel", this._onWheel);
+    this.canvas.removeEventListener("contextmenu", this._onContextMenu);
+    this.canvas.removeEventListener("auxclick", this._onAuxClick);
   }
 
   clearWalkTarget() {

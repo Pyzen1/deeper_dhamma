@@ -5,14 +5,21 @@
  *   - External toolbar compass (circle + radial camera-heading line + N/E/S/W)
  */
 
-// Canonical playable world edges: minimap frame = exact world boundary (166 x 152 m)
-export const MINIMAP_MIN_X = -92;
-export const MINIMAP_MAX_X = 74;
-export const MINIMAP_MIN_Z = -74;
-export const MINIMAP_MAX_Z = 78;
-export const MINIMAP_VIEW_PAD = 1.5;
-export const MINIMAP_WIDTH = 201;
-export const MINIMAP_HEIGHT = 184;
+import {
+  PLAYABLE_MIN_X,
+  PLAYABLE_MAX_X,
+  PLAYABLE_MIN_Z,
+  PLAYABLE_MAX_Z,
+  MINIMAP_VIEW_PAD,
+  MINIMAP_WIDTH,
+  MINIMAP_HEIGHT,
+} from "./world_bounds.js";
+
+export const MINIMAP_MIN_X = PLAYABLE_MIN_X;
+export const MINIMAP_MAX_X = PLAYABLE_MAX_X;
+export const MINIMAP_MIN_Z = PLAYABLE_MIN_Z;
+export const MINIMAP_MAX_Z = PLAYABLE_MAX_Z;
+export { MINIMAP_VIEW_PAD, MINIMAP_WIDTH, MINIMAP_HEIGHT };
 
 function hexToRgb(hex, fallback = [140, 120, 90]) {
   if (!hex || typeof hex !== "string") return fallback;
@@ -127,6 +134,15 @@ export class Minimap {
     this.canvas.addEventListener("pointercancel", this._onPointerUp);
     this.canvas.addEventListener("dblclick", this._onDoubleClick);
     this.canvas.addEventListener("wheel", this._onWheel, { passive: false });
+  }
+
+  dispose() {
+    this.canvas.removeEventListener("pointerdown", this._onPointerDown);
+    this.canvas.removeEventListener("pointermove", this._onPointerMove);
+    this.canvas.removeEventListener("pointerup", this._onPointerUp);
+    this.canvas.removeEventListener("pointercancel", this._onPointerUp);
+    this.canvas.removeEventListener("dblclick", this._onDoubleClick);
+    this.canvas.removeEventListener("wheel", this._onWheel);
   }
 
   worldToPx(wx, wz) {

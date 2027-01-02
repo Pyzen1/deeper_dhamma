@@ -2,7 +2,7 @@
 Artist-topologized MakeHuman CC0 + Continuous Surface-Conformed Monastic Avatar Pipeline.
 
 Downloads and caches official CC0 1.0 Universal MakeHuman core assets into
-game/tools/mh_cc0_cache/ (with license_cc0.txt), builds distinct South Asian
+game/local_assets/mh_cc0_cache/ (with license_cc0.txt), builds distinct South Asian
 adult male (Bhikkhu, 1.74m) and female (Bhikkhunī, 1.63m) characters in their
 natural relaxed standing monastic bind pose, drapes continuous surface-conformed
 Forest Tradition robes (zero holes, zero shoulder pads, zero barrel vests, zero
@@ -35,7 +35,7 @@ import urllib.request
 from pathlib import Path
 
 GAME_DIR = Path(__file__).resolve().parent.parent
-CACHE_DIR = Path(__file__).resolve().parent / "mh_cc0_cache"
+CACHE_DIR = GAME_DIR / "local_assets" / "mh_cc0_cache"
 OUT_DIR = GAME_DIR / "assets" / "models"
 BLENDER_EXE = Path(r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe")
 

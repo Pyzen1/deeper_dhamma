@@ -15,107 +15,8 @@
  *  10. addCyclopeanDryStoneWall — Low polygonal dry-stone retaining walls (Gijjhakūṭa path)
  */
 import * as THREE from "three";
-
-const TAU = Math.PI * 2;
-
-class GeoChunk {
-  constructor(kind) {
-    this.kind = kind;
-    this.pos = [];
-    this.col = [];
-    this.uv = [];
-    this.ix = [];
-    this._c = new THREE.Color();
-  }
-
-  get count() {
-    return this.pos.length / 3;
-  }
-
-  vertex(x, y, z, hex, shade = 1.0, u = 0, v = 0) {
-    this._c.setHex(hex);
-    this.pos.push(x, y, z);
-    this.col.push(
-      Math.min(1, this._c.r * shade),
-      Math.min(1, this._c.g * shade),
-      Math.min(1, this._c.b * shade)
-    );
-    this.uv.push(u, v);
-  }
-
-  addBox(cx, cy, cz, sx, sy, sz, yaw, pitch, roll, hex, shadeBase = 1.0, uvScale = 0.25) {
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, "YXZ"));
-    const v = new THREE.Vector3();
-    const hx = sx * 0.5;
-    const hy = sy * 0.5;
-    const hz = sz * 0.5;
-    const faces = [
-      // +X, -X, +Y, -Y, +Z, -Z
-      { n: [1, 0, 0], pts: [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]], sh: 0.92, u: sz, v: sy },
-      { n: [-1, 0, 0], pts: [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]], sh: 0.78, u: sz, v: sy },
-      { n: [0, 1, 0], pts: [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]], sh: 1.12, u: sx, v: sz },
-      { n: [0, -1, 0], pts: [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]], sh: 0.52, u: sx, v: sz },
-      { n: [0, 0, 1], pts: [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]], sh: 0.98, u: sx, v: sy },
-      { n: [0, 0, -1], pts: [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]], sh: 0.72, u: sx, v: sy },
-    ];
-    for (const f of faces) {
-      const b = this.count;
-      const uvs = [[0, 0], [f.u * uvScale, 0], [f.u * uvScale, f.v * uvScale], [0, f.v * uvScale]];
-      for (let i = 0; i < 4; i++) {
-        v.set(f.pts[i][0], f.pts[i][1], f.pts[i][2]).applyQuaternion(q);
-        this.vertex(cx + v.x, cy + v.y, cz + v.z, hex, shadeBase * f.sh, uvs[i][0], uvs[i][1]);
-      }
-      this.ix.push(b, b + 1, b + 2, b, b + 2, b + 3);
-    }
-  }
-
-  addFacetedMound(cx, cy, cz, rx, ry, rz, segU, segV, hex, noiseFn, yaw = 0, uvScale = 0.22, flattenTop = 0) {
-    const c = Math.cos(yaw);
-    const s = Math.sin(yaw);
-    const baseRings = [];
-    for (let iv = 0; iv <= segV; iv++) {
-      const t = iv / segV;
-      const row = this.count;
-      baseRings.push(row);
-      const radScale = Math.pow(Math.max(1e-4, Math.cos(t * Math.PI * 0.495)), flattenTop > 0 ? 0.52 : 0.74);
-      let yNorm = Math.sin(t * Math.PI * 0.495);
-      if (flattenTop > 0 && yNorm > flattenTop) {
-        yNorm = flattenTop + (yNorm - flattenTop) * 0.25;
-      }
-      for (let iu = 0; iu <= segU; iu++) {
-        const a = (TAU * iu) / segU;
-        const w = noiseFn ? noiseFn(a, t) : 1.0;
-        const lx = Math.cos(a) * rx * radScale * w;
-        const lz = Math.sin(a) * rz * radScale * w;
-        const ly = ry * (yNorm - 0.14);
-        const wx = cx + lx * c - lz * s;
-        const wz = cz + lx * s + lz * c;
-        const shade = (0.48 + 0.64 * t) * (0.9 + 0.18 * w);
-        this.vertex(wx, cy + ly, wz, hex, shade, (iu / segU) * (rx + rz) * uvScale * 0.5, t * ry * uvScale);
-      }
-      if (iv > 0) {
-        const prev = baseRings[iv - 1];
-        for (let iu = 0; iu < segU; iu++) {
-          const a = prev + iu;
-          const b = a + 1;
-          const d = row + iu;
-          const e = d + 1;
-          this.ix.push(a, d, b, b, d, e);
-        }
-      }
-    }
-  }
-
-  buildGeometry() {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
-    geo.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
-    geo.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
-    geo.setIndex(this.ix);
-    geo.computeVertexNormals();
-    return geo;
-  }
-}
+import { MeshChunk } from "./mesh_chunk.js";
+import { TAU, createRngHelpers } from "./math_utils.js";
 
 /**
  * Populates geological & cultural landforms for the active Walk Path recipe.
@@ -137,14 +38,13 @@ export function buildGeologyWorld({
   const getChunk = (kind) => {
     let ch = chunks.get(kind);
     if (!ch) {
-      ch = new GeoChunk(kind);
+      ch = new MeshChunk(kind, { withBend: false });
       chunks.set(kind, ch);
     }
     return ch;
   };
 
-  const range = (a, b) => a + (b - a) * rand();
-  const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+  const { range, pick } = createRngHelpers(rand);
   const gCfg = recipe.geology || {};
   const ov = recipe.overrides || {};
   const waterLevel = terrainField.waterLevel;

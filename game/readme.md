@@ -6,7 +6,7 @@ Browser-native, zero-build Three.js (`r170`) 3D terrain and ecology explorer for
 
 - [terrain_design.md](terrain_design.md) — Procedural data pipeline, 8 physiographic terrain archetypes, 8 CC0 PBR texture pairs, 10+ tree species, geology builders, and fauna catalog.
 - [game_design.md](game_design.md) — Full game concept, Scenario 1, mind-state mechanics, and canonical references.
-- [ref_ants_of_empire/notes.md](ref_ants_of_empire/notes.md) — Archived reference notes from *Ants of Empire*.
+- [local_assets/ref_ants_of_empire/notes.md](local_assets/ref_ants_of_empire/notes.md) — Archived reference notes from *Ants of Empire* (stored in gitignored `local_assets/`).
 
 ## Structure
 
@@ -14,9 +14,11 @@ Browser-native, zero-build Three.js (`r170`) 3D terrain and ecology explorer for
 game/
 ├── index.html                        # Terrain View: location selector, minimap, HUD & Pose Studio link
 ├── pose_editor.html                  # Pose Studio: interactive 25-bone & alms-bowl editor
+├── pose_editor.css                   # Pose Studio sidebar & joint control styles
 ├── style.css                         # Translucent teak & antique-gold HUD theme
 ├── makefile                          # help, run, textures, recipes, avatars, inspect
 ├── terrain_design.md                 # Multi-biome Ancient India terrain spec
+├── local_assets/                     # Gitignored non-tracked reference & cache assets (mh_cc0_cache, refs)
 ├── assets/
 │   ├── data/poses.json               # External definitions for all 9 canonical monastic postures
 │   ├── models/                       # Exported MakeHuman CC0 SkinnedMesh binaries + avatars.json
@@ -27,20 +29,23 @@ game/
 │   ├── pose_editor.js                # Pose Studio controller, orbit camera & JSON save/export
 │   ├── data/walk_path_recipes.js     # Generated 45 unique locations (8 terrain archetypes)
 │   └── engine/
-│       ├── controller.js             # WASD/Arrows, click-to-walk, dbl-click run, yaw+pitch orbit, P/R/C
-│       ├── avatar_builder.js         # SkinnedMesh rig, poses.json, cross-legged drape, rice bowl
+│       ├── math_utils.js             # Shared math, noise, fbm, mulberry32, mirrorXYZ helpers
+│       ├── world_bounds.js           # Canonical playable bounds, terrain & field dimensions
+│       ├── mesh_chunk.js             # Shared indexed geometry builder (flora + geology)
+│       ├── controller.js             # WASD/Arrows, click-to-walk, dbl-click run, orbit, blur reset, dispose
 │       ├── minimap.js                # Fixed north-up 201x184 minimap (166x152m) + compass/pitch dials
-│       ├── renderer.js               # 2048px shadows, sky/fog, 0.55-180 zoom, -5..85 pitch
-│       ├── terrain.js                # 760x760 seeded heightmap, real-world tree heights, shaders
+│       ├── renderer.js               # 2048px shadows, sky/fog, 0.55-180 zoom, -5..85 pitch, dispose
 │       ├── geology_builder.js        # Crags, ledges, domes, caves, ghats, hot springs
-│       ├── flora_builder.js          # 11 varied tree species (4.5-38m), 6 perimeter archetypes
-│       └── fauna_builder.js          # Deer, egrets, Sarus cranes, peafowl, elephant, vultures
+│       ├── fauna_builder.js          # Deer, egrets, Sarus cranes, peafowl, elephant, vultures
+│       ├── avatar/                   # Modular SkinnedMesh rig, poses.json, breath overlay, drape, rice bowl
+│       ├── flora/                    # 11 hero tree species, 6 perimeter archetypes, understory
+│       └── terrain/                  # Heightmap, slope/lying fit, trail field, shaders & full GPU disposal
 └── tools/
     ├── build_avatars.py              # MakeHuman CC0 + Blender 5.2.1 LTS SkinnedMesh exporter (-r/--run)
     ├── dev_server.py                 # Local dev server with POST /api/save_poses for Pose Studio (-r/--run)
-    ├── gen_textures.py               # Downloads & encodes 8 CC0 Poly Haven WebP pairs
+    ├── gen_textures.py               # Downloads & encodes 8 CC0 Poly Haven WebP pairs (-r/--run)
     ├── export_walk_path_terrain.py   # Exports buddha_map.db -> walk_path_recipes.js (-r/--run)
-    └── inspect_views.py              # Headless Chrome 8-biome + 18-avatar visual verifier
+    └── inspect_views.py              # Headless Chrome 8-biome, 18-avatar, leak & Pose Studio verifier (-r/--run)
 ```
 
 ## Controls & Deep Links
@@ -61,7 +66,7 @@ game/
 | Reset heading / pitch | Click the `56×56` **compass** (smoothly rotates to North) or **pitch dial** above minimap |
 | Scrub sun arc | Top-left **Time of Day** slider (`Dawn` → `Dusk`) |
 
-> Note: Water collision is temporarily disabled in `src/engine/terrain.js` (`resolveCollision`) so the walker can wade freely through rivers and tanks while inspecting terrain.
+> Note: Water collision is temporarily disabled in `src/engine/terrain/index.js` (`resolveCollision`) so the walker can wade freely through rivers and tanks while inspecting terrain.
 
 URL deep-links are supported: `?location=uruvela`, `?location=rajagaha`, `?location=kusinara`, `?role=nun`, or `?posture=sit_meditate`.
 
@@ -71,16 +76,16 @@ Use the top-bar **Pose Studio** / **Terrain View** links to switch between the e
 
 - Loads and edits [assets/data/poses.json](assets/data/poses.json) directly against the live `THREE.SkinnedMesh` robes and alms bowl on a flat `y = 0.000` studio floor.
 - Supports all **25 bones** (`rx`/`ry`/`rz` radians + degrees), **Mirror L↔R** (`(rx, -ry, -rz)`), **Pelvis / Ground Offset**, and **Alms Bowl** (`X`, `Y`, `Yn` for Nun, `Z`).
-- **Saving**: Run `python tools/dev_server.py --run` so clicking **Save** writes directly to `assets/data/poses.json` via `POST /api/save_poses`. On a plain static `http.server`, **Save** falls back to the browser Save picker / downloading `poses.json`.
+- **Saving**: Run `make run` (or `python tools/dev_server.py --run`) so clicking **Save** writes directly to `assets/data/poses.json` via `POST /api/save_poses`. On a plain static `http.server`, **Save** falls back to the browser Save picker / downloading `poses.json`.
 
 ## Commands
 
 ```powershell
 cd C:\dev\deeper_dhamma\game
 python tools/dev_server.py --run  # Serve at http://127.0.0.1:34270/ with direct Pose Studio saving
-make run                          # Serve static files only at http://127.0.0.1:34270/
+make run                          # Serve at http://127.0.0.1:34270/ via dev_server.py (with Pose Studio save)
 make avatars                      # Rebuild MakeHuman CC0 SkinnedMesh binaries via Blender 5.2
 make textures                     # Regenerate 8 seamless 512x512 CC0 WebP albedo + normal pairs
 make recipes                      # Re-export 65 Walk Path recipes from databases/buddha_map.db
-make inspect                      # Capture 8 biome PNGs + 18 avatar close-ups in scratch/inspect/
+make inspect                      # Capture 8 biome PNGs + 18 avatar close-ups + leak & Pose Studio checks
 ```
