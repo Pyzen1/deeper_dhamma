@@ -97,12 +97,14 @@ export function sampleFootprintGround(terrainField, cx, cz, halfW, halfD, yaw = 
  */
 export function addSteppedPlinth(chBrick, frame, w, d, plinthH, sinkDepth = 1.0, stepSides = ["+z"], stepWidth = 2.0, hex = 0xf4d8c0) {
   const totalH = plinthH + sinkDepth;
-  const centerY = plinthH * 0.5 - sinkDepth * 0.5;
-  // Lower wider battered footing
-  frame.addBox(chBrick, 0, centerY - 0.14, 0, w + 0.36, totalH - 0.16, d + 0.36, hex, 0.90, 0.38);
-  // Crisp upper deck band & coping lip
-  frame.addBox(chBrick, 0, plinthH - 0.13, 0, w + 0.12, 0.26, d + 0.12, hex, 1.02, 0.42);
-  frame.addBox(chBrick, 0, plinthH - 0.04, 0, w + 0.22, 0.09, d + 0.22, 0xffeedc, 1.05, 0.45);
+  const lowerH = totalH - 0.22;
+  const lowerCy = (plinthH - 0.22 - sinkDepth) * 0.5;
+  // Lower wider battered footing (y: -sinkDepth .. plinthH - 0.22)
+  frame.addBox(chBrick, 0, lowerCy, 0, w + 0.36, lowerH, d + 0.36, hex, 0.90, 0.38);
+  // Crisp non-overlapping upper deck band (y: plinthH - 0.22 .. plinthH - 0.06)
+  frame.addBox(chBrick, 0, plinthH - 0.14, 0, w + 0.12, 0.16, d + 0.12, hex, 1.02, 0.42);
+  // Non-overlapping coping lip (y: plinthH - 0.06 .. plinthH + 0.02)
+  frame.addBox(chBrick, 0, plinthH - 0.02, 0, w + 0.22, 0.08, d + 0.22, 0xffeedc, 1.05, 0.45);
 
   const stepCount = Math.max(2, Math.min(4, Math.ceil(plinthH / 0.22)));
   const stepRise = plinthH / stepCount;
@@ -542,6 +544,127 @@ export function addHippedThatchRoof(
 
   // Braided reed ridge cap beam
   frame.addBox(chThatch, 0, rTop + 0.08, 0, ridgeHalf * 2 + 0.34, 0.22, 0.32, 0xd4ba88, 0.96, 0.55);
+}
+
+/**
+ * Builds a single continuous terrain-following extruded rectangular wall band from (x0, z0) to (x1, z1)
+ * with zero segment-to-segment overlap and continuous distance-based UVs (eliminates Z-fighting and mortar seams).
+ */
+export function addLoftedWallBand(
+  ch,
+  terrainField,
+  x0,
+  z0,
+  x1,
+  z1,
+  hw,
+  yBotRel,
+  yTopRel,
+  hex,
+  shadeBase = 1.0,
+  uvScale = 0.36,
+  segTargetLen = 4.8,
+  sinkExtra = 0.0
+) {
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const totalLen = Math.hypot(dx, dz);
+  if (totalLen < 0.05) return;
+
+  const ux = dx / totalLen;
+  const uz = dz / totalLen;
+  // Right normal R such that R x T = +Y (outward CCW faces)
+  const rx = -uz;
+  const rz = ux;
+
+  const segs = Math.max(1, Math.round(totalLen / segTargetLen));
+  const stations = [];
+  for (let i = 0; i <= segs; i++) {
+    const f = i / segs;
+    const dist = f * totalLen;
+    const px = x0 + dx * f;
+    const pz = z0 + dz * f;
+    const gy = terrainField.getTerrainHeight(px, pz);
+    stations.push({
+      dist,
+      lx: px - rx * hw,
+      lz: pz - rz * hw,
+      rx: px + rx * hw,
+      rz: pz + rz * hw,
+      yBot: gy + yBotRel - sinkExtra,
+      yTop: gy + yTopRel,
+    });
+  }
+
+  const pushQuad = (p0, p1, p2, p3, u0, v0, u1, v1, u2, v2, u3, v3, shade) => {
+    const b = ch.count;
+    ch.vertexUV(p0[0], p0[1], p0[2], hex, shade, u0, v0);
+    ch.vertexUV(p1[0], p1[1], p1[2], hex, shade, u1, v1);
+    ch.vertexUV(p2[0], p2[1], p2[2], hex, shade, u2, v2);
+    ch.vertexUV(p3[0], p3[1], p3[2], hex, shade, u3, v3);
+    ch.ix.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  };
+
+  const thick = hw * 2;
+  for (let i = 0; i < segs; i++) {
+    const s0 = stations[i];
+    const s1 = stations[i + 1];
+    const u0 = s0.dist * uvScale;
+    const u1 = s1.dist * uvScale;
+    const vB0 = s0.yBot * uvScale;
+    const vT0 = s0.yTop * uvScale;
+    const vB1 = s1.yBot * uvScale;
+    const vT1 = s1.yTop * uvScale;
+
+    // +R side (shade * 0.98)
+    pushQuad(
+      [s0.rx, s0.yBot, s0.rz],
+      [s1.rx, s1.yBot, s1.rz],
+      [s1.rx, s1.yTop, s1.rz],
+      [s0.rx, s0.yTop, s0.rz],
+      u0, vB0, u1, vB1, u1, vT1, u0, vT0,
+      shadeBase * 0.98
+    );
+    // -R side (shade * 0.78)
+    pushQuad(
+      [s1.lx, s1.yBot, s1.lz],
+      [s0.lx, s0.yBot, s0.lz],
+      [s0.lx, s0.yTop, s0.lz],
+      [s1.lx, s1.yTop, s1.lz],
+      u1, vB1, u0, vB0, u0, vT0, u1, vT1,
+      shadeBase * 0.78
+    );
+    // Top face (shade * 1.12)
+    pushQuad(
+      [s0.rx, s0.yTop, s0.rz],
+      [s1.rx, s1.yTop, s1.rz],
+      [s1.lx, s1.yTop, s1.lz],
+      [s0.lx, s0.yTop, s0.lz],
+      u0, 0, u1, 0, u1, thick * uvScale, u0, thick * uvScale,
+      shadeBase * 1.12
+    );
+  }
+
+  // Start cap at i=0 (normal -T)
+  const st0 = stations[0];
+  pushQuad(
+    [st0.lx, st0.yBot, st0.lz],
+    [st0.rx, st0.yBot, st0.rz],
+    [st0.rx, st0.yTop, st0.rz],
+    [st0.lx, st0.yTop, st0.lz],
+    0, st0.yBot * uvScale, thick * uvScale, st0.yBot * uvScale, thick * uvScale, st0.yTop * uvScale, 0, st0.yTop * uvScale,
+    shadeBase * 0.86
+  );
+  // End cap at i=segs (normal +T)
+  const st1 = stations[segs];
+  pushQuad(
+    [st1.rx, st1.yBot, st1.rz],
+    [st1.lx, st1.yBot, st1.lz],
+    [st1.lx, st1.yTop, st1.lz],
+    [st1.rx, st1.yTop, st1.rz],
+    0, st1.yBot * uvScale, thick * uvScale, st1.yBot * uvScale, thick * uvScale, st1.yTop * uvScale, 0, st1.yTop * uvScale,
+    shadeBase * 0.86
+  );
 }
 
 /**

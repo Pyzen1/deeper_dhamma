@@ -13,6 +13,7 @@ export function createWalker({ avatar, controller, renderer, onPostureAutoStand 
   let currentWaterDepth = 0;
   let currentGait = "idle";
   let previewPoseActive = false;
+  let blockedTime = 0;
 
   function stopMotion(gait = "idle") {
     controller.clearWalkTarget();
@@ -20,6 +21,7 @@ export function createWalker({ avatar, controller, renderer, onPostureAutoStand 
     velZ = 0;
     currentSpeed = 0;
     currentGait = gait;
+    blockedTime = 0;
   }
 
   function jumpTo(world, x, z, opts = {}) {
@@ -94,15 +96,40 @@ export function createWalker({ avatar, controller, renderer, onPostureAutoStand 
     const prevX = object3d.position.x;
     const prevZ = object3d.position.z;
     const prevYaw = object3d.rotation.y;
-    const res = world.resolveCollision(prevX + velX * dt, prevZ + velZ * dt);
-    const actualDist = Math.hypot(res.x - prevX, res.z - prevZ);
+    const targetX = prevX + velX * dt;
+    const targetZ = prevZ + velZ * dt;
+    const res = world.moveWithCollision
+      ? world.moveWithCollision(prevX, prevZ, targetX, targetZ)
+      : world.resolveCollision(targetX, targetZ);
+
+    if (res.collided) {
+      const vn = velX * res.normalX + velZ * res.normalZ;
+      if (vn < 0) {
+        velX -= vn * res.normalX;
+        velZ -= vn * res.normalZ;
+      }
+    }
+
+    const moveDx = res.x - prevX;
+    const moveDz = res.z - prevZ;
+    const actualDist = Math.hypot(moveDx, moveDz);
     const actualSpeed = dt > 1e-4 ? actualDist / dt : 0;
     currentSpeed = actualSpeed;
     object3d.position.set(res.x, world.getTerrainHeight(res.x, res.z), res.z);
 
+    if (controller.walkTarget && res.collided && actualSpeed < 0.35) {
+      blockedTime += dt;
+      if (blockedTime > 0.35) {
+        controller.clearWalkTarget();
+        blockedTime = 0;
+      }
+    } else {
+      blockedTime = 0;
+    }
+
     let turnRate = 0;
-    if (actualSpeed > 0.08) {
-      const targetYaw = Math.atan2(velX, velZ);
+    if (actualSpeed > 0.12) {
+      const targetYaw = Math.atan2(moveDx, moveDz);
       let diff = targetYaw - prevYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;

@@ -66,10 +66,11 @@ function pushWallLine(items, footprints, x0, z0, x1, z1, kind, extra = {}) {
   });
 }
 
-function canPlaceBuilding(terrainField, footprints, x, z, r, maxSlope = 0.24, minWater = 5.0) {
+function canPlaceBuilding(terrainField, footprints, x, z, r, maxSlope = 0.24, minWater = 5.0, clearPt = null) {
   if (x < -86 || x > 68 || z < -70 || z > 68) return false;
   if (terrainField.getWaterSignedDistance(x, z) < minWater) return false;
   if (terrainField.getSlope(x, z) > maxSlope) return false;
+  if (clearPt && Math.hypot(x - clearPt.x, z - clearPt.z) < r + 2.8) return false;
   for (const fp of footprints) {
     if (fp.kind === "bunded_fields") continue;
     if (Math.hypot(x - fp.x, z - fp.z) < r + Math.min(fp.keepR, 8.0) * 0.62) return false;
@@ -94,17 +95,19 @@ function planSavatthi(items, footprints, trailField, moats) {
   pushItem(items, footprints, { type: "kuti", x: -40.5, z: -33.0, yaw: -0.35, variant: 0, fw: 4.0, fd: 4.6, keepR: 4.2 });
   pushItem(items, footprints, { type: "kuti", x: -54.0, z: -43.5, yaw: 0.04, variant: 1, fw: 4.0, fd: 4.6, keepR: 4.2 });
   pushItem(items, footprints, { type: "kuti", x: -42.0, z: -44.5, yaw: -0.22, variant: 0, fw: 4.0, fd: 4.6, keepR: 4.2 });
-  // Low monastery compound wall framing north/east side of Jetavana
+  // Low monastery compound wall framing north/east side of Jetavana (clean L-corner abut, zero overlap)
   pushWallLine(items, footprints, -74.0, -49.5, -34.5, -49.5, "compound_wall", { h: 1.45, isMonastery: true });
-  pushWallLine(items, footprints, -34.5, -49.5, -34.5, -27.2, "compound_wall", { h: 1.45, isMonastery: true });
+  pushWallLine(items, footprints, -34.5, -49.25, -34.5, -27.3, "compound_wall", { h: 1.45, isMonastery: true });
 
   // --- 2. Continuous Fortified Rampart + Bastions + Exterior Moat ---
-  pushItem(items, footprints, { type: "city_gate", x: -19.0, z: -22.5, yaw: Math.PI * 0.5, wingLen: 3.5, fw: 4.2, fd: 16.0, keepR: 7.4 });
-  // Continuous west wall north & south of gate
-  pushWallLine(items, footprints, -19.0, -76.0, -19.0, -29.8, "rampart", { wallH: 3.9 });
-  pushWallLine(items, footprints, -19.0, -15.2, -19.0, -3.5, "rampart", { wallH: 3.9 });
-  // Continuous south wall running east toward Aciravati bank
-  pushWallLine(items, footprints, -19.0, -3.5, 25.0, -3.5, "rampart", { wallH: 3.9 });
+  // Pass wingLen: 0 so rampart runs meet outer tower faces cleanly (z = -22.5 ± 6.0)
+  pushItem(items, footprints, { type: "city_gate", x: -19.0, z: -22.5, yaw: Math.PI * 0.5, wingLen: 0, fw: 4.2, fd: 12.6, keepR: 7.4 });
+  // Continuous west wall split cleanly around bastions (-19, -56) and (-19, -3.5) and gate (-19, -22.5)
+  pushWallLine(items, footprints, -19.0, -76.0, -19.0, -58.1, "rampart", { wallH: 3.9 });
+  pushWallLine(items, footprints, -19.0, -53.9, -19.0, -28.55, "rampart", { wallH: 3.9 });
+  pushWallLine(items, footprints, -19.0, -16.45, -19.0, -5.7, "rampart", { wallH: 3.9 });
+  // Continuous south wall cleanly between corner bastion (-19, -3.5) and east bastion (25, -3.5)
+  pushWallLine(items, footprints, -16.8, -3.5, 22.9, -3.5, "rampart", { wallH: 3.9 });
   // Corner & flank attalaka bastion towers
   pushItem(items, footprints, { type: "bastion", x: -19.0, z: -56.0, yaw: Math.PI * 0.5, scale: 1.0, fw: 4.6, fd: 4.6, keepR: 4.2 });
   pushItem(items, footprints, { type: "bastion", x: -19.0, z: -3.5, yaw: Math.PI * 0.25, scale: 1.05, fw: 4.8, fd: 4.8, keepR: 4.4 });
@@ -121,24 +124,23 @@ function planSavatthi(items, footprints, trailField, moats) {
   pushItem(items, footprints, { type: "house", x: -1.5, z: -12.5, yaw: Math.PI + 0.02, stories: 2, paletteIdx: 1, fw: 7.6, fd: 5.8, keepR: 5.6 });
   pushItem(items, footprints, { type: "house", x: 11.2, z: -12.6, yaw: Math.PI, stories: 2, paletteIdx: 2, fw: 7.6, fd: 5.8, keepR: 5.6 });
   pushItem(items, footprints, { type: "workshop", x: 21.0, z: -12.0, yaw: Math.PI - 0.15, kind: "kiln", fw: 5.8, fd: 4.4, keepR: 4.2 });
-  pushWallLine(items, footprints, -15.5, -10.5, -5.8, -10.5, "compound_wall", { h: 1.75 });
-  pushWallLine(items, footprints, 14.8, -10.5, 22.8, -10.5, "compound_wall", { h: 1.75 });
+  pushWallLine(items, footprints, -17.4, -12.5, -13.1, -12.5, "compound_wall", { h: 1.75 });
+  pushWallLine(items, footprints, 15.2, -12.2, 18.1, -12.2, "compound_wall", { h: 1.75 });
 
   // Block B — Central Mid-North Avenue Frontage (z ~ -31.8)
   pushItem(items, footprints, { type: "house", x: -10.0, z: -31.8, yaw: 0.02, stories: 2, paletteIdx: 0, fw: 7.6, fd: 5.8, keepR: 5.6 });
   pushItem(items, footprints, { type: "house", x: -1.6, z: -31.8, yaw: -0.02, stories: 2, paletteIdx: 1, fw: 7.6, fd: 5.8, keepR: 5.6 });
   pushItem(items, footprints, { type: "santhagara", x: 12.6, z: -33.2, yaw: 0.0, scale: 0.94, fw: 9.0, fd: 6.2, keepR: 6.8 });
   pushItem(items, footprints, { type: "workshop", x: 22.8, z: -32.2, yaw: -0.08, kind: "loom", fw: 5.4, fd: 3.4, keepR: 3.8 });
-  pushWallLine(items, footprints, -15.8, -29.2, -13.6, -29.2, "compound_wall", { h: 1.72 });
-  pushWallLine(items, footprints, -6.2, -29.2, -5.2, -29.2, "compound_wall", { h: 1.72 });
+  pushWallLine(items, footprints, -17.4, -31.5, -14.1, -31.5, "compound_wall", { h: 1.72 });
 
   // Block C — Inner North Residential Quarter (z ~ -47..-62, blending into outer-city horizon!)
   pushItem(items, footprints, { type: "house", x: -10.2, z: -45.5, yaw: Math.PI * 0.5, stories: 2, paletteIdx: 2, fw: 5.8, fd: 7.6, keepR: 5.4 });
   pushItem(items, footprints, { type: "house", x: -1.5, z: -46.2, yaw: Math.PI, stories: 1, paletteIdx: 0, fw: 6.6, fd: 5.0, keepR: 5.0 });
   pushItem(items, footprints, { type: "house", x: 12.2, z: -47.0, yaw: Math.PI, stories: 2, paletteIdx: 3, fw: 7.6, fd: 5.8, keepR: 5.6 });
   pushItem(items, footprints, { type: "house", x: 21.8, z: -46.5, yaw: -Math.PI * 0.5, stories: 2, paletteIdx: 1, fw: 5.8, fd: 7.6, keepR: 5.4 });
-  pushWallLine(items, footprints, -14.0, -49.5, 2.0, -49.5, "compound_wall", { h: 1.8 });
-  pushWallLine(items, footprints, 8.2, -49.5, 25.0, -49.5, "compound_wall", { h: 1.8 });
+  pushWallLine(items, footprints, -14.0, -50.2, 2.0, -50.2, "compound_wall", { h: 1.8 });
+  pushWallLine(items, footprints, 8.2, -50.2, 25.0, -50.2, "compound_wall", { h: 1.8 });
 
   pushItem(items, footprints, { type: "house", x: -9.8, z: -59.0, yaw: 0.0, stories: 2, paletteIdx: 1, fw: 7.6, fd: 5.8, keepR: 5.6 });
   pushItem(items, footprints, { type: "house", x: -0.6, z: -59.2, yaw: 0.0, stories: 2, paletteIdx: 0, fw: 7.6, fd: 5.8, keepR: 5.6 });
@@ -207,12 +209,20 @@ export function planSettlementLayout(recipe, terrainField, trailField, rand) {
   if (slug === "savatthi") {
     citySector = planSavatthi(items, footprints, trailField, moats);
   } else if (tier === "mahanagara") {
-    const [ax, az] = findFlatAnchor(terrainField, z0.x - 2, Math.max(-28, Math.min(-16, z0.z - 6)), [0, 8, 16, 24], 0.24, 11.0);
+    const [ax, az] = findFlatAnchor(terrainField, z0.x, Math.max(-28, Math.min(-16, z0.z)), [0, 8, 16, 24], 0.24, 11.0);
     const gateX = ax - 15.0;
-    pushItem(items, footprints, { type: "city_gate", x: gateX, z: az, yaw: Math.PI * 0.5, wingLen: 3.5, fw: 4.0, fd: 16.0, keepR: 7.2 });
-    pushWallLine(items, footprints, gateX, az - 44.0, gateX, az - 7.3, "rampart", { wallH: 3.8 });
-    pushWallLine(items, footprints, gateX, az + 7.3, gateX, az + 18.0, "rampart", { wallH: 3.8 });
-    pushWallLine(items, footprints, gateX, az + 18.0, ax + 24.0, az + 18.0, "rampart", { wallH: 3.8 });
+    pushItem(items, footprints, { type: "city_gate", x: gateX, z: az, yaw: Math.PI * 0.5, wingLen: 0, fw: 4.0, fd: 12.6, keepR: 7.2 });
+    pushWallLine(items, footprints, gateX, az - 44.0, gateX, az - 38.05, "rampart", { wallH: 3.8 });
+    pushWallLine(items, footprints, gateX, az - 33.95, gateX, az - 6.05, "rampart", { wallH: 3.8 });
+    pushWallLine(items, footprints, gateX, az + 6.05, gateX, az + 15.8, "rampart", { wallH: 3.8 });
+    // Clamp south rampart east endpoint so it stays clear of river water
+    let southEndX = ax + 24.0;
+    while (southEndX > gateX + 5.0 && terrainField.getWaterSignedDistance(southEndX, az + 18.0) < 3.0) {
+      southEndX -= 2.0;
+    }
+    if (southEndX > gateX + 3.0) {
+      pushWallLine(items, footprints, gateX + 2.2, az + 18.0, southEndX, az + 18.0, "rampart", { wallH: 3.8 });
+    }
     pushItem(items, footprints, { type: "bastion", x: gateX, z: az - 36.0, yaw: Math.PI * 0.5, scale: 0.96, fw: 4.4, fd: 4.4, keepR: 4.0 });
     pushItem(items, footprints, { type: "bastion", x: gateX, z: az + 18.0, yaw: Math.PI * 0.25, scale: 1.0, fw: 4.6, fd: 4.6, keepR: 4.2 });
     moats.push({ x: gateX - 5.2, z: az - 13.0, w: 5.6, d: 52.0, yaw: 0 });
@@ -236,7 +246,8 @@ export function planSettlementLayout(recipe, terrainField, trailField, rand) {
       { type: "bullock_cart", x: ax + 13.0, z: az + 1.2, yaw: Math.PI * 0.48, fw: 2.2, fd: 4.4, keepR: 2.8 },
     ];
     for (const sl of laneSlots) {
-      if (canPlaceBuilding(terrainField, [], sl.x, sl.z, 2.0, 0.36, 4.2)) {
+      const slR = Math.max(sl.fw ?? 3.0, sl.fd ?? 3.0) * 0.45;
+      if (canPlaceBuilding(terrainField, [], sl.x, sl.z, slR, 0.36, 4.2, z0)) {
         pushItem(items, footprints, sl);
       }
     }
@@ -249,9 +260,9 @@ export function planSettlementLayout(recipe, terrainField, trailField, rand) {
 
     if (hasArama) {
       const [mx, mz] = findFlatAnchor(terrainField, ax - 32, az + 16, [0, 8, 16, 24], 0.26, 7.0);
-      if (canPlaceBuilding(terrainField, footprints, mx, mz, 5.5, 0.34, 5.5)) {
+      if (canPlaceBuilding(terrainField, footprints, mx, mz, 5.5, 0.34, 5.5, z0)) {
         pushItem(items, footprints, { type: "upatthanasala", x: mx, z: mz, yaw: 0.35, scale: 0.90, fw: 10.6, fd: 6.8, keepR: 7.4 });
-        if (canPlaceBuilding(terrainField, footprints, mx + 9.0, mz + 1.5, 2.8, 0.32, 5.0)) {
+        if (canPlaceBuilding(terrainField, footprints, mx + 9.0, mz + 1.5, 2.8, 0.32, 5.0, z0)) {
           pushItem(items, footprints, { type: "kuti", x: mx + 9.0, z: mz + 1.5, yaw: -0.45, variant: 0, fw: 4.0, fd: 4.4, keepR: 4.0 });
         }
       }
@@ -262,7 +273,7 @@ export function planSettlementLayout(recipe, terrainField, trailField, rand) {
       return x > gateX - 4 && x < ax + 122 && z < az - 40 && z > -300;
     };
   } else if (tier === "nigama") {
-    const [ax, az] = findFlatAnchor(terrainField, z0.x - 4, z0.z - 6, [0, 8, 16, 24], 0.24, 8.5);
+    const [ax, az] = findFlatAnchor(terrainField, z0.x - 2, z0.z, [0, 8, 16, 24], 0.24, 8.5);
     pushItem(items, footprints, { type: "torana", x: ax - 13.5, z: az, yaw: Math.PI * 0.5, scale: 0.95, wingLen: 2.8, fw: 1.6, fd: 9.0, keepR: 3.8 });
     pushWallLine(items, footprints, ax - 13.5, az - 18.0, ax - 13.5, az - 5.2, "compound_wall", { h: 1.85 });
     pushWallLine(items, footprints, ax - 13.5, az + 5.2, ax - 13.5, az + 14.0, "compound_wall", { h: 1.85 });
@@ -279,11 +290,12 @@ export function planSettlementLayout(recipe, terrainField, trailField, rand) {
       { type: "bullock_cart", x: ax + 13.5, z: az + 0.5, yaw: Math.PI * 0.44, fw: 2.2, fd: 4.4, keepR: 2.8 },
     ];
     for (const sl of slots) {
-      if (canPlaceBuilding(terrainField, [], sl.x, sl.z, 2.0, 0.34, 4.5)) {
+      const slR = Math.max(sl.fw ?? 3.0, sl.fd ?? 3.0) * 0.45;
+      if (canPlaceBuilding(terrainField, [], sl.x, sl.z, slR, 0.34, 4.5, z0)) {
         pushItem(items, footprints, sl);
       }
     }
-    if (hasArama && canPlaceBuilding(terrainField, footprints, ax - 18.0, az - 9.0, 3.0, 0.32, 5.0)) {
+    if (hasArama && canPlaceBuilding(terrainField, footprints, ax - 18.0, az - 9.0, 3.0, 0.32, 5.0, z0)) {
       pushItem(items, footprints, { type: "kuti", x: ax - 18.0, z: az - 9.0, yaw: 0.42, variant: 1, fw: 4.0, fd: 4.4, keepR: 4.0 });
     }
     pushItem(items, footprints, { type: "bunded_fields", x: ax + 4.0, z: az - 25.0, yaw: 0.04, cols: 4, rows: 2, cellW: 7.4, cellD: 5.4, fw: 30, fd: 11, keepR: 15 });
@@ -300,20 +312,20 @@ export function planSettlementLayout(recipe, terrainField, trailField, rand) {
       { x: ax + 12.2, z: az + 5.6, yaw: -2.05, variant: 0 },
     ];
     for (const h of huts) {
-      if (canPlaceBuilding(terrainField, footprints, h.x, h.z, 2.8, 0.34, 4.5)) {
+      if (canPlaceBuilding(terrainField, footprints, h.x, h.z, 2.8, 0.34, 4.5, z0)) {
         pushItem(items, footprints, { type: "village_hut", x: h.x, z: h.z, yaw: h.yaw, variant: h.variant, fw: 4.8, fd: 3.9, keepR: 4.2 });
       }
     }
-    if (canPlaceBuilding(terrainField, footprints, ax + 1.5, az + 1.8, 2.0, 0.32, 4.0)) {
+    if (canPlaceBuilding(terrainField, footprints, ax + 1.5, az + 1.8, 2.0, 0.32, 4.0, z0)) {
       pushItem(items, footprints, { type: "ring_well", x: ax + 1.5, z: az + 1.8, yaw: 0.3, fw: 3.0, fd: 3.0, keepR: 2.6 });
     }
-    if (canPlaceBuilding(terrainField, footprints, ax + 7.8, az + 5.8, 2.2, 0.32, 4.0)) {
+    if (canPlaceBuilding(terrainField, footprints, ax + 7.8, az + 5.8, 2.2, 0.32, 4.0, z0)) {
       pushItem(items, footprints, { type: "bullock_cart", x: ax + 7.8, z: az + 5.8, yaw: 0.9, fw: 2.2, fd: 4.4, keepR: 2.8 });
     }
-    if (canPlaceBuilding(terrainField, footprints, ax - 1.5, az - 5.2, 1.4, 0.32, 4.0)) {
+    if (canPlaceBuilding(terrainField, footprints, ax - 1.5, az - 5.2, 1.4, 0.32, 4.0, z0)) {
       pushItem(items, footprints, { type: "props", x: ax - 1.5, z: az - 5.2, yaw: 0.1, fw: 2.6, fd: 2.0, keepR: 2.2 });
     }
-    if (hasArama && canPlaceBuilding(terrainField, footprints, ax - 18.0, az + 6.5, 3.0, 0.32, 5.0)) {
+    if (hasArama && canPlaceBuilding(terrainField, footprints, ax - 18.0, az + 6.5, 3.0, 0.32, 5.0, z0)) {
       pushItem(items, footprints, { type: "kuti", x: ax - 18.0, z: az + 6.5, yaw: 0.85, variant: 0, fw: 4.0, fd: 4.4, keepR: 4.0 });
     }
     // Signature Magadhan rectangular bunded paddy/barley fields (khetta) beside village
@@ -322,8 +334,8 @@ export function planSettlementLayout(recipe, terrainField, trailField, rand) {
   } else if (tier === "sacred_grove") {
     const ov = recipe.overrides || {};
     if (ov.bodhiTree) {
-      pushItem(items, footprints, { type: "vedika_enclosure", x: -18, z: -6, radius: 5.8, gapYaw: Math.PI * 0.22, fw: 12.0, fd: 12.0, keepR: 6.4 });
-      pushItem(items, footprints, { type: "torana", x: -10.8, z: -1.8, yaw: Math.PI * 0.72, scale: 0.92, wingLen: 1.4, fw: 1.5, fd: 6.6, keepR: 3.2 });
+      pushItem(items, footprints, { type: "vedika_enclosure", x: -18, z: -6, radius: 5.8, gapYaw: Math.PI * 0.125, fw: 12.0, fd: 12.0, keepR: 6.4 });
+      pushItem(items, footprints, { type: "torana", x: -10.15, z: -2.75, yaw: Math.PI * 0.375, scale: 0.92, wingLen: 1.4, fw: 1.5, fd: 6.6, keepR: 3.2 });
       pushItem(items, footprints, { type: "kuti", x: -30.5, z: -13.5, yaw: 0.65, variant: 0, fw: 4.0, fd: 4.4, keepR: 4.2 });
       pushItem(items, footprints, { type: "kuti", x: -29.0, z: 3.0, yaw: -0.42, variant: 1, fw: 4.0, fd: 4.4, keepR: 4.2 });
     } else if (ov.birthSalaAndTank) {
@@ -333,17 +345,17 @@ export function planSettlementLayout(recipe, terrainField, trailField, rand) {
     } else {
       const [ax, az] = findFlatAnchor(terrainField, z0.x - 2, z0.z - 2, [0, 8, 16], 0.22, 6.5);
       pushItem(items, footprints, { type: "torana", x: ax + 4.5, z: az, yaw: Math.PI * 0.5, scale: 0.90, wingLen: 1.6, fw: 1.5, fd: 6.8, keepR: 3.2 });
-      if (canPlaceBuilding(terrainField, footprints, ax - 5.5, az - 4.0, 2.8, 0.30, 5.0)) {
+      if (canPlaceBuilding(terrainField, footprints, ax - 5.5, az - 4.0, 2.8, 0.30, 5.0, z0)) {
         pushItem(items, footprints, { type: "kuti", x: ax - 5.5, z: az - 4.0, yaw: 0.55, variant: 0, fw: 4.0, fd: 4.4, keepR: 4.2 });
       }
-      if (canPlaceBuilding(terrainField, footprints, ax - 4.5, az + 5.5, 2.8, 0.30, 5.0)) {
+      if (canPlaceBuilding(terrainField, footprints, ax - 4.5, az + 5.5, 2.8, 0.30, 5.0, z0)) {
         pushItem(items, footprints, { type: "kuti", x: ax - 4.5, z: az + 5.5, yaw: -0.65, variant: 1, fw: 4.0, fd: 4.4, keepR: 4.2 });
       }
     }
   } else if (tier === "wilderness") {
     if (["pandava_hill", "mankulapabbata", "palileyya"].includes(slug)) {
       const [ax, az] = findFlatAnchor(terrainField, z0.x - 10, z0.z - 8, [0, 8, 16, 24], 0.24, 6.5);
-      if (canPlaceBuilding(terrainField, footprints, ax, az, 2.8, 0.32, 5.5)) {
+      if (canPlaceBuilding(terrainField, footprints, ax, az, 2.8, 0.32, 5.5, z0)) {
         pushItem(items, footprints, { type: "kuti", x: ax, z: az, yaw: 0.52, variant: 0, fw: 4.0, fd: 4.4, keepR: 4.2 });
       }
     }

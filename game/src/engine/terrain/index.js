@@ -36,6 +36,7 @@ import { getStopRecipe } from "../../data/walk_path_recipes.js";
 import { createTerrainField } from "./terrain_field.js";
 import { TrailField } from "./trail_field.js";
 import { createWoodlandShaderApplier } from "./woodland_shaders.js";
+import { CollisionWorld } from "../collision.js";
 
 export {
   TERRAIN_SIZE,
@@ -135,7 +136,8 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
   const rand = mulberry32(recipe.seed || 20261231);
   const terrainField = createTerrainField(recipe);
   const trailField = new TrailField(recipe, terrainField);
-  const solidColliders = [];
+  const colliders = new CollisionWorld();
+  const startSpot = (recipe.zones && recipe.zones[0]) || { x: -12, z: -6 };
 
   const root = new THREE.Group();
   root.name = `terrain_${recipe.placeSlug}_${recipe.order}`;
@@ -253,7 +255,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     heroTrees.push({ x: -12, z: -4, h: 26.5, species: "sala", ...treeTraits(rand, true) });
   }
   if (ov.naleruNimba) {
-    heroTrees.push({ x: -10, z: -8, h: 18.5, species: "nimba", ...treeTraits(rand, true) });
+    heroTrees.push({ x: -14, z: -10.5, h: 18.5, species: "nimba", ...treeTraits(rand, true) });
   }
   if (recipe.archetypeId === "kosala_monastery_park") {
     heroTrees.push(
@@ -288,6 +290,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     if (ov.bodhiTree && Math.hypot(x + 18, z + 6) < 9.0) continue;
     if (ov.twinSala && Math.hypot(x + 18, z + 6) < 7.5) continue;
     if (ov.parileyyakaElephant && Math.hypot(x + 16, z + 2) < 8.5) continue;
+    if (Math.hypot(x - startSpot.x, z - startSpot.z) < 5.5) continue;
     // Keep default Jetavana Grove & Tank camera (~(-28, +14)) -> walker (-49, -14) sightline completely clear
     if (recipe.archetypeId === "kosala_monastery_park" && (Math.hypot(x + 41, z - 1) < 16.0 || Math.hypot(x + 31, z - 11) < 19.0)) continue;
     // Keep foreground camera sightlines clear around Savatthi gate/lane & Kosambi bluff
@@ -308,9 +311,17 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     heroTrees.push({ x, z, h: treeHeightForSpecies(species, rand()), species, ...treeTraits(rand) });
   }
   for (const t of heroTrees) {
-    const baseCol = t.species === "banyan" || t.species === "pipal" ? 2.0 : t.species === "bamboo" ? 1.45 : 0.95;
+    const baseCol = t.grand
+      ? 1.85
+      : t.species === "banyan" || t.species === "pipal"
+        ? 1.45
+        : t.species === "bamboo"
+          ? 1.25
+          : t.species === "palmyra" || t.species === "acacia"
+            ? 0.52
+            : 0.78;
     const gScale = Math.max(0.70, Math.min(1.45, (t.girth ?? 1) * Math.pow(t.h / 12.5, 0.35)));
-    solidColliders.push({ x: t.x, z: t.z, r: baseCol * gScale });
+    colliders.addCircle(t.x, t.z, baseCol * gScale, "tree");
   }
 
   // Fallen logs, vammika mounds & boulders sampled safely per recipe
@@ -320,6 +331,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     const x = -78 + rand() * 124;
     const z = -62 + rand() * 126;
     if (terrainField.getWaterSignedDistance(x, z) < 2.2 || trailField.get(x, z, 0) > 0.25 || terrainField.getSlope(x, z) > 0.30) continue;
+    if (Math.hypot(x - startSpot.x, z - startSpot.z) < 5.0) continue;
     if (settlementLayout.isBlocked(x, z, 2.4)) continue;
     fallenLogs.push({ x, z, yaw: rand() * Math.PI, len: 3.4 + rand() * 1.5, r: 0.32 + rand() * 0.12 });
   }
@@ -330,6 +342,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     const x = -72 + rand() * 112;
     const z = -54 + rand() * 116;
     if (terrainField.getWaterSignedDistance(x, z) < 2.5 || trailField.get(x, z, 0) > 0.25 || terrainField.getSlope(x, z) > 0.28) continue;
+    if (Math.hypot(x - startSpot.x, z - startSpot.z) < 4.5) continue;
     if (settlementLayout.isBlocked(x, z, 2.6)) continue;
     vammikaMounds.push({ x, z, scale: 0.85 + rand() * 0.38 });
   }
@@ -340,9 +353,11 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     const x = -80 + rand() * 136;
     const z = -66 + rand() * 132;
     if (terrainField.getWaterSignedDistance(x, z) < 1.6 || trailField.get(x, z, 0) > 0.28) continue;
+    if (Math.hypot(x - startSpot.x, z - startSpot.z) < 5.0) continue;
     if (settlementLayout.isBlocked(x, z, 2.6)) continue;
-    boulders.push({ x, z, sc: 0.9 + rand() * 0.65 });
-    solidColliders.push({ x, z, r: 1.35 });
+    const sc = 0.9 + rand() * 0.65;
+    boulders.push({ x, z, sc });
+    colliders.addCircle(x, z, sc * 0.95, "boulder");
   }
 
   // 1. Build Geological & Cultural Landforms (bakes AO into trailField)
@@ -352,7 +367,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     terrainField,
     trailField,
     rand,
-    solidColliders,
+    solidColliders: colliders,
     cliffMat,
     rockMat,
     pebbleMat,
@@ -376,7 +391,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     terrainField,
     trailField,
     rand,
-    solidColliders,
+    solidColliders: colliders,
     archMats,
     waterMat: moatWaterMat,
   });
@@ -413,7 +428,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     fallenLogs,
     vammikaMounds,
     boulders,
-    solidColliders,
+    solidColliders: colliders,
     barkMat,
     rockMat,
     floraMat,
@@ -604,7 +619,7 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     pondCenter: terrainField.tank,
     waterLevel: terrainField.waterLevel,
     rand,
-    solidColliders,
+    solidColliders: colliders,
     applyShader: applyWoodlandShader,
   });
 
@@ -644,20 +659,41 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
   mountPerimeterRing(nearBuckets, nearArchSet, qualityProfile?.id !== "low");
   mountPerimeterRing(farBuckets, farArchetypes, false);
 
-  function resolveCollision(x, z) {
-    let rx = Math.max(PLAYABLE_MIN_X, Math.min(PLAYABLE_MAX_X, x));
-    let rz = Math.max(PLAYABLE_MIN_Z, Math.min(PLAYABLE_MAX_Z, z));
-    for (const c of solidColliders) {
-      const dx = rx - c.x;
-      const dz = rz - c.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < c.r && dist > 1e-5) {
-        rx = c.x + (dx / dist) * c.r;
-        rz = c.z + (dz / dist) * c.r;
+  colliders.finalize();
+
+  function isInMoat(x, z, pad = 0.8) {
+    for (const m of settlementLayout.moats || []) {
+      if (Math.abs(x - m.x) < m.w * 0.5 + pad && Math.abs(z - m.z) < m.d * 0.5 + pad) {
+        return true;
       }
     }
-    // Water collision temporarily disabled so the walker can wade freely through rivers & tanks
-    return { x: rx, z: rz };
+    return false;
+  }
+
+  const startPosition = colliders.findNearestClearSpot(startSpot.x, startSpot.z, {
+    extraClearance: 0.5,
+    maxRadius: 28,
+    step: 0.75,
+    predicate: (x, z) =>
+      terrainField.getWaterSignedDistance(x, z) >= 1.5 &&
+      !isInMoat(x, z, 0.8) &&
+      terrainField.getSlope(x, z) <= 0.34,
+  });
+
+  function resolveCollision(x, z) {
+    return colliders.resolvePoint(x, z);
+  }
+
+  function moveWithCollision(fromX, fromZ, toX, toZ) {
+    return colliders.move(fromX, fromZ, toX, toZ);
+  }
+
+  function isPositionClear(x, z, extraClearance = 0) {
+    return colliders.isClear(x, z, extraClearance);
+  }
+
+  function getCollisionHits(x, z, extraClearance = 0) {
+    return colliders.getHits(x, z, extraClearance);
   }
 
   function getWaterDepthAt(x, z) {
@@ -719,6 +755,12 @@ export function buildWorldTerrain(scene, recipeInput = null, qualityProfile = nu
     getZoneAt: terrainField.getZoneAt,
     sampleSurfaceMotion: terrainField.sampleSurfaceMotion,
     resolveCollision,
+    moveWithCollision,
+    isPositionClear,
+    getCollisionHits,
+    isInMoat,
+    startPosition,
+    colliderCount: colliders.count,
     update,
     dispose,
     getFaunaPositions,

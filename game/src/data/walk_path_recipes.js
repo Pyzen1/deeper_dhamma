@@ -1234,7 +1234,7 @@ export const WALK_PATH_LOCATIONS = [
         "id": "isipatana_park",
         "label": "Isipatana Deer Park",
         "x": -24,
-        "z": -8,
+        "z": -16,
         "yaw": 0.58,
         "dist": 40
       },
@@ -1308,7 +1308,7 @@ export const WALK_PATH_LOCATIONS = [
         "id": "gaggara_lake",
         "label": "Gaggarā Lotus Lake",
         "x": -28,
-        "z": -4,
+        "z": -16,
         "yaw": 0.64,
         "dist": 40
       },
@@ -1646,7 +1646,7 @@ export const WALK_PATH_LOCATIONS = [
       {
         "id": "maya_tank",
         "label": "Icchānaṅgala Tank & Ghat",
-        "x": -34,
+        "x": -16,
         "z": -6,
         "yaw": 0.62,
         "dist": 38
@@ -1832,8 +1832,8 @@ export const WALK_PATH_LOCATIONS = [
       {
         "id": "maya_tank",
         "label": "Kapilavatthu Tank & Ghat",
-        "x": -34,
-        "z": -6,
+        "x": -16,
+        "z": -16,
         "yaw": 0.62,
         "dist": 38
       },
@@ -1971,7 +1971,7 @@ export const WALK_PATH_LOCATIONS = [
         "id": "nimba_crossroad",
         "label": "Kaṇṇakujja Nimba Shade",
         "x": -10,
-        "z": -8,
+        "z": -16,
         "yaw": 0.56,
         "dist": 38
       },
@@ -2108,8 +2108,8 @@ export const WALK_PATH_LOCATIONS = [
       {
         "id": "bluff_rim",
         "label": "Kosambī Bluff Rim",
-        "x": -12,
-        "z": -6,
+        "x": -14,
+        "z": -16,
         "yaw": 0.66,
         "dist": 40
       },
@@ -2402,7 +2402,7 @@ export const WALK_PATH_LOCATIONS = [
       {
         "id": "maya_tank",
         "label": "Lumbinī Tank & Ghat",
-        "x": -34,
+        "x": -16,
         "z": -6,
         "yaw": 0.62,
         "dist": 38
@@ -2611,7 +2611,7 @@ export const WALK_PATH_LOCATIONS = [
       {
         "id": "maya_tank",
         "label": "Medāḷupa Tank & Ghat",
-        "x": -34,
+        "x": -16,
         "z": -6,
         "yaw": 0.62,
         "dist": 38
@@ -2674,7 +2674,7 @@ export const WALK_PATH_LOCATIONS = [
         "id": "orchard_park",
         "label": "Mithilā Mango Orchard",
         "x": -36,
-        "z": -6,
+        "z": -16,
         "yaw": 0.58,
         "dist": 38
       },
@@ -3023,8 +3023,8 @@ export const WALK_PATH_LOCATIONS = [
       {
         "id": "bhaddasala",
         "label": "Bhaddasāla & Elephant",
-        "x": -12,
-        "z": -4,
+        "x": -7,
+        "z": -2,
         "yaw": 0.62,
         "dist": 34
       },
@@ -3228,8 +3228,8 @@ export const WALK_PATH_LOCATIONS = [
       {
         "id": "vulture_crag",
         "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
+        "x": -12,
+        "z": -16,
         "yaw": 0.62,
         "dist": 42
       },
@@ -3647,8 +3647,8 @@ export const WALK_PATH_LOCATIONS = [
       {
         "id": "bodhimanda",
         "label": "Bodhimaṇḍa Sacred Pipal",
-        "x": -18,
-        "z": -6,
+        "x": -6,
+        "z": 0,
         "yaw": 0.62,
         "dist": 36
       },
@@ -3788,7 +3788,7 @@ export const WALK_PATH_LOCATIONS = [
         "id": "orchard_park",
         "label": "Vesālī Mango Orchard",
         "x": -36,
-        "z": -6,
+        "z": -16,
         "yaw": 0.58,
         "dist": 38
       },

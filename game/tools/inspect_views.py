@@ -318,6 +318,102 @@ def main() -> int:
         )["result"]["result"]["value"]
         print(f"LOCATIONS={counts['locations']}  BIOMES={counts['biomes']}")
 
+        # All-45-maps starting-location audit
+        all_slugs = call(
+            sock,
+            "Runtime.evaluate",
+            {"expression": "window.__TERRAIN_DEBUG__.listLocations().map(l => l.placeSlug)", "returnByValue": True},
+        )["result"]["result"]["value"]
+        start_failures: list[str] = []
+        for slug in all_slugs:
+            call(sock, "Runtime.evaluate", {"expression": f"window.__TERRAIN_DEBUG__.loadLocation('{slug}');"})
+            wait_frames(sock, 1)
+            chk = call(
+                sock,
+                "Runtime.evaluate",
+                {"expression": "window.__TERRAIN_DEBUG__.checkStart()", "returnByValue": True},
+            )["result"]["result"]["value"]
+            bad = (
+                not chk["clear"]
+                or len(chk["hits"]) > 0
+                or chk["waterDepth"] > 0
+                or chk["inMoat"]
+                or chk["startPosition"]["shifted"]
+            )
+            if bad:
+                start_failures.append(
+                    f"{slug}: z0=({chk['z0']['x']},{chk['z0']['z']}) "
+                    f"start=({chk['startPosition']['x']:.2f},{chk['startPosition']['z']:.2f}) "
+                    f"shifted={chk['startPosition']['shifted']} clear={chk['clear']} "
+                    f"hits={chk['hits']} water={chk['waterDepth']} moat={chk['inMoat']}"
+                )
+        print(f"START_AUDIT checked={len(all_slugs)}  failures={len(start_failures)}")
+        for line in start_failures:
+            print("  START_FAIL:", line)
+
+        # Functional collision checks on savatthi, kosambi, and uruvela
+        collision_failures: list[str] = []
+
+        def check_move(label: str, expr: str, cond_expr: str) -> None:
+            res = call(
+                sock,
+                "Runtime.evaluate",
+                {"expression": f"(() => {{ const r = {expr}; return {{ r, ok: Boolean({cond_expr}) }}; }})()", "returnByValue": True},
+            )["result"]["result"]["value"]
+            print(f"COLLISION_CHECK {label}: ok={res['ok']}  res={res['r']}")
+            if not res["ok"]:
+                collision_failures.append(f"{label}: {res['r']}")
+
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.loadLocation('savatthi');"})
+        wait_frames(sock, 2)
+        check_move(
+            "savatthi_rampart_solid",
+            "window.__TERRAIN_DEBUG__.testMove(-21.5, -40.0, -16.5, -40.0)",
+            "r.collided && r.x < -19.5",
+        )
+        check_move(
+            "savatthi_gate_and_causeway_passable",
+            "window.__TERRAIN_DEBUG__.testMove(-29.0, -22.5, -12.0, -22.5)",
+            "!r.collided && Math.abs(r.x - (-12.0)) < 0.05",
+        )
+        check_move(
+            "savatthi_causeway_rail_blocks",
+            "window.__TERRAIN_DEBUG__.testMove(-24.5, -22.5, -24.5, -18.0)",
+            "r.collided && r.z < -20.2",
+        )
+        check_move(
+            "savatthi_house_obb_corner",
+            "window.__TERRAIN_DEBUG__.testMove(-14.5, -35.5, -10.0, -31.8)",
+            "r.collided && (r.x < -13.0 || r.z < -34.0)",
+        )
+        check_move(
+            "savatthi_rampart_diagonal_slide",
+            "window.__TERRAIN_DEBUG__.testMove(-21.0, -40.0, -17.0, -36.0)",
+            "r.collided && r.x < -19.5 && r.z > -37.0",
+        )
+
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.loadLocation('kosambi');"})
+        wait_frames(sock, 2)
+        check_move(
+            "kosambi_start_clear",
+            "window.__TERRAIN_DEBUG__.checkStart()",
+            "r.clear && r.hits.length === 0 && r.waterDepth === 0 && !r.inMoat",
+        )
+
+        call(sock, "Runtime.evaluate", {"expression": "window.__TERRAIN_DEBUG__.loadLocation('uruvela');"})
+        wait_frames(sock, 2)
+        check_move(
+            "uruvela_vedika_solid_west",
+            "window.__TERRAIN_DEBUG__.testMove(-25.5, -6.0, -19.0, -6.0)",
+            "r.collided && r.x < -23.0",
+        )
+        check_move(
+            "uruvela_vedika_gap_approach",
+            "window.__TERRAIN_DEBUG__.testMove(-8.5, -2.06, -13.5, -4.13)",
+            "!r.collided && Math.hypot(r.x - (-13.5), r.z - (-4.13)) < 0.05",
+        )
+        print(f"COLLISION_CHECKS_FAILED={len(collision_failures)}")
+
         for filename, place_slug, x, z, cam_mode, dist, cam_yaw, tod in BIOME_VIEWS:
             call(
                 sock,
@@ -551,6 +647,8 @@ def main() -> int:
         ok = (
             counts["locations"] == 45
             and counts["biomes"] == 8
+            and not start_failures
+            and not collision_failures
             and delta_geo == 0
             and delta_tex == 0
             and pose_ok

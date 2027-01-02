@@ -59,13 +59,15 @@ export function buildFaunaWorld({
     dragonflies: 10,
   };
 
-  const sampleDrySpot = (preferX, preferZ, spread = 24, maxSlope = 0.28, padBuilding = 2.0) => {
+  const z0Start = (recipe?.zones && recipe.zones[0]) || null;
+  const sampleDrySpot = (preferX, preferZ, spread = 24, maxSlope = 0.28, padBuilding = 2.0, avoidStartR = 0) => {
     for (let i = 0; i < 60; i++) {
       const x = preferX + range(-spread, spread);
       const z = preferZ + range(-spread, spread);
       if (terrainField && terrainField.getWaterSignedDistance(x, z) < 2.5) continue;
       if (terrainField && terrainField.getSlope(x, z) > maxSlope) continue;
       if (settlementLayout && settlementLayout.isBlocked(x, z, padBuilding, true)) continue;
+      if (avoidStartR > 0 && z0Start && Math.hypot(x - z0Start.x, z - z0Start.z) < avoidStartR) continue;
       return { x, z };
     }
     return { x: preferX, z: preferZ };
@@ -305,7 +307,7 @@ export function buildFaunaWorld({
   if (eleCount > 0) {
     const elg = buildElephantGeometries();
     for (let i = 0; i < eleCount; i++) {
-      const sp = recipe?.overrides?.parileyyakaElephant ? { x: -16, z: -2 } : sampleDrySpot(-26, 8, 16);
+      const sp = recipe?.overrides?.parileyyakaElephant ? { x: -16, z: -2 } : sampleDrySpot(-26, 8, 16, 0.28, 2.0, 4.0);
       const g = new THREE.Group();
       g.position.set(sp.x, getTerrainHeight(sp.x, sp.z), sp.z);
       g.rotation.y = 0.92;
@@ -349,7 +351,7 @@ export function buildFaunaWorld({
       g.add(tail);
 
       faunaGroup.add(g);
-      if (solidColliders) solidColliders.push({ x: sp.x, z: sp.z, r: 2.0 });
+      if (solidColliders) solidColliders.addCircle(sp.x, sp.z, 1.85, "elephant");
       eleList.push({ leftEar, rightEar, trunkPivot, headPivot, tail });
       positions.elephant.push({ x: sp.x, z: sp.z });
     }
@@ -375,7 +377,7 @@ export function buildFaunaWorld({
         yaw = curatedSavatthi[i].yaw;
       } else {
         const z0 = (recipe?.zones && recipe.zones[0]) || { x: -16, z: -12 };
-        sp = sampleDrySpot(z0.x - 10 + i * 7, z0.z - 8 + (i % 2) * 8, 12, 0.24, 1.8);
+        sp = sampleDrySpot(z0.x - 10 + i * 7, z0.z - 8 + (i % 2) * 8, 12, 0.24, 1.8, 4.0);
         yaw = range(0, TAU);
       }
 
@@ -406,7 +408,7 @@ export function buildFaunaWorld({
       g.add(tail);
 
       faunaGroup.add(g);
-      if (solidColliders) solidColliders.push({ x: sp.x, z: sp.z, r: 1.0 });
+      if (solidColliders) solidColliders.addCircle(sp.x, sp.z, 0.85, "zebu");
       zebuList.push({ neckPivot, tail, phase: i * 1.8, grazes: i % 2 === 0 });
       positions.zebu.push({ x: sp.x, z: sp.z });
     }

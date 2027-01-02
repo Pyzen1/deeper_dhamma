@@ -109,20 +109,20 @@ All architecture compiles into **7 static material-batched `MeshChunk`s per worl
 | `addCankamaWalkway` | `monastery_buildings.js` | `11.0 × 2.8 × 3.6 m` | Brick-curbed swept earth walking track, twin teak post rows, airy hipped thatch canopy |
 | `addToranaGate` | `monastery_buildings.js` | `4.8 × 1.2 × 5.4 m` | Twin teak pillars on stepped bases, double arched volute cross-lintels, vertical struts, *vedikā* wings |
 | `addVedikaEnclosure` | `monastery_buildings.js` | `r = 5.2–6.2 m × 1.35 m` | Octagonal/square wooden post-and-3-rail fence with open walkable entrance gap |
-| `addDvarakotthakaCityGate` | `civic_buildings.js` | `(4.8 + 2×tower + 2×wing) × 3.8 × 9.6 m` | Battered brick *pākāra* ramparts, twin bastion towers with galleries, *śālā* gatehouse over `4.8 m` clear road |
+| `addDvarakotthakaCityGate` | `civic_buildings.js` | `(4.8 + 2×tower + 2×wing) × 3.8 × 9.6 m` | Non-overlapping 3-tier brick bastion towers (OBB colliders), lofted *pākāra* wings, *śālā* gatehouse over `4.8 m` clear road |
 | `addCourtyardMerchantHouse` | `civic_buildings.js` | `7.6 × 5.8 × (5.2–8.4 m)` | Brick plinth, timber-framed plaster walls, recessed `2.15 m` alms doorway, *jāla* windows, 2F balcony + *śālā* roof |
 | `addVillageHut` | `civic_buildings.js` | `4.6 × 3.6 × 4.0 m` | Low earth plinth, corner teak posts, wattle/clay walls, overhanging reed thatch, doorway & side grain jar |
 | `addMarketStall` | `civic_buildings.js` | `3.4 × 2.2 × 2.7 m` | Timber poles, angled natural-dye cotton awning, counter, woven spice baskets & stacked terracotta pots |
 | `addRingWell` | `civic_buildings.js` | `r = 1.1 m` | NBPW stacked brick rim, dark water plane, stepped paving apron, teak A-frame pulley & clay *ghaṭa* jars |
 | `addBullockCart` | `civic_buildings.js` | `4.4 × 1.8 × 2.2 m` | Twin 8-spoke wooden wheels (`r = 0.68 m`), plank bed, side rails, arched bamboo canopy, yoke poles |
 | `addStreetPropsCluster` | `civic_buildings.js` | `3.0 × 2.4 m` | Terracotta *ghaṭa* jars, plastered grain silo, stone oil-lamp pillar (*dīpastambha*), wooden bench, bamboo fence |
-| `addRampartWallRun` | `civic_buildings.js` | continuous segments | Terrain-conforming battered fired-brick *pākāra* rampart with stepped merlons & spaced colliders |
-| `addBastionTower` | `civic_buildings.js` | `4.2 × 4.2 × 9.6 m` | Corner/flank *aṭṭālaka* brick watchtower with timber *vedikā* gallery & *śālā* cap |
-| `addMoatCauseway` | `civic_buildings.js` | `7.4 × 4.6 m` | Timber-and-brick bridge crossing a terrain-conforming dark-teal exterior *parikhā* moat |
-| `addCompoundWall` | `civic_buildings.js` | continuous (`1.45–1.85 m`) | Mud-brick courtyard/monastery enclosure wall (`kudya`) with terracotta coping tiles |
+| `addRampartWallRun` | `civic_buildings.js` | continuous segments | 3 stacked non-overlapping lofted wall tiers (`addLoftedWallBand`), inset merlons, continuous capsule collider |
+| `addBastionTower` | `civic_buildings.js` | `4.2 × 4.2 × 9.6 m` | Non-overlapping 3-tier *aṭṭālaka* brick watchtower with timber *vedikā* gallery, *śālā* cap & OBB collider |
+| `addMoatCauseway` | `civic_buildings.js` | `7.4 × 4.6 m` | Timber-and-brick bridge crossing a terrain-conforming dark-teal exterior *parikhā* moat (parapet capsule colliders) |
+| `addCompoundWall` | `civic_buildings.js` | continuous (`1.45–1.85 m`) | 3-tier non-overlapping lofted mud-brick enclosure wall (`kudya`) with terracotta coping & continuous capsule collider |
 | `addCivicSanthagara` | `civic_buildings.js` | `9.2 × 6.2 × 6.2 m` | Pillared crossroads civic assembly hall with raised dais & *śālā* barrel-vault roof |
 | `addArtisanWorkshop` | `civic_buildings.js` | `5.4 × 4.2 m` | Potter's domed brick kiln + drying jars **or** open weaver's timber loom shed with dyed cloth bolts |
-| `addBundedFields` | `civic_buildings.js` | `4 × 2` grid (`~30 × 11 m`) | Rectangular Magadhan bunded *khetta* rice-paddy & barley plots outside villages & market towns |
+| `addBundedFields` | `civic_buildings.js` | `4 × 2` grid (`~30 × 11 m`) | Rectangular Magadhan bunded *khetta* plots with shared non-overlapping horizontal/trimmed vertical bund ridges |
 | `mountCityHorizon` | `city_horizon.js` | outer ring (135–185 inst) | Ultra-light instanced *śālā* rooftops, courtyard mansions & watchtowers (**3 draw calls**, `castShadow = false`) |
 
 ---

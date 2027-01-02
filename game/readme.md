@@ -36,7 +36,8 @@ game/
 │       ├── math_utils.js             # Shared math, noise, fbm, mulberry32, mirrorXYZ helpers
 │       ├── world_bounds.js           # Canonical playable bounds, terrain & field dimensions
 │       ├── mesh_chunk.js             # Shared indexed geometry builder (flora, cards, geology, fauna)
-│       ├── walker.js                 # Locomotion physics, turning, slope/lying fit & preview pose state
+│       ├── collision.js              # Spatial-hashed 2D CollisionWorld (circle/OBB/capsule, wall sliding, clear-start search)
+│       ├── walker.js                 # Locomotion physics, sliding, turning, slope/lying fit & preview pose state
 │       ├── controller.js             # WASD/Arrows, click-to-walk, dbl-click run, orbit, blur reset, dispose
 │       ├── minimap.js                # Fixed north-up 201x184 minimap (166x152m) + compass/pitch dials
 │       ├── renderer.js               # Follow default (0 deg, 7.71m), shadows, -22..85 pitch, dispose
@@ -100,6 +101,6 @@ make run                          # Serve at http://127.0.0.1:34270/ via dev_ser
 make avatars                      # Rebuild MakeHuman CC0 SkinnedMesh binaries via Blender 5.2
 make textures                     # Regenerate 13 seamless 512x512 CC0 WebP albedo + normal pairs
 make recipes                      # Re-export 65 Walk Path recipes from databases/buddha_map.db
-make inspect                      # Capture 8 biome + 9 arch + 6 fauna + 18 avatar PNGs & leak checks
+make inspect                      # Run 45-map start audit, collision checks, captures & leak checks
 make test                         # Run pytest suite for game/tools and asset integrity
 ```

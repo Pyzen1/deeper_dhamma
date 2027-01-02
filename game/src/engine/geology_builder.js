@@ -50,9 +50,11 @@ export function buildGeologyWorld({
   const waterLevel = terrainField.waterLevel;
   const steamWisps = [];
 
+  const z0 = (recipe.zones && recipe.zones[0]) || null;
   const isAvoidZone = (x, z, minWater = 2.0, minPath = 0.25) => {
     if (terrainField.getWaterSignedDistance(x, z) < minWater) return true;
     if (trailField.get(x, z, 0) > minPath) return true;
+    if (z0 && Math.hypot(x - z0.x, z - z0.z) < 6.5) return true;
     return false;
   };
 
@@ -78,7 +80,7 @@ export function buildGeologyWorld({
     // Pale quartz-vein rib slice
     ch.addBox(x, gy + height * 0.28, z, width * 0.42, height * 0.55, 0.35, yaw + 0.12, 0.28, 0.05, 0xe8e0d6, 1.08, 0.3);
     trailField.dab(x, z, width * 0.95, 1, 0.76);
-    solidColliders.push({ x, z, r: width * 0.46 });
+    solidColliders.addBox(x, z, width * 1.05, width * 0.46, yaw, "quartzite_crag");
   }
 
   // --- 2. Vindhyan / Chunar Horizontally Bedded Sandstone Escarpment ---
@@ -110,7 +112,7 @@ export function buildGeologyWorld({
       );
     }
     trailField.dab(x, z, width * 0.78, 1, 0.72);
-    solidColliders.push({ x, z, r: width * 0.36 });
+    solidColliders.addBox(x, z, width * 0.96, width * 0.44, yaw, "sandstone_escarpment");
   }
 
   // --- 3. Chotanagpur Granite-Gneiss Inselberg Dome & Jointed Slabs ---
@@ -134,7 +136,7 @@ export function buildGeologyWorld({
       flat ? 0.62 : 0
     );
     trailField.dab(x, z, rx * 1.18, 1, 0.74);
-    if (!flat || height > 2.2) solidColliders.push({ x, z, r: rx * 0.56 });
+    if (!flat || height > 1.6) solidColliders.addCircle(x, z, rx * 0.82, "granite_dome");
   }
 
   // --- 4. Overhanging Rock-Shelter Cave Grotto (Sattapaṇṇi / Pipphali style) ---
@@ -162,7 +164,12 @@ export function buildGeologyWorld({
     ch.addBox(tx, gy + 0.18 * scale, tz, 3.0 * scale, 0.42 * scale, 2.2 * scale, yaw, 0, 0, 0xc8b8a4, 0.96, 0.3);
 
     trailField.dab(x, z, 4.2 * scale, 1, 0.78);
-    solidColliders.push({ x: wx, z: wz, r: 2.2 * scale });
+    // Exact U-shaped cave colliders: left pier, right pier, and back wall (entrance stays walkable)
+    for (const side of [-1, 1]) {
+      const [px, pz] = toW(side * 2.15 * scale, 0);
+      solidColliders.addBox(px, pz, 1.85 * scale, 3.8 * scale, yaw, "cave_pier");
+    }
+    solidColliders.addBox(wx, wz, 4.6 * scale, 1.2 * scale, yaw, "cave_back");
   }
 
   // --- 5. Angular Talus Scree Apron OR Rounded River Cobble/Shingle Bar ---
@@ -215,7 +222,7 @@ export function buildGeologyWorld({
       );
     }
     trailField.dab(x, z, 2.8 * scale, 1, 0.62);
-    solidColliders.push({ x, z, r: 1.5 * scale });
+    solidColliders.addCircle(x, z, 1.85 * scale, "kankar_spur");
   }
 
   // --- 7. Terraced Earthen/Brick Cetiya Mound OR Vajrāsana Stone Seat ---
@@ -227,7 +234,7 @@ export function buildGeologyWorld({
       ch.addBox(x, gy + 0.24, z, 2.6, 0.52, 1.85, 0.1, 0, 0, 0xd8b482, 1.0, 0.4);
       ch.addBox(x, gy + 0.54, z, 2.25, 0.16, 1.55, 0.1, 0, 0, 0xe4c89a, 1.06, 0.45);
       trailField.dab(x, z, 2.6, 1, 0.55);
-      solidColliders.push({ x, z, r: 1.3 });
+      solidColliders.addBox(x, z, 2.6, 1.85, 0.1, "vajrasana");
       return;
     }
     const tiers = 3;
@@ -238,7 +245,7 @@ export function buildGeologyWorld({
       ch.addFacetedMound(x, gy + t * height * 0.30, z, tr, th, tr * 0.96, 14, 3, t % 2 === 0 ? 0xc27b52 : 0xd09266, null, 0, 0.26, 0.65);
     }
     trailField.dab(x, z, radius * 1.15, 1, 0.66);
-    solidColliders.push({ x, z, r: radius * 0.72 });
+    solidColliders.addCircle(x, z, radius * 0.90, "cetiya");
   }
 
   // --- 8. Stepped Stone / Brick Bathing or Ferry Ghat (terrain-conforming) ---
@@ -339,6 +346,7 @@ export function buildGeologyWorld({
         ch.addBox(bx, by + wallH * 0.32, bz, 1.48, wallH * 0.68, 0.82, yaw + range(-0.04, 0.04), 0, range(-0.04, 0.04), pick([0x9f9286, 0x8e8276, 0xb0a396]), 0.90, 0.45);
         ch.addBox(bx, by + wallH * 0.78, bz, 1.38, wallH * 0.38, 0.72, yaw + range(-0.06, 0.06), 0, range(-0.05, 0.05), pick([0xb2a598, 0x9c8e82]), 1.02, 0.48);
       }
+      solidColliders.addSegment(x0, z0, x1, z1, 0.44, "cyclopean_wall");
     }
   }
 

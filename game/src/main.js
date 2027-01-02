@@ -200,12 +200,13 @@ function boot() {
     minimap.bake(world.minimapData);
 
     const z0 = (recipe.zones && recipe.zones[0]) || { x: -12, z: -6, yaw: 0.62, dist: 38 };
+    const startPos = world.startPosition || { x: z0.x, z: z0.z };
     const targetMode = cameraOpts.cameraMode ?? renderer.cameraMode;
     const targetDist =
       cameraOpts.distance ?? (targetMode === "isometric" ? (z0.dist ?? 38) : DEFAULT_FOLLOW_DISTANCE);
     jumpTo(
-      cameraOpts.x ?? z0.x,
-      cameraOpts.z ?? z0.z,
+      cameraOpts.x ?? startPos.x,
+      cameraOpts.z ?? startPos.z,
       {
         cameraMode: targetMode,
         distance: targetDist,
@@ -279,6 +280,21 @@ function boot() {
       calls: renderer.renderer.info.render.calls,
     }),
     getFaunaPositions: () => (world && world.getFaunaPositions ? world.getFaunaPositions() : {}),
+    checkStart: () => {
+      if (!world || !activeRecipe) return null;
+      const p = avatar.group.position;
+      return {
+        placeSlug: activeRecipe.placeSlug,
+        z0: activeRecipe.zones?.[0] || null,
+        startPosition: world.startPosition,
+        clear: world.isPositionClear(p.x, p.z, 0.35),
+        hits: world.getCollisionHits(p.x, p.z, 0.35),
+        waterDepth: world.getWaterDepthAt(p.x, p.z),
+        inMoat: world.isInMoat(p.x, p.z, 0.5),
+        colliderCount: world.colliderCount,
+      };
+    },
+    testMove: (x0, z0, x1, z1) => (world ? world.moveWithCollision(x0, z0, x1, z1) : null),
   };
 
   // Honor URL query deep-links (?location=uruvela | ?stop=10 | ?role=nun)

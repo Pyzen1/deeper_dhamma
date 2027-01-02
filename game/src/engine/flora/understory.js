@@ -291,7 +291,14 @@ export function createUnderstoryBuilders({
       const mz = z + sa * mt - ca * r * 1.25;
       if (getRiverSignedDistance(mx, mz) > 0.6) addPinnateFern(mx, mz, range(0.85, 1.25));
     }
-    solidColliders.push({ x, z, r: r * 1.5 });
+    solidColliders.addSegment(
+      x - ca * len * 0.48,
+      z - sa * len * 0.48,
+      x + ca * len * 0.48,
+      z + sa * len * 0.48,
+      r,
+      "fallen_log"
+    );
   }
 
   function addVammikaMound(x, z, scale = 1.0) {
@@ -318,7 +325,7 @@ export function createUnderstoryBuilders({
     }
     clayCh.oval(x + 0.24 * scale, gy + 0.14 * scale, z + 0.16 * scale, 0.08 * scale, 0.12 * scale, 0.08 * scale, 0x2c1a10, 5, 3);
     trailField.dab(x, z, 1.15 * scale, 1, 0.72);
-    solidColliders.push({ x, z, r: 0.65 * scale });
+    solidColliders.addCircle(x, z, 0.62 * scale, "vammika");
   }
 
   function addLotus(x, z, r, withBloom = true) {

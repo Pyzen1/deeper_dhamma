@@ -38,8 +38,8 @@ export function addMonasticKuti(ctx, x, z, yaw = 0, variant = 0) {
   const boxZ = -verandaD * 0.5;
   const wallHex = variant % 2 === 0 ? 0xfff6e8 : 0xf8e8cc;
   frame.addBox(ch.plaster, 0, plinthH + wallH * 0.5, boxZ, w - 0.16, wallH, d - 0.16, wallHex, 1.0, 0.34);
-  // Traditional geru red-ochre lower wall dado band
-  frame.addBox(ch.brick, 0, plinthH + 0.26, boxZ, w - 0.12, 0.52, d - 0.12, 0xead0b6, 0.96, 0.45);
+  // Traditional geru red-ochre lower wall dado band (3 cm proud of plaster to avoid Z-fighting)
+  frame.addBox(ch.brick, 0, plinthH + 0.26, boxZ, w - 0.10, 0.52, d - 0.10, 0xead0b6, 0.96, 0.45);
 
   // Dark teak corner & mid-wall framing posts
   for (const sx of [-1, 1]) {
@@ -73,7 +73,7 @@ export function addMonasticKuti(ctx, x, z, yaw = 0, variant = 0) {
 
   trailField.dab(x, z, 3.6, 1, 0.58);
   trailField.dab(x, z, 4.2, 0, 0.45);
-  solidColliders.push({ x, z, r: Math.max(w, d) * 0.52 });
+  solidColliders.addBox(x, z, w + 0.24, d + verandaD + 0.24, yaw, "kuti");
 }
 
 export function addUpatthanasalaHall(ctx, x, z, yaw = 0, scale = 1.0) {
@@ -163,7 +163,7 @@ export function addUpatthanasalaHall(ctx, x, z, yaw = 0, scale = 1.0) {
 
   trailField.dab(x, z, Math.max(w, d) * 0.72, 1, 0.66);
   trailField.dab(x, z, Math.max(w, d) * 0.82, 0, 0.52);
-  solidColliders.push({ x, z, r: Math.min(w, d) * 0.48 });
+  solidColliders.addBox(x, z, w + 0.24, d + 0.24, yaw, "upatthanasala");
 }
 
 export function addCankamaWalkway(ctx, x, z, yaw = 0, length = 10.6) {
@@ -194,10 +194,13 @@ export function addCankamaWalkway(ctx, x, z, yaw = 0, length = 10.6) {
 
   trailField.dab(x, z, w * 0.58, 0, 0.65);
   trailField.dab(x, z, d * 0.95, 1, 0.48);
-  // Only block outer posts, leaving ends open
-  for (const sx of [-1, 1]) {
-    const [wx, wz] = frame.toW2(sx * w * 0.44, d * 0.46);
-    solidColliders.push({ x: wx, z: wz, r: 0.35 });
+  // Block every perimeter column so the entire central walking cloister stays open end-to-end
+  for (let i = 0; i <= pairs; i++) {
+    const px = -w * 0.46 + (i / pairs) * (w * 0.92);
+    for (const sz of [-1, 1]) {
+      const [wx, wz] = frame.toW2(px, sz * (d * 0.5 - 0.14));
+      solidColliders.addCircle(wx, wz, 0.16, "cankama_post");
+    }
   }
 }
 
@@ -224,7 +227,7 @@ export function addToranaGate(ctx, x, z, yaw = 0, scale = 1.0, wingLen = 2.6) {
 
     // Pillar collider (leaves central 3.6 m road completely walkable!)
     const [wx, wz] = frame.toW2(px, 0);
-    solidColliders.push({ x: wx, z: wz, r: 0.48 * scale });
+    solidColliders.addCircle(wx, wz, 0.46 * scale, "torana_pillar");
 
     // Flanking wooden vedika wing rails
     if (wingLen > 0.5) {
@@ -235,6 +238,7 @@ export function addToranaGate(ctx, x, z, yaw = 0, scale = 1.0, wingLen = 2.6) {
       const yStart = terrainField.getTerrainHeight(wx0, wz0) - ground.floorY;
       const yEnd = terrainField.getTerrainHeight(wx1, wz1) - ground.floorY;
       addVedikaSegment(ch.timber, frame, xStart, 0, xEnd, 0, yStart, 1.28 * scale, 0xe8c298, yEnd, ch.brick, 0.5);
+      solidColliders.addSegment(wx0, wz0, wx1, wz1, 0.16, "torana_wing");
     }
   }
 
@@ -295,7 +299,7 @@ export function addVedikaEnclosure(ctx, x, z, radius = 5.6, gapYaw = Math.PI * 0
     const y0 = terrainField.getTerrainHeight(x + x0, z + z0) - gy + 0.04;
     const y1 = terrainField.getTerrainHeight(x + x1, z + z1) - gy + 0.04;
     addVedikaSegment(ch.timber, frame, x0, z0, x1, z1, y0, 1.24, 0xead0ae, y1, ch.brick, 0.55);
-    solidColliders.push({ x: x + (x0 + x1) * 0.5, z: z + (z0 + z1) * 0.5, r: 0.72 });
+    solidColliders.addSegment(x + x0, z + z0, x + x1, z + z1, 0.18, "vedika");
   }
   trailField.dab(x, z, radius + 1.4, 0, 0.52);
   trailField.dab(x, z, radius + 0.6, 1, 0.35);

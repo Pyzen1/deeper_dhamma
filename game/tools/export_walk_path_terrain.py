@@ -33,7 +33,7 @@ def compute_archetype_zones(archetype_id: str, place_slug: str, place_name: str,
     """Returns 4 curated camera/landmark jump zones matching the terrain geometry."""
     if place_slug == "uruvela":
         return [
-            {"id": "bodhimanda", "label": "Bodhimaṇḍa Sacred Pipal", "x": -18, "z": -6, "yaw": 0.62, "dist": 36},
+            {"id": "bodhimanda", "label": "Bodhimaṇḍa Sacred Pipal", "x": -6, "z": 0, "yaw": 0.62, "dist": 36},
             {"id": "neranjara_sand", "label": "Braided Nerañjarā Sandbars", "x": 18, "z": 6, "yaw": 0.92, "dist": 44},
             {"id": "senanigama_ford", "label": "Senānigama Sandbank Ford", "x": 4, "z": 36, "yaw": 0.45, "dist": 40},
             {"id": "uruvela_grove", "label": "Uruvelā Terrace Edge", "x": -46, "z": 24, "yaw": 0.72, "dist": 38},
@@ -61,29 +61,30 @@ def compute_archetype_zones(archetype_id: str, place_slug: str, place_name: str,
         ]
     if place_slug == "palileyya":
         return [
-            {"id": "bhaddasala", "label": "Bhaddasāla & Elephant", "x": -12, "z": -4, "yaw": 0.62, "dist": 34},
+            {"id": "bhaddasala", "label": "Bhaddasāla & Elephant", "x": -7, "z": -2, "yaw": 0.62, "dist": 34},
             {"id": "kankar_gully", "label": "Rakkhita Ravine Edge", "x": -40, "z": 24, "yaw": 0.48, "dist": 40},
             {"id": "river_bluff", "label": "Yamunā Bluff Overlook", "x": 18, "z": -10, "yaw": 0.96, "dist": 42},
             {"id": "simsapa_shade", "label": "Shaded Siṁsapā Grove", "x": -28, "z": -28, "yaw": 0.72, "dist": 36},
         ]
     if place_slug == "campa":
         return [
-            {"id": "gaggara_lake", "label": "Gaggarā Lotus Lake", "x": -28, "z": -4, "yaw": 0.64, "dist": 40},
+            {"id": "gaggara_lake", "label": "Gaggarā Lotus Lake", "x": -28, "z": -16, "yaw": 0.64, "dist": 40},
             {"id": "campaka_grove", "label": "Campaka Blossom Grove", "x": -48, "z": 18, "yaw": 0.52, "dist": 36},
             {"id": "ganga_diara", "label": "Gaṅgā Diara Levee", "x": 14, "z": -6, "yaw": 0.96, "dist": 48},
             {"id": "ferry_ghat", "label": "Riverbank Ferry Ghat", "x": 22, "z": 24, "yaw": 1.10, "dist": 42},
         ]
     if place_slug == "baranasi":
         return [
-            {"id": "isipatana_park", "label": "Isipatana Deer Park", "x": -24, "z": -8, "yaw": 0.58, "dist": 40},
+            {"id": "isipatana_park", "label": "Isipatana Deer Park", "x": -24, "z": -16, "yaw": 0.58, "dist": 40},
             {"id": "rajghat_bluff", "label": "Rajghat Kankar Bluff", "x": 14, "z": -4, "yaw": 0.94, "dist": 42},
             {"id": "sandstone_ledge", "label": "River Ghat Terrace", "x": 16, "z": 24, "yaw": 1.08, "dist": 38},
             {"id": "simsapa_glade", "label": "North Siṁsapā Glade", "x": -44, "z": 22, "yaw": 0.44, "dist": 38},
         ]
 
     if archetype_id == "terai_sal_foothills":
+        z0_x, z0_z = (-16, -16) if place_slug == "kapilavatthu" else (-16, -6)
         return [
-            {"id": "maya_tank", "label": f"{place_name} Tank & Ghat", "x": -34, "z": -6, "yaw": 0.62, "dist": 38},
+            {"id": "maya_tank", "label": f"{place_name} Tank & Ghat", "x": z0_x, "z": z0_z, "yaw": 0.62, "dist": 38},
             {"id": "sala_grove", "label": "Blossoming Sāla Grove", "x": -8, "z": 14, "yaw": 0.52, "dist": 36},
             {"id": "rohini_stream", "label": "Pebble Stream & Kans", "x": 28, "z": -8, "yaw": 1.02, "dist": 40},
             {"id": "terai_horizon", "label": "Himalayan Foothills View", "x": -4, "z": -28, "yaw": 0.14, "dist": 44},
@@ -96,8 +97,9 @@ def compute_archetype_zones(archetype_id: str, place_slug: str, place_name: str,
             {"id": "andhavana", "label": "Andhavana Deep Sāla", "x": -34, "z": 44, "yaw": 0.58, "dist": 36},
         ]
     if archetype_id == "magadha_quartzite_hills":
+        z0_x, z0_z = (-12, -16) if place_slug == "rajagaha" else (-14, -8)
         return [
-            {"id": "vulture_crag", "label": "Quartzite Crag Path", "x": -14, "z": -8, "yaw": 0.62, "dist": 42},
+            {"id": "vulture_crag", "label": "Quartzite Crag Path", "x": z0_x, "z": z0_z, "yaw": 0.62, "dist": 42},
             {"id": "hot_spring", "label": "Tapodā Hot Spring Gorge", "x": -42, "z": 14, "yaw": 0.72, "dist": 38},
             {"id": "veluvana", "label": "Bamboo & Palāsa Basin", "x": 22, "z": 12, "yaw": 0.94, "dist": 40},
             {"id": "cave_terrace", "label": "Rock-Shelter Cave Slope", "x": -8, "z": 36, "yaw": 0.44, "dist": 38},
@@ -110,22 +112,25 @@ def compute_archetype_zones(archetype_id: str, place_slug: str, place_name: str,
             {"id": "river_ford", "label": "Shallow Sandbank Ford", "x": 8, "z": 34, "yaw": 0.55, "dist": 40},
         ]
     if archetype_id == "middle_ganga_kankar_bluff":
+        z0_x, z0_z = (-14, -16) if place_slug == "kosambi" else (-12, -6)
         return [
-            {"id": "bluff_rim", "label": f"{place_name} Bluff Rim", "x": -12, "z": -6, "yaw": 0.66, "dist": 40},
+            {"id": "bluff_rim", "label": f"{place_name} Bluff Rim", "x": z0_x, "z": z0_z, "yaw": 0.66, "dist": 40},
             {"id": "ravine_cut", "label": "Kankar Ravine & Ledges", "x": -38, "z": 20, "yaw": 0.48, "dist": 40},
             {"id": "river_ghat", "label": "Entrenched River Ghat", "x": 18, "z": 6, "yaw": 1.02, "dist": 44},
             {"id": "park_savanna", "label": "Deer-Park Savanna", "x": -34, "z": -28, "yaw": 0.54, "dist": 38},
         ]
     if archetype_id == "gangetic_diara_confluence":
+        z0_z = -16 if PLACE_SETTLEMENTS.get(place_slug, {}).get("tier") == "mahanagara" else -6
         return [
-            {"id": "orchard_park", "label": f"{place_name} Mango Orchard", "x": -36, "z": -6, "yaw": 0.58, "dist": 38},
+            {"id": "orchard_park", "label": f"{place_name} Mango Orchard", "x": -36, "z": z0_z, "yaw": 0.58, "dist": 38},
             {"id": "chaur_lake", "label": "Chaur Oxbow Marsh", "x": -44, "z": 22, "yaw": 0.68, "dist": 40},
             {"id": "diara_levee", "label": "Diara Mega-River Levee", "x": 10, "z": -2, "yaw": 1.04, "dist": 48},
             {"id": "cetiya_ghat", "label": "Cetiya & Ferry Ghat", "x": 12, "z": 28, "yaw": 0.90, "dist": 40},
         ]
     if archetype_id == "western_doab_arid_scrub":
+        z0_z = -16 if PLACE_SETTLEMENTS.get(place_slug, {}).get("tier") == "mahanagara" else -8
         return [
-            {"id": "nimba_crossroad", "label": f"{place_name} Nimba Shade", "x": -10, "z": -8, "yaw": 0.56, "dist": 38},
+            {"id": "nimba_crossroad", "label": f"{place_name} Nimba Shade", "x": -10, "z": z0_z, "yaw": 0.56, "dist": 38},
             {"id": "bhur_ridge", "label": "Bhur Sand Ridge", "x": 28, "z": -16, "yaw": 0.88, "dist": 42},
             {"id": "khera_mound", "label": "Ancient Khera Mound", "x": -40, "z": 18, "yaw": 0.48, "dist": 40},
             {"id": "dry_nullah", "label": "Dry Pebble Nullah", "x": 16, "z": 28, "yaw": 1.02, "dist": 38},
