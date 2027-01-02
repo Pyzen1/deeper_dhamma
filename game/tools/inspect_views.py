@@ -205,6 +205,8 @@ def main() -> int:
         s.bind(("127.0.0.1", 0))
         cdp_port = s.getsockname()[1]
 
+    profile_dir = Path(tempfile.mkdtemp(prefix="patipada_inspect_"))
+
     proc = subprocess.Popen(
         [
             str(chrome_path),
@@ -214,7 +216,7 @@ def main() -> int:
             "--use-angle=swiftshader-webgl",
             "--ignore-gpu-blocklist",
             f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={tempfile.mkdtemp(prefix='patipada_inspect_')}",
+            f"--user-data-dir={profile_dir}",
             "--window-size=1280,760",
             "--no-first-run",
             "--no-default-browser-check",
@@ -438,6 +440,10 @@ def main() -> int:
         except Exception:
             proc.kill()
         httpd.shutdown()
+        shutil.rmtree(profile_dir, ignore_errors=True)
+        if profile_dir.exists():
+            time.sleep(0.5)
+            shutil.rmtree(profile_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

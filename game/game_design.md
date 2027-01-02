@@ -347,7 +347,7 @@ When an encounter triggers, the bottom bar gently folds into a **parchment dialo
 ### Recommended Technical Stack
 
 - **Renderer:** **Three.js** (self-hosted under `game/vendor/three/` — no external CDN dependency so offline play works out of the box).
-- **Build Toolchain (Locked — Option A):** **Zero-Build Vanilla ES Modules** + self-hosted `three@0.170.0/build/three.module.min.js`. Matches `deeper_dhamma/map/` and `deeper_dhamma/web/` directly, requires no Node.js/npm build step, eliminates `node_modules` bloat, and reloads instantaneously via `python -m http.server` or `python main.py serve --run`. *(Clean native ES modules also migrate smoothly to Vite/TypeScript later if the project ever warrants it.)*
+- **Build Toolchain (Locked — Option A):** **Zero-Build Vanilla ES Modules** + self-hosted `three@0.170.0/build/three.module.min.js`. Matches `deeper_dhamma/map/` and `deeper_dhamma/web/` directly, requires no Node.js/npm build step, eliminates `node_modules` bloat, and reloads instantaneously via `make run` (`python tools/dev_server.py --run`) or `python main.py serve --run`. *(Clean native ES modules also migrate smoothly to Vite/TypeScript later if the project ever warrants it.)*
 - **Audio:** Native **Web Audio API** procedural synthesizer (`audio_synth.js`).
 - **Data-Driven Scenario Engine:** Every scenario lives in a standalone JSON file (`src/scenarios/*.json`) defining:
   - `camera_mode` (`"isometric"` | `"third_person"`) as a per-scenario (and future per-zone) camera profile — **starting with `"isometric"` for Scenario 1**, while keeping `renderer.js` cleanly parameterized so closer-intimacy future scenarios (e.g., the Kosala forest road or Kosambī monastery halls) can use `"third_person"`

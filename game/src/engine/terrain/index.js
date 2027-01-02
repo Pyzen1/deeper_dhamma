@@ -231,6 +231,8 @@ export function buildWorldTerrain(scene, recipeInput = null) {
     if (ov.bodhiTree && Math.hypot(x + 18, z + 6) < 9.0) continue;
     if (ov.twinSala && Math.hypot(x + 18, z + 6) < 7.5) continue;
     if (ov.parileyyakaElephant && Math.hypot(x + 16, z + 2) < 8.5) continue;
+    // Keep default Jetavana Grove & Tank camera (~(-33, +8)) -> walker (-49, -14) sightline clear
+    if (recipe.archetypeId === "kosala_monastery_park" && Math.hypot(x + 41, z - 1) < 13.0) continue;
     let tooClose = false;
     for (const h of heroTrees) {
       if (Math.hypot(x - h.x, z - h.z) < 9.8) {
