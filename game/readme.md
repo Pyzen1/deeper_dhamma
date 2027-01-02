@@ -52,6 +52,7 @@ game/
 | Change posture | `P` or top-right **Posture** selector (`Stand`, `Alms Bowl` + **Fill/Empty Bowl** rice toggle, `Añjali Bow`, `Sit (Seat)`, `Meditate`, `Sit (Rest)`, `Prostrate`, `Lie (Back)`, `Lie (Lion)`) |
 | Switch Monk / Nun | `R` or top-right **Monk** / **Nun** button |
 | Orbit & tilt camera | Right-drag (yaw left/right, pitch `-5°–85°` up/down) or `Q` / `E` |
+| Pan camera | Middle-drag on viewport or click/drag minimap (double-click minimap to re-center) |
 | Zoom | Mouse wheel (`0.55–180` iso, `0.55–48` follow; face close-up without clipping) |
 | Toggle camera (`Iso` / `Follow`) | `C` or top-right button |
 | Switch location | Top-left **Location** dropdown (45 unique locations grouped by terrain region) |

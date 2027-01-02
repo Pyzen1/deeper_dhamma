@@ -4,6 +4,7 @@
  *   Shift          faster glide
  *   Left click/tap click-to-walk on sculpted terrain
  *   Right drag / Q,E  orbit camera
+ *   Middle drag    pan camera
  *   Mouse wheel    zoom
  *   C              toggle Iso / Follow camera
  */
@@ -22,6 +23,7 @@ export class GameController {
     this.walkTargetFast = false;
     this.lastClickTime = 0;
     this.draggingOrbit = false;
+    this.draggingPan = false;
     this.lastDragX = 0;
     this.lastDragY = 0;
 
@@ -42,6 +44,13 @@ export class GameController {
     };
     this._onKeyUp = (e) => this.keys.delete(e.code);
     this._onPointerDown = (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        this.draggingPan = true;
+        this.lastDragX = e.clientX;
+        this.lastDragY = e.clientY;
+        return;
+      }
       if (e.button === 2) {
         this.draggingOrbit = true;
         this.lastDragX = e.clientX;
@@ -60,15 +69,23 @@ export class GameController {
       }
     };
     this._onPointerMove = (e) => {
-      if (!this.draggingOrbit) return;
+      if (!this.draggingOrbit && !this.draggingPan) return;
       const dx = e.clientX - this.lastDragX;
       const dy = e.clientY - this.lastDragY;
       this.lastDragX = e.clientX;
       this.lastDragY = e.clientY;
-      this.callbacks.onOrbit?.(-dx * 0.008, dy * 0.007);
+      if (this.draggingPan) {
+        this.callbacks.onPan?.(dx, dy);
+      } else {
+        this.callbacks.onOrbit?.(-dx * 0.008, dy * 0.007);
+      }
     };
     this._onPointerUp = () => {
       this.draggingOrbit = false;
+      this.draggingPan = false;
+    };
+    this._onAuxClick = (e) => {
+      if (e.button === 1) e.preventDefault();
     };
     this._onWheel = (e) => {
       e.preventDefault();
@@ -83,6 +100,7 @@ export class GameController {
     window.addEventListener("pointerup", this._onPointerUp);
     canvas.addEventListener("wheel", this._onWheel, { passive: false });
     canvas.addEventListener("contextmenu", this._onContextMenu);
+    canvas.addEventListener("auxclick", this._onAuxClick);
   }
 
   clearWalkTarget() {

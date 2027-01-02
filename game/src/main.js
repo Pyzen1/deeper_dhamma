@@ -4,8 +4,8 @@
  * grouped by their 8 physiographic terrain regions.
  */
 import * as THREE from "three";
-import { GameController } from "./engine/controller.js?v=6";
-import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/renderer.js?v=8";
+import { GameController } from "./engine/controller.js?v=7";
+import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/renderer.js?v=9";
 import { buildWorldTerrain } from "./engine/terrain.js";
 import { Minimap, renderCompass, renderPitchDial } from "./engine/minimap.js?v=6";
 import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar_builder.js?v=20";
@@ -174,6 +174,7 @@ function boot() {
       marker.material.opacity = 0.78;
     },
     onOrbit: (dYaw, dPitch = 0) => renderer.orbit(dYaw, dPitch),
+    onPan: (dx, dy) => renderer.panScreen(dx, dy),
     onZoom: (d) => renderer.zoom(d),
     onToggleCamera: () => {
       const m = renderer.toggleCameraMode();

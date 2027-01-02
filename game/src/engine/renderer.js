@@ -232,6 +232,26 @@ export class GameRenderer {
     this._snapNextFrame = true;
   }
 
+  /**
+   * Pans the camera along the ground plane from screen-space drag deltas (middle mouse).
+   * @param {number} dx @param {number} dy
+   */
+  panScreen(dx, dy) {
+    const { loX, hiX, loZ, hiZ } = this._getCameraClampBounds();
+    if (loX >= hiX && loZ >= hiZ) return;
+    const dist = this.cameraMode === "isometric" ? this.isoDistance : this.followDistance;
+    const scale = Math.max(0.002, dist * 0.0018);
+    const baseX = this.cameraFocus ? this.cameraFocus.x : this.currentLookAt.x;
+    const baseZ = this.cameraFocus ? this.cameraFocus.z : this.currentLookAt.z;
+    const sinY = Math.sin(this.cameraYaw);
+    const cosY = Math.cos(this.cameraYaw);
+    // Right axis = (cosY, -sinY), Forward axis = (-sinY, -cosY)
+    const worldDx = (-dx * cosY - dy * sinY) * scale;
+    const worldDz = (dx * sinY - dy * cosY) * scale;
+    this.cameraFocus = this._clampCameraCenter(baseX + worldDx, baseZ + worldDz);
+    this._snapNextFrame = true;
+  }
+
   clearCameraFocus() {
     if (this.cameraFocus) this._snapNextFrame = true;
     this.cameraFocus = null;
