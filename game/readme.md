@@ -25,20 +25,23 @@ game/
 │   └── textures/                     # 8 CC0 Poly Haven 512x512 albedo + normal pairs
 ├── vendor/three/                     # Self-hosted Three.js r170 module
 ├── src/
-│   ├── main.js                       # Terrain View boot, URL deep-links, walker, minimap
-│   ├── pose_editor.js                # Pose Studio controller, orbit camera & JSON save/export
-│   ├── data/walk_path_recipes.js     # Generated 45 unique locations (8 terrain archetypes)
+│   ├── main.js                       # Terrain View boot, URL deep-links, minimap & debug hook
+│   ├── pose_editor.js                # Pose Studio controller & poses.json load/save/export
+│   ├── ui/hud.js                     # Terrain View DOM HUD (selector, chips, sliders, links)
+│   ├── studio/                       # Pose Studio viewport (studio_scene.js) & controls (pose_controls.js)
+│   ├── data/walk_path_recipes.js     # Generated 45 unique locations + 65 slug-joined stops
 │   └── engine/
 │       ├── math_utils.js             # Shared math, noise, fbm, mulberry32, mirrorXYZ helpers
 │       ├── world_bounds.js           # Canonical playable bounds, terrain & field dimensions
 │       ├── mesh_chunk.js             # Shared indexed geometry builder (flora + geology)
+│       ├── walker.js                 # Locomotion physics, turning, slope/lying fit & preview pose state
 │       ├── controller.js             # WASD/Arrows, click-to-walk, dbl-click run, orbit, blur reset, dispose
 │       ├── minimap.js                # Fixed north-up 201x184 minimap (166x152m) + compass/pitch dials
 │       ├── renderer.js               # 2048px shadows, sky/fog, 0.55-180 zoom, -5..85 pitch, dispose
 │       ├── geology_builder.js        # Crags, ledges, domes, caves, ghats, hot springs
-│       ├── fauna_builder.js          # Deer, egrets, Sarus cranes, peafowl, elephant, vultures
-│       ├── avatar/                   # Modular SkinnedMesh rig, poses.json, breath overlay, drape, rice bowl
-│       ├── flora/                    # 11 hero tree species, 6 perimeter archetypes, understory
+│       ├── fauna_builder.js          # Shared-geometry deer, egrets, Sarus cranes, peafowl, elephant, vultures
+│       ├── avatar/                   # SkinnedMesh rig, required poses.json, breath overlay, drape, rice bowl
+│       ├── flora/                    # 11 hero trees (parameterized broadleaf), 6 archetypes, understory
 │       └── terrain/                  # Heightmap, slope/lying fit, trail field, shaders & full GPU disposal
 └── tools/
     ├── build_avatars.py              # CLI wrapper for avatar_pipeline/ (-r/--run, --blender-exe)

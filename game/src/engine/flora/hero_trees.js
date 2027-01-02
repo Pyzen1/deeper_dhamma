@@ -1,6 +1,8 @@
 /**
  * Hero-grade procedural Ancient Indian tree species builders (11 species).
- * Preserves exact PRNG call sequences for deterministic landscapes.
+ * Sala, Mango, Pipal, Nimba, Campaka, and Simsapa share the parameterized
+ * addBroadleafTree() pipeline; Banyan, Bamboo, Palmyra, Palasa, and Acacia
+ * retain dedicated structural builders.
  */
 import { TAU, lerp, createRngHelpers } from "../math_utils.js";
 import { alloR, alloSpan } from "./species_catalog.js";
@@ -98,6 +100,265 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     }
   }
 
+  /**
+   * Parameterized 3-order broadleaf tree builder (trunk -> buttresses -> limbs ->
+   * optional secondary branches & twigs -> layered leaf sprays -> optional blossoms/fruit).
+   */
+  function addBroadleafTree(x, z, height, cfg, opts = {}) {
+    const girth = opts.girth ?? 1.0;
+    const foliage = opts.foliage ?? 1.0;
+    const spread = opts.spread ?? 1.0;
+    const barkCh = getChunk(x, z, "bark");
+    const floraCh = getChunk(x, z, "flora");
+    const gy = getTerrainHeight(x, z);
+    const ph = rand() * TAU;
+
+    const baseR = cfg.fixedBaseR ? cfg.fixedBaseR * girth : alloR(height, cfg.refH, cfg.refR, girth);
+    const crownSpan = alloSpan(height, cfg.refH, spread);
+    const crownRich = cfg.useCrownRich ? Math.min(cfg.crownRichCap, Math.pow(Math.max(0.75, height / cfg.refH), cfg.crownRichExp)) : 1.0;
+    const boleH = height * range(cfg.boleMin, cfg.boleMax);
+    const leafScale = Math.max(cfg.leafScaleMin, Math.min(cfg.leafScaleMax, 0.82 + foliage * 0.28));
+
+    const swayX = cfg.tallSway ? range(-0.48, 0.48) : 0;
+    const swayZ = cfg.tallSway ? range(-0.48, 0.48) : 0;
+    const trunkPts = cfg.tallSway
+      ? [
+          [x, gy - 0.3, z],
+          [x + swayX * 0.3, gy + boleH * 0.45, z + swayZ * 0.3],
+          [x + swayX * 0.75, gy + boleH, z + swayZ * 0.75],
+          [x + swayX, gy + height * 0.80, z + swayZ],
+        ]
+      : [
+          [x, gy - cfg.rootSink, z],
+          [x + range(-cfg.midWobble, cfg.midWobble), gy + boleH * cfg.midFrac, z + range(-cfg.midWobble, cfg.midWobble)],
+          [x, gy + boleH, z],
+        ];
+    barkCh.flutedTrunk(trunkPts, cfg.trunkRadii.map((f) => baseR * f), cfg.barkHex, cfg.trunkSegs, cfg.fluteAmp, cfg.fluteFreq, ph, cfg.uvU, cfg.uvV);
+
+    const rootCount = cfg.rootCountFn ? cfg.rootCountFn(girth) : Math.max(4, Math.round(4 + girth * 2));
+    addButtressRoots(barkCh, x, z, baseR * (cfg.rootBaseMul ?? 1.0), rootCount, cfg.rootMin, cfg.rootMax, ph);
+    if (cfg.vineTurns > 0) {
+      addTrunkDetails(barkCh, floraCh, x + swayX * 0.2, z + swayZ * 0.2, gy, baseR * cfg.detailRMul, boleH, ph, cfg.vineTurns);
+    }
+
+    const limbs = cfg.limbCountFn ? cfg.limbCountFn(spread, foliage) : Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + foliage * 0.25))));
+    for (let b = 0; b < limbs; b++) {
+      const ba = ph + (TAU * b) / limbs + range(-cfg.limbYawJit, cfg.limbYawJit);
+      const startX = cfg.tallSway ? x + swayX * 0.8 : x;
+      const startZ = cfg.tallSway ? z + swayZ * 0.8 : z;
+      const startY = cfg.tallSway ? gy + boleH + (b / limbs) * (height * 0.28) : gy + boleH * cfg.limbStartFrac;
+      const reach = range(cfg.reachMin, cfg.reachMax) * crownSpan;
+      const ex = x + swayX + Math.cos(ba) * reach;
+      const ez = z + swayZ + Math.sin(ba) * reach;
+      const ey = (cfg.tallSway ? startY : gy + boleH) + height * range(cfg.riseMin, cfg.riseMax);
+
+      barkCh.flutedTrunk(
+        [[startX, startY, startZ], [(x + ex) * 0.5, (startY + ey) * 0.5 + cfg.midArch, (z + ez) * 0.5], [ex, ey, ez]],
+        cfg.limbRadii.map((f) => baseR * f),
+        cfg.limbHex,
+        cfg.limbSegs,
+        cfg.limbFlute,
+        5,
+        ph + b,
+        cfg.limbUvU,
+        cfg.limbUvV
+      );
+
+      if (cfg.secLevels === 0) {
+        addLeafSprayCluster(floraCh, ex, ey, ez, Math.max(8, Math.round(cfg.limbLeafBase * foliage)), cfg.limbSpray * spread, cfg.leafLen * leafScale, cfg.leafW * leafScale, cfg.pal, rand, 2);
+        if (cfg.onLimbTip) cfg.onLimbTip(floraCh, ex, ey, ez, foliage);
+        continue;
+      }
+
+      const secCount = cfg.secCountFn ? cfg.secCountFn(foliage) : 2;
+      for (let s = 0; s < secCount; s++) {
+        const sa = ba + (s - (secCount - 1) * 0.5) * cfg.secSpreadAng;
+        const sLen = cfg.secLenFixed ? cfg.secLenFixed * spread : range(cfg.secLenMin, cfg.secLenMax) * crownSpan;
+        const sx = ex + Math.cos(sa) * sLen;
+        const sz = ez + Math.sin(sa) * sLen;
+        const sy = ey + (cfg.secUseSpread ? range(cfg.secRiseMin, cfg.secRiseMax) : range(cfg.secRiseMin, cfg.secRiseMax) * crownSpan);
+        barkCh.stalk([[ex, ey, ez], [sx, sy, sz]], cfg.secRadii(baseR), cfg.secHex, cfg.secSegs, 0, cfg.secUvU, cfg.secUvV);
+
+        if (!cfg.hasTwigs) {
+          addLeafSprayCluster(floraCh, sx, sy, sz, Math.max(7, Math.round(cfg.twigLeafBase * foliage)), cfg.twigSpray * spread, cfg.leafLen * leafScale, cfg.leafW * leafScale, cfg.pal, rand, 2);
+          if (cfg.onSecTip) cfg.onSecTip(floraCh, sx, sy, sz, foliage);
+          continue;
+        }
+
+        for (let tw = 0; tw < 2; tw++) {
+          const ta = sa + (tw === 0 ? -0.48 : 0.48);
+          const tLen = range(cfg.twigLenMin, cfg.twigLenMax) * crownSpan;
+          const tx = sx + Math.cos(ta) * tLen;
+          const tz = sz + Math.sin(ta) * tLen;
+          const ty = sy + range(cfg.twigRiseMin, cfg.twigRiseMax);
+          barkCh.stalk([[sx, sy, sz], [tx, ty, tz]], cfg.twigRadii, cfg.twigHex, 4, 0, 0.9, 0.4);
+          const leafCnt = Math.max(cfg.minTwigLeaves, Math.round(cfg.twigLeafBase * foliage * crownRich));
+          addLeafSprayCluster(floraCh, tx, ty, tz, leafCnt, cfg.twigSpray * crownSpan, cfg.leafLen * leafScale, cfg.leafW * leafScale, cfg.pal, rand, 2);
+          if (cfg.onTwigTip) cfg.onTwigTip(floraCh, tx, ty, tz, foliage);
+        }
+      }
+    }
+
+    const capY = cfg.capFromBole ? gy + boleH + height * cfg.capFrac : gy + height * cfg.capFrac;
+    const capSpan = cfg.capUsesCrownSpan ? cfg.capSpray * crownSpan : cfg.capSpray * spread;
+    const capLeaves = Math.max(cfg.minCapLeaves, Math.round(cfg.capLeafBase * foliage * (cfg.capUsesCrownRich ? crownRich : 1)));
+    addLeafSprayCluster(floraCh, x + swayX, capY, z + swayZ, capLeaves, capSpan, cfg.capLeafLen * leafScale, cfg.capLeafW * leafScale, cfg.pal, rand, 2);
+    trailField.dab(x, z, height * cfg.aoFrac * spread, 1, cfg.aoStrength);
+  }
+
+  // --- Broadleaf species configured over addBroadleafTree ---
+  function addSalaTree(x, z, height = 13.0, opts = {}) {
+    addBroadleafTree(x, z, height, {
+      refH: 13.0, refR: 0.68, boleMin: 0.46, boleMax: 0.58,
+      tallSway: true, trunkRadii: [1.36, 0.82, 0.66, 0.32], barkHex: 0xf3e1ca,
+      trunkSegs: 14, fluteAmp: 0.095, fluteFreq: 8, uvU: 3.4, uvV: 0.44,
+      rootBaseMul: 1.15, rootCountFn: (g) => Math.max(4, Math.round(5 + g * 2)), rootMin: 1.35, rootMax: 2.25,
+      vineTurns: 1.0, detailRMul: 0.82,
+      useCrownRich: true, crownRichCap: 1.60, crownRichExp: 0.40,
+      leafScaleMin: 0.82, leafScaleMax: 1.24,
+      limbCountFn: (_s, f) => Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + f * 0.26)))),
+      limbYawJit: 0.22, reachMin: 2.8, reachMax: 4.9, riseMin: 0.11, riseMax: 0.23, midArch: 0.3,
+      limbRadii: [0.32, 0.19, 0.085], limbHex: 0xe8d0b5, limbSegs: 8, limbFlute: 0.045, limbUvU: 1.8, limbUvV: 0.38,
+      secLevels: 1, secCountFn: (f) => (f > 0.85 ? 3 : 2), secSpreadAng: 0.58,
+      secLenMin: 1.3, secLenMax: 2.4, secRiseMin: 0.4, secRiseMax: 1.8,
+      secRadii: (r) => [r * 0.08, r * 0.038], secHex: 0xdec4a6, secSegs: 5, secUvU: 1.1, secUvV: 0.36,
+      hasTwigs: true, twigLenMin: 0.55, twigLenMax: 1.15, twigRiseMin: 0.1, twigRiseMax: 0.42,
+      twigRadii: [0.042, 0.016], twigHex: 0xd6ba9c, minTwigLeaves: 5, twigLeafBase: 13, twigSpray: 1.75,
+      leafLen: 0.56, leafW: 0.24, pal: salaPalette,
+      onTwigTip: (fc, tx, ty, tz, f) => {
+        if (rand() < 0.38 * f) {
+          for (let bl = 0; bl < 4; bl++) {
+            fc.oval(tx + range(-0.65, 0.65), ty + range(-0.08, 0.42), tz + range(-0.65, 0.65), 0.11, 0.075, 0.11, pick([0xf5ecbe, 0xeee0a6]), 5, 3, 0.30);
+          }
+        }
+      },
+      capFrac: 0.86, minCapLeaves: 14, capLeafBase: 38, capSpray: 2.4, capUsesCrownSpan: true, capUsesCrownRich: true,
+      capLeafLen: 0.62, capLeafW: 0.26, aoFrac: 0.30, aoStrength: 0.72,
+    }, opts);
+  }
+
+  function addMangoTree(x, z, height = 8.8, opts = {}) {
+    addBroadleafTree(x, z, height, {
+      refH: 9.0, refR: 0.66, boleMin: 0.24, boleMax: 0.33,
+      rootSink: 0.25, midFrac: 0.55, midWobble: 0.18,
+      trunkRadii: [1.26, 0.82, 0.66], barkHex: 0xf0dcc4,
+      trunkSegs: 13, fluteAmp: 0.08, fluteFreq: 7, uvU: 3.2, uvV: 0.42,
+      rootMin: 1.25, rootMax: 1.95, vineTurns: 0.85, detailRMul: 0.82,
+      useCrownRich: true, crownRichCap: 1.55, crownRichExp: 0.36,
+      leafScaleMin: 0.82, leafScaleMax: 1.24,
+      limbStartFrac: 0.92, limbYawJit: 0.22, reachMin: 2.7, reachMax: 4.3, riseMin: 0.22, riseMax: 0.44, midArch: 0,
+      limbRadii: [0.32, 0.20, 0.085], limbHex: 0xe5ccb0, limbSegs: 8, limbFlute: 0.045, limbUvU: 1.8, limbUvV: 0.38,
+      secLevels: 1, secCountFn: (f) => (f > 0.85 ? 3 : 2), secSpreadAng: 0.58,
+      secLenMin: 1.3, secLenMax: 2.2, secRiseMin: -0.2, secRiseMax: 1.6,
+      secRadii: (r) => [r * 0.08, r * 0.035], secHex: 0xd8bc9e, secSegs: 5, secUvU: 1.1, secUvV: 0.36,
+      hasTwigs: true, twigLenMin: 0.55, twigLenMax: 1.0, twigRiseMin: 0.08, twigRiseMax: 0.38,
+      twigRadii: [0.04, 0.015], twigHex: 0xcfb090, minTwigLeaves: 6, twigLeafBase: 14, twigSpray: 1.65,
+      leafLen: 0.54, leafW: 0.18, pal: mangoPalette,
+      onTwigTip: (fc, tx, ty, tz, f) => {
+        if (rand() < 0.42 * f) {
+          const mx = tx + range(-0.45, 0.45);
+          const mz = tz + range(-0.45, 0.45);
+          const my = ty - range(0.28, 0.52);
+          fc.stalk([[tx, ty, tz], [mx, my + 0.12, mz]], [0.012, 0.008], 0x5c6e2c, 3, 0.28);
+          fc.oval(mx, my, mz, 0.105, 0.145, 0.095, pick([0xeba428, 0xf2b938, 0xd88820]), 6, 4, 0.28);
+        }
+      },
+      capFrac: 0.78, minCapLeaves: 16, capLeafBase: 40, capSpray: 2.2, capUsesCrownSpan: false, capUsesCrownRich: false,
+      capLeafLen: 0.58, capLeafW: 0.19, aoFrac: 0.34, aoStrength: 0.72,
+    }, opts);
+  }
+
+  function addPipalTree(x, z, height = 12.2, monumental = false, opts = {}) {
+    addBroadleafTree(x, z, height, {
+      refH: 12.2, refR: 0.96, fixedBaseR: monumental ? 1.48 : 0,
+      boleMin: 0.32, boleMax: 0.41,
+      rootSink: 0.3, midFrac: 0.45, midWobble: 0.24,
+      trunkRadii: [1.28, 0.78, 0.56], barkHex: 0xeee8dc,
+      trunkSegs: 14, fluteAmp: 0.095, fluteFreq: 8, uvU: 3.4, uvV: 0.42,
+      rootCountFn: (g) => (monumental ? 9 : Math.max(5, Math.round(5 + g * 2.5))), rootMin: 1.45, rootMax: 2.35,
+      vineTurns: 0.75, detailRMul: 0.76,
+      useCrownRich: true, crownRichCap: 1.55, crownRichExp: 0.38,
+      leafScaleMin: 0.84, leafScaleMax: 1.18,
+      limbCountFn: (s) => Math.max(5, Math.min(9, Math.round((monumental ? 8 : 6) * (0.8 + s * 0.22)))),
+      limbStartFrac: 0.90, limbYawJit: 0.2,
+      reachMin: monumental ? 5.6 : 4.4, reachMax: monumental ? 7.6 : 6.6,
+      riseMin: 0.24, riseMax: 0.42, midArch: 0.35,
+      limbRadii: [0.32, 0.20, 0.09], limbHex: 0xe8dfd0, limbSegs: 8, limbFlute: 0.048, limbUvU: 1.8, limbUvV: 0.38,
+      secLevels: 1, secCountFn: (f) => (f > 0.82 ? 3 : 2), secSpreadAng: 0.58,
+      secLenMin: 1.9, secLenMax: 3.0, secRiseMin: 0.7, secRiseMax: 2.2,
+      secRadii: (r) => [r * 0.08, r * 0.038], secHex: 0xdfd5c4, secSegs: 5, secUvU: 1.1, secUvV: 0.36,
+      hasTwigs: true, twigLenMin: 0.65, twigLenMax: 1.15, twigRiseMin: 0.12, twigRiseMax: 0.44,
+      twigRadii: [0.044, 0.016], twigHex: 0xd4c9b6, minTwigLeaves: 6, twigLeafBase: 14,
+      twigSpray: monumental ? 2.15 : 1.75, leafLen: 0.60, leafW: 0.29, pal: pipalPalette,
+      capFromBole: true, capFrac: 0.48, minCapLeaves: 16, capLeafBase: 42, capSpray: 2.7,
+      capUsesCrownSpan: true, capUsesCrownRich: true,
+      capLeafLen: 0.66, capLeafW: 0.31, aoFrac: 0.38, aoStrength: 0.72,
+    }, opts);
+  }
+
+  function addNimbaTree(x, z, height = 9.8, opts = {}) {
+    addBroadleafTree(x, z, height, {
+      refH: 9.8, refR: 0.64, boleMin: 0.30, boleMax: 0.39,
+      rootSink: 0.25, midFrac: 0.5, midWobble: 0.22,
+      trunkRadii: [1.24, 0.80, 0.62], barkHex: 0xbba68e,
+      trunkSegs: 12, fluteAmp: 0.09, fluteFreq: 8, uvU: 3.4, uvV: 0.44,
+      rootMin: 1.25, rootMax: 1.9, vineTurns: 0,
+      leafScaleMin: 0.84, leafScaleMax: 1.18,
+      limbCountFn: (_s, f) => Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + f * 0.26)))),
+      limbStartFrac: 0.9, limbYawJit: 0.2, reachMin: 2.7, reachMax: 4.5, riseMin: 0.24, riseMax: 0.42, midArch: 0.2,
+      limbRadii: [0.30, 0.18, 0.08], limbHex: 0xae9880, limbSegs: 7, limbFlute: 0.05, limbUvU: 1.6, limbUvV: 0.4,
+      secLevels: 1, secSpreadAng: 0.5, secLenFixed: 1.35, secRiseMin: 0.15, secRiseMax: 0.55, secUseSpread: true,
+      secRadii: () => [0.06, 0.025], secHex: 0xa08b72, secSegs: 4, secUvU: 1.0, secUvV: 0.4,
+      hasTwigs: false, twigLeafBase: 18, twigSpray: 1.85,
+      leafLen: 0.50, leafW: 0.16, pal: nimbaPalette,
+      onSecTip: (fc, sx, sy, sz, f) => {
+        if (rand() < 0.38 * f) {
+          for (let c = 0; c < 4; c++) {
+            fc.oval(sx + range(-0.6, 0.6), sy + range(-0.1, 0.35), sz + range(-0.6, 0.6), 0.09, 0.06, 0.09, 0xf2f0dc, 5, 2, 0.24);
+          }
+        }
+      },
+      capFrac: 0.80, minCapLeaves: 14, capLeafBase: 36, capSpray: 2.3, capUsesCrownSpan: false, capUsesCrownRich: false,
+      capLeafLen: 0.54, capLeafW: 0.17, aoFrac: 0.35, aoStrength: 0.68,
+    }, opts);
+  }
+
+  function addCampakaOrSimsapaTree(x, z, height = 10.5, variant = "campaka", opts = {}) {
+    const isCampaka = variant === "campaka";
+    addBroadleafTree(x, z, height, {
+      refH: 10.5, refR: 0.62,
+      boleMin: isCampaka ? 0.34 : 0.30, boleMax: isCampaka ? 0.43 : 0.39,
+      rootSink: 0.25, midFrac: 0.5, midWobble: 0.24,
+      trunkRadii: [1.24, 0.80, 0.58], barkHex: isCampaka ? 0xd8c8b0 : 0xc0ae98,
+      trunkSegs: 12, fluteAmp: 0.08, fluteFreq: 7, uvU: 3.0, uvV: 0.42,
+      rootMin: 1.25, rootMax: 1.9, vineTurns: 0,
+      leafScaleMin: 0.84, leafScaleMax: 1.18,
+      limbStartFrac: 0.88, limbYawJit: 0.2,
+      reachMin: isCampaka ? 1.9 : 2.7, reachMax: isCampaka ? 3.4 : 4.4,
+      riseMin: isCampaka ? 0.18 : 0.22, riseMax: isCampaka ? 0.48 : 0.42, midArch: 0,
+      limbRadii: [0.26, 0.16, 0.07], limbHex: 0xcab8a0, limbSegs: 7, limbFlute: 0.04, limbUvU: 1.4, limbUvV: 0.4,
+      secLevels: 0, limbLeafBase: 20, limbSpray: 1.65,
+      leafLen: 0.56, leafW: 0.22, pal: isCampaka ? campakaPalette : simsapaPalette,
+      onLimbTip: isCampaka
+        ? (fc, ex, ey, ez, f) => {
+            const blCount = Math.max(3, Math.round(6 * f));
+            for (let bl = 0; bl < blCount; bl++) {
+              const bx = ex + range(-0.85, 0.85);
+              const bz = ez + range(-0.85, 0.85);
+              const by = ey + range(-0.15, 0.55);
+              for (let p = 0; p < 5; p++) {
+                fc.leaf(bx, by, bz, p * 1.256 + bl, 0.24, 0.085, 0.05, 0.03, pick([0xf7dca0, 0xfff4d8, 0xf2c66a]), 0.24, "petal", rand, 2);
+              }
+            }
+          }
+        : null,
+      capFrac: isCampaka ? 0.86 : 0.78, minCapLeaves: 14, capLeafBase: 34,
+      capSpray: isCampaka ? 1.85 : 2.25, capUsesCrownSpan: false, capUsesCrownRich: false,
+      capLeafLen: 0.58, capLeafW: 0.22, aoFrac: 0.30, aoStrength: 0.68,
+    }, opts);
+  }
+
+  // --- Bespoke structural species ---
   function addBanyanTree(x, z, height = 12.0, grand = false, opts = {}) {
     const girth = opts.girth ?? 1.0;
     const foliage = opts.foliage ?? 1.0;
@@ -218,164 +479,6 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     }
     addLeafSprayCluster(floraCh, x + leanX, gy + trunkH + height * 0.44, z + leanZ, Math.max(18, Math.round(42 * foliage * crownRich)), 2.8 * crownSpan, 0.64 * leafScale, 0.28 * leafScale, banyanPalette, rand, 2);
     trailField.dab(x, z, height * 0.42 * spread, 1, 0.78);
-  }
-
-  function addSalaTree(x, z, height = 13.0, opts = {}) {
-    const girth = opts.girth ?? 1.0;
-    const foliage = opts.foliage ?? 1.0;
-    const spread = opts.spread ?? 1.0;
-    const barkCh = getChunk(x, z, "bark");
-    const floraCh = getChunk(x, z, "flora");
-    const gy = getTerrainHeight(x, z);
-    const ph = rand() * TAU;
-    const baseR = alloR(height, 13.0, 0.68, girth);
-    const crownSpan = alloSpan(height, 13.0, spread);
-    const crownRich = Math.min(1.60, Math.pow(Math.max(0.75, height / 13.0), 0.40));
-    const boleH = height * range(0.46, 0.58);
-    const swayX = range(-0.48, 0.48);
-    const swayZ = range(-0.48, 0.48);
-    const leafScale = Math.max(0.82, Math.min(1.24, 0.82 + foliage * 0.28));
-
-    barkCh.flutedTrunk(
-      [
-        [x, gy - 0.3, z],
-        [x + swayX * 0.3, gy + boleH * 0.45, z + swayZ * 0.3],
-        [x + swayX * 0.75, gy + boleH, z + swayZ * 0.75],
-        [x + swayX, gy + height * 0.80, z + swayZ],
-      ],
-      [baseR * 1.36, baseR * 0.82, baseR * 0.66, baseR * 0.32],
-      0xf3e1ca,
-      14,
-      0.095,
-      8,
-      ph,
-      3.4,
-      0.44
-    );
-    addButtressRoots(barkCh, x, z, baseR * 1.15, Math.max(4, Math.round(5 + girth * 2)), 1.35, 2.25, ph);
-    addTrunkDetails(barkCh, floraCh, x + swayX * 0.2, z + swayZ * 0.2, gy, baseR * 0.82, boleH, ph, 1.0);
-
-    const limbs = Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + foliage * 0.26))));
-    const secPerLimb = foliage > 0.85 ? 3 : 2;
-    for (let b = 0; b < limbs; b++) {
-      const ba = ph + (TAU * b) / limbs + range(-0.22, 0.22);
-      const startY = gy + boleH + (b / limbs) * (height * 0.28);
-      const reach = range(2.8, 4.9) * crownSpan;
-      const ex = x + swayX + Math.cos(ba) * reach;
-      const ez = z + swayZ + Math.sin(ba) * reach;
-      const ey = startY + height * range(0.11, 0.23);
-      barkCh.flutedTrunk(
-        [[x + swayX * 0.8, startY, z + swayZ * 0.8], [(x + ex) * 0.5, (startY + ey) * 0.5 + 0.3, (z + ez) * 0.5], [ex, ey, ez]],
-        [baseR * 0.32, baseR * 0.19, baseR * 0.085],
-        0xe8d0b5,
-        8,
-        0.045,
-        5,
-        ph + b,
-        1.8,
-        0.38
-      );
-      for (let s = 0; s < secPerLimb; s++) {
-        const sa = ba + (s - (secPerLimb - 1) * 0.5) * 0.58;
-        const sLen = range(1.3, 2.4) * crownSpan;
-        const sx = ex + Math.cos(sa) * sLen;
-        const sz = ez + Math.sin(sa) * sLen;
-        const sy = ey + range(0.4, 1.8) * crownSpan;
-        barkCh.stalk([[ex, ey, ez], [sx, sy, sz]], [baseR * 0.08, baseR * 0.038], 0xdec4a6, 5, 0, 1.1, 0.36);
-        for (let tw = 0; tw < 2; tw++) {
-          const ta = sa + (tw === 0 ? -0.48 : 0.48);
-          const tLen = range(0.55, 1.15) * crownSpan;
-          const tx = sx + Math.cos(ta) * tLen;
-          const tz = sz + Math.sin(ta) * tLen;
-          const ty = sy + range(0.1, 0.42);
-          barkCh.stalk([[sx, sy, sz], [tx, ty, tz]], [0.042, 0.016], 0xd6ba9c, 4, 0, 0.9, 0.4);
-          addLeafSprayCluster(floraCh, tx, ty, tz, Math.max(5, Math.round(13 * foliage * crownRich)), 1.75 * crownSpan, 0.56 * leafScale, 0.24 * leafScale, salaPalette, rand, 2);
-          if (rand() < 0.38 * foliage) {
-            for (let bl = 0; bl < 4; bl++) {
-              floraCh.oval(tx + range(-0.65, 0.65), ty + range(-0.08, 0.42), tz + range(-0.65, 0.65), 0.11, 0.075, 0.11, pick([0xf5ecbe, 0xeee0a6]), 5, 3, 0.30);
-            }
-          }
-        }
-      }
-    }
-    addLeafSprayCluster(floraCh, x + swayX, gy + height * 0.86, z + swayZ, Math.max(14, Math.round(38 * foliage * crownRich)), 2.4 * crownSpan, 0.62 * leafScale, 0.26 * leafScale, salaPalette, rand, 2);
-    trailField.dab(x, z, height * 0.30 * spread, 1, 0.72);
-  }
-
-  function addMangoTree(x, z, height = 8.8, opts = {}) {
-    const girth = opts.girth ?? 1.0;
-    const foliage = opts.foliage ?? 1.0;
-    const spread = opts.spread ?? 1.0;
-    const barkCh = getChunk(x, z, "bark");
-    const floraCh = getChunk(x, z, "flora");
-    const gy = getTerrainHeight(x, z);
-    const ph = rand() * TAU;
-    const baseR = alloR(height, 9.0, 0.66, girth);
-    const crownSpan = alloSpan(height, 9.0, spread);
-    const crownRich = Math.min(1.55, Math.pow(Math.max(0.75, height / 9.0), 0.36));
-    const boleH = height * range(0.24, 0.33);
-    const leafScale = Math.max(0.82, Math.min(1.24, 0.82 + foliage * 0.28));
-
-    barkCh.flutedTrunk(
-      [[x, gy - 0.25, z], [x + range(-0.18, 0.18), gy + boleH * 0.55, z + range(-0.18, 0.18)], [x, gy + boleH, z]],
-      [baseR * 1.26, baseR * 0.82, baseR * 0.66],
-      0xf0dcc4,
-      13,
-      0.08,
-      7,
-      ph,
-      3.2,
-      0.42
-    );
-    addButtressRoots(barkCh, x, z, baseR, Math.max(4, Math.round(4 + girth * 2)), 1.25, 1.95, ph);
-    addTrunkDetails(barkCh, floraCh, x, z, gy, baseR * 0.82, boleH, ph, 0.85);
-
-    const limbs = Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + foliage * 0.25))));
-    const secPerLimb = foliage > 0.85 ? 3 : 2;
-    for (let b = 0; b < limbs; b++) {
-      const ba = ph + (TAU * b) / limbs + range(-0.22, 0.22);
-      const reach = range(2.7, 4.3) * crownSpan;
-      const ex = x + Math.cos(ba) * reach;
-      const ez = z + Math.sin(ba) * reach;
-      const ey = gy + boleH + height * range(0.22, 0.44);
-      barkCh.flutedTrunk(
-        [[x, gy + boleH * 0.92, z], [(x + ex) * 0.5, (gy + boleH + ey) * 0.5, (z + ez) * 0.5], [ex, ey, ez]],
-        [baseR * 0.32, baseR * 0.20, baseR * 0.085],
-        0xe5ccb0,
-        8,
-        0.045,
-        5,
-        ph + b,
-        1.8,
-        0.38
-      );
-      for (let s = 0; s < secPerLimb; s++) {
-        const sa = ba + (s - (secPerLimb - 1) * 0.5) * 0.58;
-        const sLen = range(1.3, 2.2) * crownSpan;
-        const sx = ex + Math.cos(sa) * sLen;
-        const sz = ez + Math.sin(sa) * sLen;
-        const sy = ey + range(-0.2, 1.6) * crownSpan;
-        barkCh.stalk([[ex, ey, ez], [sx, sy, sz]], [baseR * 0.08, baseR * 0.035], 0xd8bc9e, 5, 0, 1.1, 0.36);
-        for (let tw = 0; tw < 2; tw++) {
-          const ta = sa + (tw === 0 ? -0.5 : 0.5);
-          const tLen = range(0.55, 1.0) * crownSpan;
-          const tx = sx + Math.cos(ta) * tLen;
-          const tz = sz + Math.sin(ta) * tLen;
-          const ty = sy + range(0.08, 0.38);
-          barkCh.stalk([[sx, sy, sz], [tx, ty, tz]], [0.04, 0.015], 0xcfb090, 4, 0, 0.9, 0.4);
-          addLeafSprayCluster(floraCh, tx, ty, tz, Math.max(6, Math.round(14 * foliage * crownRich)), 1.65 * crownSpan, 0.54 * leafScale, 0.18 * leafScale, mangoPalette, rand, 2);
-          if (rand() < 0.42 * foliage) {
-            const mx = tx + range(-0.45, 0.45);
-            const mz = tz + range(-0.45, 0.45);
-            const my = ty - range(0.28, 0.52);
-            floraCh.stalk([[tx, ty, tz], [mx, my + 0.12, mz]], [0.012, 0.008], 0x5c6e2c, 3, 0.28);
-            floraCh.oval(mx, my, mz, 0.105, 0.145, 0.095, pick([0xeba428, 0xf2b938, 0xd88820]), 6, 4, 0.28);
-          }
-        }
-      }
-    }
-    addLeafSprayCluster(floraCh, x, gy + height * 0.78, z, Math.max(16, Math.round(40 * foliage)), 2.2 * spread, 0.58 * leafScale, 0.19 * leafScale, mangoPalette, rand, 2);
-    trailField.dab(x, z, height * 0.34 * spread, 1, 0.72);
   }
 
   function addBambooClump(x, z, height = 9.2, opts = {}) {
@@ -515,74 +618,6 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     trailField.dab(x, z, 2.5 * spread, 1, 0.58);
   }
 
-  function addPipalTree(x, z, height = 12.2, monumental = false, opts = {}) {
-    const girth = opts.girth ?? 1.0;
-    const foliage = opts.foliage ?? 1.0;
-    const spread = opts.spread ?? 1.0;
-    const barkCh = getChunk(x, z, "bark");
-    const floraCh = getChunk(x, z, "flora");
-    const gy = getTerrainHeight(x, z);
-    const ph = rand() * TAU;
-    const baseR = monumental ? 1.48 * girth : alloR(height, 12.2, 0.96, girth);
-    const crownSpan = alloSpan(height, 12.2, spread);
-    const crownRich = Math.min(1.55, Math.pow(Math.max(0.75, height / 12.2), 0.38));
-    const trunkH = height * range(0.32, 0.41);
-    const leafScale = Math.max(0.84, Math.min(1.18, 0.82 + foliage * 0.28));
-
-    barkCh.flutedTrunk(
-      [[x, gy - 0.3, z], [x + range(-0.24, 0.24), gy + trunkH * 0.45, z + range(-0.24, 0.24)], [x, gy + trunkH, z]],
-      [baseR * 1.28, baseR * 0.78, baseR * 0.56],
-      0xeee8dc,
-      14,
-      0.095,
-      8,
-      ph,
-      3.4,
-      0.42
-    );
-    addButtressRoots(barkCh, x, z, baseR, monumental ? 9 : Math.max(5, Math.round(5 + girth * 2.5)), 1.45, 2.35, ph);
-    addTrunkDetails(barkCh, floraCh, x, z, gy, baseR * 0.76, trunkH, ph, 0.75);
-
-    const limbs = Math.max(5, Math.min(9, Math.round((monumental ? 8 : 6) * (0.8 + spread * 0.22))));
-    const secPerLimb = foliage > 0.82 ? 3 : 2;
-    for (let b = 0; b < limbs; b++) {
-      const ba = ph + (TAU * b) / limbs + range(-0.2, 0.2);
-      const reach = (monumental ? range(5.6, 7.6) : range(4.4, 6.6)) * crownSpan;
-      const ex = x + Math.cos(ba) * reach;
-      const ez = z + Math.sin(ba) * reach;
-      const ey = gy + trunkH + height * range(0.24, 0.42);
-      barkCh.flutedTrunk(
-        [[x, gy + trunkH * 0.90, z], [(x + ex) * 0.5, (gy + trunkH + ey) * 0.5 + 0.35, (z + ez) * 0.5], [ex, ey, ez]],
-        [baseR * 0.32, baseR * 0.20, baseR * 0.09],
-        0xe8dfd0,
-        8,
-        0.048,
-        5,
-        ph + b,
-        1.8,
-        0.38
-      );
-      for (let s = 0; s < secPerLimb; s++) {
-        const sa = ba + (s - (secPerLimb - 1) * 0.5) * 0.58;
-        const sLen = range(1.9, 3.0) * crownSpan;
-        const sx = ex + Math.cos(sa) * sLen;
-        const sz = ez + Math.sin(sa) * sLen;
-        const sy = ey + range(0.7, 2.2) * crownSpan;
-        barkCh.stalk([[ex, ey, ez], [sx, sy, sz]], [baseR * 0.08, baseR * 0.038], 0xdfd5c4, 5, 0, 1.1, 0.36);
-        for (let tw = 0; tw < 2; tw++) {
-          const ta = sa + (tw === 0 ? -0.48 : 0.48);
-          const tx = sx + Math.cos(ta) * range(0.65, 1.15) * crownSpan;
-          const tz = sz + Math.sin(ta) * range(0.65, 1.15) * crownSpan;
-          const ty = sy + range(0.12, 0.44);
-          barkCh.stalk([[sx, sy, sz], [tx, ty, tz]], [0.044, 0.016], 0xd4c9b6, 4, 0, 0.9, 0.4);
-          addLeafSprayCluster(floraCh, tx, ty, tz, Math.max(6, Math.round(14 * foliage * crownRich)), (monumental ? 2.15 : 1.75) * crownSpan, 0.60 * leafScale, 0.29 * leafScale, pipalPalette, rand, 2);
-        }
-      }
-    }
-    addLeafSprayCluster(floraCh, x, gy + trunkH + height * 0.48, z, Math.max(16, Math.round(42 * foliage * crownRich)), 2.7 * crownSpan, 0.66 * leafScale, 0.31 * leafScale, pipalPalette, rand, 2);
-    trailField.dab(x, z, height * 0.38 * spread, 1, 0.72);
-  }
-
   function addPalasaTree(x, z, height = 8.4, opts = {}) {
     const girth = opts.girth ?? 1.0;
     const foliage = opts.foliage ?? 1.0;
@@ -628,54 +663,6 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
     }
     addBlossomCarpet(x, z, height * 0.46 * spread, palasaBloomPalette, Math.max(14, Math.round(28 * foliage)));
     trailField.dab(x, z, height * 0.32 * spread, 1, 0.62);
-  }
-
-  function addNimbaTree(x, z, height = 9.8, opts = {}) {
-    const girth = opts.girth ?? 1.0;
-    const foliage = opts.foliage ?? 1.0;
-    const spread = opts.spread ?? 1.0;
-    const barkCh = getChunk(x, z, "bark");
-    const floraCh = getChunk(x, z, "flora");
-    const gy = getTerrainHeight(x, z);
-    const ph = rand() * TAU;
-    const baseR = alloR(height, 9.8, 0.64, girth);
-    const crownSpan = alloSpan(height, 9.8, spread);
-    const boleH = height * range(0.30, 0.39);
-    const leafScale = Math.max(0.84, Math.min(1.18, 0.82 + foliage * 0.28));
-    barkCh.flutedTrunk(
-      [[x, gy - 0.25, z], [x + range(-0.22, 0.22), gy + boleH * 0.5, z + range(-0.22, 0.22)], [x, gy + boleH, z]],
-      [baseR * 1.24, baseR * 0.80, baseR * 0.62],
-      0xbba68e,
-      12,
-      0.09,
-      8,
-      ph,
-      3.4,
-      0.44
-    );
-    addButtressRoots(barkCh, x, z, baseR, Math.max(4, Math.round(4 + girth * 2)), 1.25, 1.9, ph);
-    const limbs = Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + foliage * 0.26))));
-    for (let b = 0; b < limbs; b++) {
-      const ba = ph + (TAU * b) / limbs + range(-0.2, 0.2);
-      const reach = range(2.7, 4.5) * crownSpan;
-      const ex = x + Math.cos(ba) * reach;
-      const ez = z + Math.sin(ba) * reach;
-      const ey = gy + boleH + height * range(0.24, 0.42);
-      barkCh.flutedTrunk([[x, gy + boleH * 0.9, z], [(x + ex) * 0.5, (gy + boleH + ey) * 0.5 + 0.2, (z + ez) * 0.5], [ex, ey, ez]], [baseR * 0.30, baseR * 0.18, baseR * 0.08], 0xae9880, 7, 0.05, 5, ph + b, 1.6, 0.4);
-      for (let s = 0; s < 2; s++) {
-        const sa = ba + (s === 0 ? -0.5 : 0.5);
-        const sx = ex + Math.cos(sa) * 1.35 * spread;
-        const sz = ez + Math.sin(sa) * 1.35 * spread;
-        const sy = ey + range(0.15, 0.55);
-        barkCh.stalk([[ex, ey, ez], [sx, sy, sz]], [0.06, 0.025], 0xa08b72, 4, 0, 1.0, 0.4);
-        addLeafSprayCluster(floraCh, sx, sy, sz, Math.max(7, Math.round(18 * foliage)), 1.85 * spread, 0.50 * leafScale, 0.16 * leafScale, nimbaPalette, rand, 2);
-        if (rand() < 0.38 * foliage) {
-          for (let c = 0; c < 4; c++) floraCh.oval(sx + range(-0.6, 0.6), sy + range(-0.1, 0.35), sz + range(-0.6, 0.6), 0.09, 0.06, 0.09, 0xf2f0dc, 5, 2, 0.24);
-        }
-      }
-    }
-    addLeafSprayCluster(floraCh, x, gy + height * 0.80, z, Math.max(14, Math.round(36 * foliage)), 2.3 * spread, 0.54 * leafScale, 0.17 * leafScale, nimbaPalette, rand, 2);
-    trailField.dab(x, z, height * 0.35 * spread, 1, 0.68);
   }
 
   function addAcaciaTree(x, z, height = 6.8, opts = {}) {
@@ -728,58 +715,6 @@ export function createHeroTreeBuilders({ getChunk, getTerrainHeight, trailField,
       floraCh.leaf(x + leanX + Math.cos(la) * rr, gy + height * 0.88 + range(-0.18, 0.24), z + leanZ + Math.sin(la) * rr, la, 0.52, 0.17, 0.04, 0.08, pick(acaciaPalette), 0.30, "point", rand, 2);
     }
     trailField.dab(x, z, height * 0.40 * spread, 1, 0.52);
-  }
-
-  function addCampakaOrSimsapaTree(x, z, height = 10.5, variant = "campaka", opts = {}) {
-    const girth = opts.girth ?? 1.0;
-    const foliage = opts.foliage ?? 1.0;
-    const spread = opts.spread ?? 1.0;
-    const isCampaka = variant === "campaka";
-    const barkCh = getChunk(x, z, "bark");
-    const floraCh = getChunk(x, z, "flora");
-    const gy = getTerrainHeight(x, z);
-    const ph = rand() * TAU;
-    const baseR = alloR(height, 10.5, 0.62, girth);
-    const crownSpan = alloSpan(height, 10.5, spread);
-    const boleH = height * (isCampaka ? range(0.34, 0.43) : range(0.30, 0.39));
-    const leafScale = Math.max(0.84, Math.min(1.18, 0.82 + foliage * 0.28));
-
-    barkCh.flutedTrunk(
-      [[x, gy - 0.25, z], [x + range(-0.24, 0.24), gy + boleH * 0.5, z + range(-0.24, 0.24)], [x, gy + boleH, z]],
-      [baseR * 1.24, baseR * 0.80, baseR * 0.58],
-      isCampaka ? 0xd8c8b0 : 0xc0ae98,
-      12,
-      0.08,
-      7,
-      ph,
-      3.0,
-      0.42
-    );
-    addButtressRoots(barkCh, x, z, baseR, Math.max(4, Math.round(4 + girth * 2)), 1.25, 1.9, ph);
-    const pal = isCampaka ? campakaPalette : simsapaPalette;
-    const limbs = Math.max(4, Math.min(8, Math.round(5.8 * (0.78 + foliage * 0.25))));
-    for (let b = 0; b < limbs; b++) {
-      const ba = ph + (TAU * b) / limbs + range(-0.2, 0.2);
-      const reach = (isCampaka ? range(1.9, 3.4) : range(2.7, 4.4)) * crownSpan;
-      const ex = x + Math.cos(ba) * reach;
-      const ez = z + Math.sin(ba) * reach;
-      const ey = gy + boleH + height * (isCampaka ? range(0.18, 0.48) : range(0.22, 0.42));
-      barkCh.flutedTrunk([[x, gy + boleH * 0.88, z], [(x + ex) * 0.5, (gy + boleH + ey) * 0.5, (z + ez) * 0.5], [ex, ey, ez]], [baseR * 0.26, baseR * 0.16, baseR * 0.07], 0xcab8a0, 7, 0.04, 5, ph + b, 1.4, 0.4);
-      addLeafSprayCluster(floraCh, ex, ey, ez, Math.max(8, Math.round(20 * foliage)), 1.65 * spread, 0.56 * leafScale, 0.22 * leafScale, pal, rand, 2);
-      if (isCampaka) {
-        const blCount = Math.max(3, Math.round(6 * foliage));
-        for (let bl = 0; bl < blCount; bl++) {
-          const bx = ex + range(-0.85, 0.85);
-          const bz = ez + range(-0.85, 0.85);
-          const by = ey + range(-0.15, 0.55);
-          for (let p = 0; p < 5; p++) {
-            floraCh.leaf(bx, by, bz, p * 1.256 + bl, 0.24, 0.085, 0.05, 0.03, pick([0xf7dca0, 0xfff4d8, 0xf2c66a]), 0.24, "petal", rand, 2);
-          }
-        }
-      }
-    }
-    addLeafSprayCluster(floraCh, x, gy + height * (isCampaka ? 0.86 : 0.78), z, Math.max(14, Math.round(34 * foliage)), (isCampaka ? 1.85 : 2.25) * spread, 0.58 * leafScale, 0.22 * leafScale, pal, rand, 2);
-    trailField.dab(x, z, height * 0.30 * spread, 1, 0.68);
   }
 
   return {

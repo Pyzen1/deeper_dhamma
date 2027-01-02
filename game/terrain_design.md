@@ -28,9 +28,10 @@ Unified world-building specification for **The Awakened One: Path of the Buddha*
 | - math_utils / world_bounds / mesh_chunk : shared engine primitives        |
 | - terrain/           : 760x760 heightmap, slope/lying fit, trails, shaders |
 | - geology_builder.js : crags, ledges, domes, caves, ghats, springs, walls  |
-| - flora/             : 11 varied tree species (4.5-38m), 6 archetypes      |
-| - fauna_builder.js   : deer, egrets, cranes, peafowl, elephant, vultures   |
-| - avatar/            : SkinnedMesh rig, poses.json, breath, seated drape   |
+| - flora/             : 11 trees (shared broadleaf builder), 6 archetypes     |
+| - fauna_builder.js   : shared-geometry deer, egrets, cranes, peafowl, etc.   |
+| - avatar/            : SkinnedMesh rig, single-source poses.json, drape      |
+| - walker.js / ui/hud : decoupled locomotion physics & DOM HUD controller     |
 | - minimap.js         : north-up 201x184 minimap + compass & pitch dials    |
 | - renderer.js        : 2048px shadows, tonemapped sky/fog, 0.55-180 zoom   |
 +----------------------------------------------------------------------------+

@@ -24,17 +24,14 @@ export function loadSharedAvatarAssets() {
       const fetchOpts = { cache: forceReload ? "reload" : "no-cache" };
       const [manifestResp, posesResp] = await Promise.all([
         fetch(`./assets/models/avatars.json${bust}`, fetchOpts),
-        fetch(`./assets/data/poses.json${bust}`, fetchOpts).catch(() => null),
+        fetch(`./assets/data/poses.json${bust}`, fetchOpts),
       ]);
       if (!manifestResp.ok) throw new Error(`Failed to load avatars.json (${manifestResp.status})`);
+      if (!posesResp.ok) throw new Error(`Failed to load poses.json (${posesResp.status})`);
       const manifest = await manifestResp.json();
-      let posesData = null;
-      if (posesResp && posesResp.ok) {
-        try {
-          posesData = await posesResp.json();
-        } catch (e) {
-          console.warn("Could not parse poses.json; using built-in defaults:", e);
-        }
+      const posesData = await posesResp.json();
+      if (!posesData || typeof posesData.poses !== "object") {
+        throw new Error("Invalid poses.json: missing 'poses' object");
       }
 
       const binaries = {};

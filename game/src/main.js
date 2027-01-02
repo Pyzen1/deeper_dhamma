@@ -9,6 +9,8 @@ import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/rende
 import { buildWorldTerrain } from "./engine/terrain/index.js";
 import { Minimap, renderCompass, renderPitchDial } from "./engine/minimap.js";
 import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar/index.js";
+import { createWalker } from "./engine/walker.js";
+import { createTerrainHud } from "./ui/hud.js";
 import {
   TERRAIN_ARCHETYPES,
   FLAGSHIP_BIOME_STOPS,
@@ -17,50 +19,13 @@ import {
   getStopRecipe,
 } from "./data/walk_path_recipes.js";
 
-function timeLabel(t) {
-  if (t < 0.22) return "Dawn";
-  if (t < 0.45) return "Morning";
-  if (t < 0.62) return "Noon";
-  if (t < 0.84) return "Afternoon";
-  return "Dusk";
-}
-
 function boot() {
   const canvas = document.getElementById("canvas");
-  const locationSelect = document.getElementById("location-select");
-  const landmarkChips = document.getElementById("landmark-chips");
-  const zoneLabel = document.getElementById("zone-label");
-  const timeText = document.getElementById("time-label");
-  const timeSlider = document.getElementById("time-slider");
-  const postureSelect = document.getElementById("posture-select");
-  const btnBowlFill = document.getElementById("btn-bowl-fill");
-  const btnRole = document.getElementById("btn-role");
-  const btnCamera = document.getElementById("btn-camera");
-  const linkPoseStudio = document.getElementById("link-pose-studio");
   const minimapCanvas = document.getElementById("minimap");
-  const minimapLabel = document.getElementById("minimap-label");
   const btnCompass = document.getElementById("btn-compass");
   const compassCanvas = document.getElementById("compass");
   const btnPitch = document.getElementById("btn-pitch");
   const pitchCanvas = document.getElementById("pitch-dial");
-
-  // Populate single selector with the 45 unique actual locations grouped by terrain region
-  const regionGroups = new Map();
-  for (const arch of Object.values(TERRAIN_ARCHETYPES)) {
-    const og = document.createElement("optgroup");
-    og.label = arch.label;
-    locationSelect.appendChild(og);
-    regionGroups.set(arch.id, og);
-  }
-  for (const loc of WALK_PATH_LOCATIONS) {
-    const opt = document.createElement("option");
-    opt.value = loc.placeSlug;
-    opt.textContent = loc.placeName;
-    const og = regionGroups.get(loc.archetypeId) || locationSelect;
-    og.appendChild(opt);
-  }
-
-  const renderer = new GameRenderer(canvas, "isometric");
 
   const params = new URLSearchParams(window.location.search);
   const qRoleRaw = (params.get("role") || "").toLowerCase();
@@ -68,76 +33,10 @@ function boot() {
   const qPostureRaw = (params.get("posture") || "").toLowerCase();
   const initialPosture = POSTURE_LIST.some((p) => p.id === qPostureRaw) ? qPostureRaw : "stand";
 
-  if (postureSelect) {
-    for (const p of POSTURE_LIST) {
-      const opt = document.createElement("option");
-      opt.value = p.id;
-      opt.textContent = p.label;
-      postureSelect.appendChild(opt);
-    }
-    postureSelect.value = initialPosture;
-  }
-
-  // Procedural 3D monastic avatar (Bhikkhu / Bhikkhunī) with robes, postures & locomotion rig
+  const renderer = new GameRenderer(canvas, "isometric");
   const avatar = createMonasticAvatar({ role: initialRole, posture: initialPosture });
-  const walker = avatar.group;
-  walker.rotation.y = Math.PI * 0.5;
-  renderer.scene.add(walker);
-  if (btnRole) btnRole.textContent = avatar.getLabel();
-
-  function syncBowlButton() {
-    if (!btnBowlFill) return;
-    btnBowlFill.style.display = avatar.getPosture() === "alms" ? "inline-flex" : "none";
-    btnBowlFill.textContent = avatar.isBowlFilled() ? "Empty Bowl" : "Fill Bowl";
-  }
-
-  function updatePoseStudioLink() {
-    if (!linkPoseStudio) return;
-    const roleQ = avatar.getRole() === "bhikkhuni" ? "nun" : "monk";
-    linkPoseStudio.href = `./pose_editor.html?role=${roleQ}&posture=${encodeURIComponent(avatar.getPosture())}`;
-    syncBowlButton();
-  }
-
-  function setRole(roleName) {
-    avatar.setRole(roleName);
-    if (btnRole) btnRole.textContent = avatar.getLabel();
-    updatePoseStudioLink();
-  }
-
-  function toggleRole() {
-    avatar.toggleRole();
-    if (btnRole) btnRole.textContent = avatar.getLabel();
-    updatePoseStudioLink();
-  }
-
-  function setPosture(postureId) {
-    const active = avatar.setPosture(postureId);
-    if (postureSelect) postureSelect.value = active;
-    if (active !== "stand" && active !== "alms") {
-      controller.clearWalkTarget();
-      velX = 0;
-      velZ = 0;
-      currentSpeed = 0;
-      currentGait = active;
-    }
-    updatePoseStudioLink();
-    return active;
-  }
-
-  function cyclePosture() {
-    const active = avatar.cyclePosture();
-    if (postureSelect) postureSelect.value = active;
-    if (active !== "stand" && active !== "alms") {
-      controller.clearWalkTarget();
-      velX = 0;
-      velZ = 0;
-      currentSpeed = 0;
-      currentGait = active;
-    }
-    updatePoseStudioLink();
-    return active;
-  }
-  updatePoseStudioLink();
+  avatar.group.rotation.y = Math.PI * 0.5;
+  renderer.scene.add(avatar.group);
 
   const marker = new THREE.Mesh(
     new THREE.RingGeometry(0.35, 0.52, 24),
@@ -148,14 +47,60 @@ function boot() {
 
   let world = null;
   let activeRecipe = null;
-  let timeOfDay = parseFloat(timeSlider.value);
   let frameCount = 0;
-  let velX = 0;
-  let velZ = 0;
-  let currentSpeed = 0;
-  let currentWaterDepth = 0;
-  let currentGait = "idle";
-  let previewPoseActive = false;
+
+  const syncAvatarHud = () => hud.syncBowlAndStudioLink(avatar.getRole(), avatar.getPosture(), avatar.isBowlFilled());
+
+  function setRole(roleName) {
+    avatar.setRole(roleName);
+    hud.setRoleLabel(avatar.getLabel());
+    syncAvatarHud();
+  }
+
+  function toggleRole() {
+    avatar.toggleRole();
+    hud.setRoleLabel(avatar.getLabel());
+    syncAvatarHud();
+  }
+
+  function applyPostureResult(active) {
+    hud.setPostureValue(active);
+    if (active !== "stand" && active !== "alms") {
+      walker.stopMotion(active);
+    }
+    syncAvatarHud();
+    return active;
+  }
+
+  const setPosture = (postureId) => applyPostureResult(avatar.setPosture(postureId));
+  const cyclePosture = () => applyPostureResult(avatar.cyclePosture());
+
+  function toggleCamera() {
+    const m = renderer.toggleCameraMode();
+    if (m === "third_person") renderer.cameraYaw = avatar.group.rotation.y + Math.PI;
+    hud.setCameraLabel(m);
+  }
+
+  const hud = createTerrainHud({
+    archetypes: TERRAIN_ARCHETYPES,
+    locations: WALK_PATH_LOCATIONS,
+    postureList: POSTURE_LIST,
+    initialPosture,
+    onSelectLocation: (slug) => loadLocation(slug),
+    onTimeChange: (t) => { timeOfDay = t; },
+    onSelectPosture: (pid) => setPosture(pid),
+    onToggleBowlFill: () => {
+      avatar.setBowlFilled(!avatar.isBowlFilled());
+      syncAvatarHud();
+    },
+    onToggleRole: toggleRole,
+    onToggleCamera: toggleCamera,
+    onJumpLandmark: (zObj) => jumpTo(zObj.x, zObj.z, { cameraYaw: zObj.yaw, distance: zObj.dist }),
+  });
+
+  let timeOfDay = hud.getInitialTimeOfDay();
+  hud.setRoleLabel(avatar.getLabel());
+  syncAvatarHud();
 
   const minimap = new Minimap(minimapCanvas, {
     onPan: (wx, wz) => renderer.setCameraFocus(wx, wz),
@@ -176,83 +121,29 @@ function boot() {
     onOrbit: (dYaw, dPitch = 0) => renderer.orbit(dYaw, dPitch),
     onPan: (dx, dy) => renderer.panScreen(dx, dy),
     onZoom: (d) => renderer.zoom(d),
-    onToggleCamera: () => {
-      const m = renderer.toggleCameraMode();
-      if (m === "third_person") renderer.cameraYaw = walker.rotation.y + Math.PI;
-      btnCamera.textContent = m === "isometric" ? "Iso" : "Follow";
-    },
-    onToggleRole: () => toggleRole(),
-    onCyclePosture: () => cyclePosture(),
+    onToggleCamera: toggleCamera,
+    onToggleRole: toggleRole,
+    onCyclePosture: cyclePosture,
   });
 
-  function shortChipLabel(label) {
-    const cleaned = String(label || "").replace(/\s*&\s*$/, "").trim();
-    if (cleaned.length <= 18) return cleaned;
-    const words = cleaned.split(/\s+/).filter(Boolean);
-    const keep = [];
-    for (const w of words) {
-      if (keep.length >= 1 && (w === "&" || w === "of" || w === "and")) break;
-      const next = [...keep, w].join(" ");
-      if (next.length > 18 && keep.length >= 1) break;
-      keep.push(w);
-    }
-    return keep.join(" ").replace(/\s*&\s*$/, "");
-  }
-
-  function renderLandmarkChips(recipe) {
-    landmarkChips.innerHTML = "";
-    const zones = recipe.zones || [];
-    for (const zObj of zones) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "chip";
-      btn.textContent = shortChipLabel(zObj.label);
-      btn.title = zObj.label;
-      btn.addEventListener("click", () => {
-        jumpTo(zObj.x, zObj.z, { cameraYaw: zObj.yaw, distance: zObj.dist });
-      });
-      landmarkChips.appendChild(btn);
-    }
-  }
+  const walker = createWalker({
+    avatar,
+    controller,
+    renderer,
+    onPostureAutoStand: () => setPosture("stand"),
+  });
 
   function jumpTo(x, z, opts = {}) {
     if (!world) return;
-    controller.clearWalkTarget();
-    renderer.clearCameraFocus();
-    velX = 0;
-    velZ = 0;
-    currentSpeed = 0;
-    currentGait = "idle";
-    previewPoseActive = false;
-    avatar.resetMotion();
-    const res = world.resolveCollision(x, z);
-    walker.position.set(res.x, world.getTerrainHeight(res.x, res.z), res.z);
-    currentWaterDepth = world.getWaterDepthAt ? world.getWaterDepthAt(res.x, res.z) : 0;
-    if (opts.facingYaw !== undefined) walker.rotation.y = opts.facingYaw;
-    if (opts.cameraMode) {
-      renderer.setCameraMode(opts.cameraMode);
-      btnCamera.textContent = renderer.cameraMode === "isometric" ? "Iso" : "Follow";
-    }
-    if (opts.distance !== undefined) {
-      if (renderer.cameraMode === "isometric") renderer.isoDistance = opts.distance;
-      else renderer.followDistance = opts.distance;
-    }
-    if (opts.cameraYaw !== undefined) {
-      renderer.cameraYaw = opts.cameraYaw;
-    } else if (renderer.cameraMode === "third_person" && opts.facingYaw !== undefined) {
-      renderer.cameraYaw = opts.facingYaw + Math.PI;
-    }
-    if (opts.cameraPitch !== undefined) {
-      renderer.cameraPitch = Math.max(MIN_CAMERA_PITCH, Math.min(MAX_CAMERA_PITCH, opts.cameraPitch));
-    }
+    const res = walker.jumpTo(world, x, z, opts);
+    if (opts.cameraMode) hud.setCameraLabel(renderer.cameraMode);
     if (opts.timeOfDay !== undefined) {
       timeOfDay = Math.max(0, Math.min(1, opts.timeOfDay));
-      timeSlider.value = String(timeOfDay);
-      timeText.textContent = timeLabel(timeOfDay);
+      hud.setTimeOfDay(timeOfDay);
     }
     const zInfo = world.getZoneAt(res.x, res.z);
-    zoneLabel.textContent = zInfo.label;
-    renderer.update(0.016, walker.position, walker.rotation.y, timeOfDay, zInfo.id, true);
+    hud.setZoneLabel(zInfo.label);
+    renderer.update(0.016, avatar.group.position, avatar.group.rotation.y, timeOfDay, zInfo.id, true);
   }
 
   function mountRecipe(recipe, cameraOpts = {}) {
@@ -263,10 +154,8 @@ function boot() {
     renderer.setTerrainHeightFn(world.getTerrainHeight);
     renderer.setAtmosphereProfile(recipe.atmosphere);
 
-    locationSelect.value = recipe.placeSlug;
-    minimapLabel.textContent = recipe.placeName;
+    hud.setLocation(recipe);
     minimap.bake(world.minimapData);
-    renderLandmarkChips(recipe);
 
     const z0 = (recipe.zones && recipe.zones[0]) || { x: -12, z: -6, yaw: 0.62, dist: 38 };
     jumpTo(
@@ -282,34 +171,8 @@ function boot() {
     );
   }
 
-  function loadLocation(slug, cameraOpts = {}) {
-    mountRecipe(getLocationRecipe(slug), cameraOpts);
-  }
-
-  function loadStop(key, cameraOpts = {}) {
-    mountRecipe(getStopRecipe(key), cameraOpts);
-  }
-
-  locationSelect.addEventListener("change", () => loadLocation(locationSelect.value));
-
-  timeSlider.addEventListener("input", () => {
-    timeOfDay = parseFloat(timeSlider.value);
-    timeText.textContent = timeLabel(timeOfDay);
-  });
-
-  postureSelect?.addEventListener("change", () => setPosture(postureSelect.value));
-  btnBowlFill?.addEventListener("click", () => {
-    avatar.setBowlFilled(!avatar.isBowlFilled());
-    syncBowlButton();
-  });
-
-  btnRole?.addEventListener("click", () => toggleRole());
-
-  btnCamera.addEventListener("click", () => {
-    const m = renderer.toggleCameraMode();
-    if (m === "third_person") renderer.cameraYaw = walker.rotation.y + Math.PI;
-    btnCamera.textContent = m === "isometric" ? "Iso" : "Follow";
-  });
+  const loadLocation = (slug, cameraOpts = {}) => mountRecipe(getLocationRecipe(slug), cameraOpts);
+  const loadStop = (key, cameraOpts = {}) => mountRecipe(getStopRecipe(key), cameraOpts);
 
   // Read-only debug & automated visual-inspection hook (`make inspect`)
   window.__TERRAIN_DEBUG__ = {
@@ -322,18 +185,11 @@ function boot() {
     jumpTo,
     setRole,
     setPosture,
-    setAvatarPose: (poseOpts) => {
-      if (!poseOpts) {
-        previewPoseActive = false;
-        avatar.resetMotion();
-        return;
-      }
-      previewPoseActive = true;
-      avatar.setPreviewPose(poseOpts);
-    },
+    setAvatarPose: (poseOpts) => walker.setPreviewPose(poseOpts),
     orbit: (yaw) => { renderer.cameraYaw = yaw; },
     getState: () => {
-      const p = walker.position;
+      const p = avatar.group.position;
+      const m = walker.getMotionState();
       return {
         ready: Boolean(world && avatar.isReady()),
         frameCount,
@@ -344,9 +200,9 @@ function boot() {
         zone: world ? world.getZoneAt(p.x, p.z).id : "",
         role: avatar.getRole(),
         posture: avatar.getPosture(),
-        speed: Number(currentSpeed.toFixed(2)),
-        gait: currentGait,
-        waterDepth: Number(currentWaterDepth.toFixed(3)),
+        speed: m.speed,
+        gait: m.gait,
+        waterDepth: m.waterDepth,
         cameraMode: renderer.cameraMode,
         cameraYaw: Number(renderer.cameraYaw.toFixed(3)),
         cameraPitchDeg: Number(THREE.MathUtils.radToDeg(renderer.cameraPitch).toFixed(1)),
@@ -390,99 +246,22 @@ function boot() {
     const orbit = controller.getOrbitDelta(dt);
     if (orbit !== 0) renderer.orbit(orbit);
 
-    const move = controller.getMovementInput(renderer.cameraYaw, walker.position.x, walker.position.z);
-    const hasInput = Math.abs(move.dx) > 0.01 || Math.abs(move.dz) > 0.01;
-    let targetVx = 0;
-    let targetVz = 0;
-    if (hasInput) {
-      previewPoseActive = false;
-      renderer.clearCameraFocus();
-      const curPosture = avatar.getPosture();
-      if (curPosture !== "stand" && (curPosture !== "alms" || move.fast)) {
-        setPosture("stand");
-      }
-      const baseSpeed = move.fast ? 9.6 : 4.2;
-      const arriveScale = Number.isFinite(move.targetDist) ? Math.min(1, Math.max(0.28, move.targetDist / 1.4)) : 1;
-      const targetSpeed = baseSpeed * arriveScale;
-      targetVx = move.dx * targetSpeed;
-      targetVz = move.dz * targetSpeed;
-    }
-
-    const rate = hasInput ? 12 : 14;
-    const blend = 1 - Math.exp(-rate * dt);
-    velX += (targetVx - velX) * blend;
-    velZ += (targetVz - velZ) * blend;
-    if (!hasInput && Math.hypot(velX, velZ) < 0.04) {
-      velX = 0;
-      velZ = 0;
-    }
-
-    const prevX = walker.position.x;
-    const prevZ = walker.position.z;
-    const prevYaw = walker.rotation.y;
-    const res = world.resolveCollision(prevX + velX * dt, prevZ + velZ * dt);
-    const actualDist = Math.hypot(res.x - prevX, res.z - prevZ);
-    const actualSpeed = dt > 1e-4 ? actualDist / dt : 0;
-    currentSpeed = actualSpeed;
-    walker.position.set(res.x, world.getTerrainHeight(res.x, res.z), res.z);
-
-    let turnRate = 0;
-    if (actualSpeed > 0.08) {
-      const targetYaw = Math.atan2(velX, velZ);
-      let diff = targetYaw - prevYaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      const stepYaw = diff * (1 - Math.exp(-10 * dt));
-      walker.rotation.y = prevYaw + stepYaw;
-      turnRate = dt > 1e-4 ? stepYaw / dt : 0;
-    }
-
-    const surf = world.sampleSurfaceMotion(res.x, res.z, walker.rotation.y, walker.position.y);
-    currentWaterDepth = world.getWaterDepthAt ? world.getWaterDepthAt(res.x, res.z) : 0;
-
-    currentGait =
-      actualSpeed >= 6.8
-        ? "run"
-        : move.fast && actualSpeed > 4.6
-          ? "hurry"
-          : actualSpeed >= 0.15
-            ? "walk"
-            : avatar.getPosture() === "stand"
-              ? "idle"
-              : avatar.getPosture();
-
-    if (!previewPoseActive) {
-      avatar.update({
-        dt,
-        elapsed,
-        distanceDelta: actualDist,
-        speed: actualSpeed,
-        hurry: move.fast,
-        turnRate,
-        slopePitch: surf.slopePitch,
-        slopeRoll: surf.slopeRoll,
-        liePitch: surf.liePitch,
-        lieRoll: surf.lieRoll,
-        lieGroundOffset: surf.lieGroundOffset,
-        lieCurveDelta: surf.lieCurveDelta,
-        waterDepth: currentWaterDepth,
-      });
-    }
+    walker.step(world, dt, elapsed);
 
     if (marker.material.opacity > 0) {
       marker.material.opacity = Math.max(0, marker.material.opacity - dt * 1.15);
     }
 
-    const zInfo = world.getZoneAt(walker.position.x, walker.position.z);
-    zoneLabel.textContent = zInfo.label;
+    const zInfo = world.getZoneAt(avatar.group.position.x, avatar.group.position.z);
+    hud.setZoneLabel(zInfo.label);
 
     const baseContrast = (activeRecipe.atmosphere.dappleContrast ?? 0.85) * (0.82 + Math.sin(timeOfDay * Math.PI) * 0.22);
     world.update(elapsed, Math.min(1.05, baseContrast));
-    renderer.update(dt, walker.position, walker.rotation.y, timeOfDay, zInfo.id, false);
+    renderer.update(dt, avatar.group.position, avatar.group.rotation.y, timeOfDay, zInfo.id, false);
     renderer.render();
     minimap.render(
-      walker.position,
-      walker.rotation.y,
+      avatar.group.position,
+      avatar.group.rotation.y,
       controller.walkTarget,
       renderer.cameraFocus,
       renderer.getGroundViewRect()

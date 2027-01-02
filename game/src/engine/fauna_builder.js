@@ -84,9 +84,34 @@ export function buildFaunaWorld({
     if (applyShader) applyShader(m, "bark");
   }
 
+  // Per-species shared geometry caches (drastically reduces WebGL geometry count)
+  let deerGeos = null;
+  const getDeerGeos = () => {
+    if (deerGeos) return deerGeos;
+    deerGeos = {
+      body: new THREE.CapsuleGeometry(0.24, 0.72, 6, 12),
+      belly: new THREE.CapsuleGeometry(0.18, 0.58, 5, 10),
+      spot: new THREE.SphereGeometry(0.032, 6, 4),
+      upperLeg: new THREE.CylinderGeometry(0.048, 0.032, 0.42, 7),
+      lowerLeg: new THREE.CylinderGeometry(0.030, 0.022, 0.42, 6),
+      hoof: new THREE.CylinderGeometry(0.024, 0.032, 0.06, 6),
+      tail: new THREE.ConeGeometry(0.055, 0.22, 6),
+      neck: new THREE.CylinderGeometry(0.09, 0.14, 0.46, 9),
+      throat: new THREE.CylinderGeometry(0.055, 0.09, 0.36, 8),
+      head: new THREE.SphereGeometry(0.115, 10, 8),
+      muzzle: new THREE.BoxGeometry(0.075, 0.068, 0.12),
+      nose: new THREE.SphereGeometry(0.025, 6, 5),
+      ear: new THREE.ConeGeometry(0.042, 0.14, 6),
+      antlerBeam: new THREE.CylinderGeometry(0.012, 0.022, 0.48, 6),
+      antlerTine: new THREE.CylinderGeometry(0.008, 0.015, 0.22, 5),
+    };
+    return deerGeos;
+  };
+
   // --- 1. Spotted Chital Deer (Cittalā Migā) ---
   const deerList = [];
   function createChitalDeer(x, z, yaw, scale, isStag, phase) {
+    const dg = getDeerGeos();
     const g = new THREE.Group();
     const gy = getTerrainHeight(x, z);
     g.position.set(x, gy, z);
@@ -98,44 +123,40 @@ export function buildFaunaWorld({
     sh.position.y = 0.03;
     g.add(sh);
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.72, 6, 12), deerCoatMat);
+    const body = new THREE.Mesh(dg.body, deerCoatMat);
     body.rotation.x = Math.PI * 0.5;
     body.position.set(0, 0.86, 0);
     body.scale.set(0.92, 1.0, 1.08);
     body.castShadow = true;
     g.add(body);
 
-    const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.58, 5, 10), deerBellyMat);
+    const belly = new THREE.Mesh(dg.belly, deerBellyMat);
     belly.rotation.x = Math.PI * 0.5;
     belly.position.set(0, 0.77, 0);
     g.add(belly);
 
-    const spotGeo = new THREE.SphereGeometry(0.032, 6, 4);
     for (let s = 0; s < 14; s++) {
       const side = s % 2 === 0 ? 1 : -1;
-      const sp = new THREE.Mesh(spotGeo, deerSpotMat);
+      const sp = new THREE.Mesh(dg.spot, deerSpotMat);
       sp.scale.set(0.45, 0.9, 1.15);
       sp.position.set(side * (0.195 + (s % 3) * 0.008), 0.86 + ((s * 3) % 5) * 0.038 - 0.04, -0.36 + (s / 13) * 0.68);
       g.add(sp);
     }
 
     const legOffsets = [[-0.14, 0.34], [0.14, 0.34], [-0.15, -0.34], [0.15, -0.34]];
-    const upperGeo = new THREE.CylinderGeometry(0.048, 0.032, 0.42, 7);
-    const lowerGeo = new THREE.CylinderGeometry(0.030, 0.022, 0.42, 6);
-    const hoofGeo = new THREE.CylinderGeometry(0.024, 0.032, 0.06, 6);
     for (const [lx, lz] of legOffsets) {
-      const u = new THREE.Mesh(upperGeo, deerCoatMat);
+      const u = new THREE.Mesh(dg.upperLeg, deerCoatMat);
       u.position.set(lx, 0.62, lz);
       u.castShadow = true;
-      const l = new THREE.Mesh(lowerGeo, deerCoatMat);
+      const l = new THREE.Mesh(dg.lowerLeg, deerCoatMat);
       l.position.set(lx, 0.25, lz + (lz < 0 ? -0.025 : 0.01));
       l.castShadow = true;
-      const h = new THREE.Mesh(hoofGeo, deerHoofMat);
+      const h = new THREE.Mesh(dg.hoof, deerHoofMat);
       h.position.set(lx, 0.03, lz + (lz < 0 ? -0.025 : 0.01));
       g.add(u, l, h);
     }
 
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.22, 6), deerBellyMat);
+    const tail = new THREE.Mesh(dg.tail, deerBellyMat);
     tail.rotation.x = -Math.PI * 0.78;
     tail.position.set(0, 0.90, -0.56);
     g.add(tail);
@@ -144,34 +165,33 @@ export function buildFaunaWorld({
     neckPivot.position.set(0, 0.92, 0.42);
     g.add(neckPivot);
 
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.46, 9), deerCoatMat);
+    const neck = new THREE.Mesh(dg.neck, deerCoatMat);
     neck.position.set(0, 0.19, 0.11);
     neck.rotation.x = 0.46;
     neck.castShadow = true;
     neckPivot.add(neck);
 
-    const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.09, 0.36, 8), deerBellyMat);
+    const throat = new THREE.Mesh(dg.throat, deerBellyMat);
     throat.position.set(0, 0.17, 0.17);
     throat.rotation.x = 0.46;
     neckPivot.add(throat);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), deerCoatMat);
+    const head = new THREE.Mesh(dg.head, deerCoatMat);
     head.scale.set(0.84, 0.88, 1.38);
     head.position.set(0, 0.42, 0.28);
     head.castShadow = true;
     neckPivot.add(head);
 
-    const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.068, 0.12), deerCoatMat);
+    const muzzle = new THREE.Mesh(dg.muzzle, deerCoatMat);
     muzzle.position.set(0, 0.38, 0.43);
     neckPivot.add(muzzle);
 
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 5), deerHoofMat);
+    const nose = new THREE.Mesh(dg.nose, deerHoofMat);
     nose.position.set(0, 0.39, 0.495);
     neckPivot.add(nose);
 
-    const earGeo = new THREE.ConeGeometry(0.042, 0.14, 6);
     for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(earGeo, deerCoatMat);
+      const ear = new THREE.Mesh(dg.ear, deerCoatMat);
       ear.scale.set(0.55, 1.0, 1.0);
       ear.position.set(side * 0.11, 0.52, 0.22);
       ear.rotation.set(-0.28, 0, -side * 0.72);
@@ -180,11 +200,11 @@ export function buildFaunaWorld({
 
     if (isStag) {
       for (const side of [-1, 1]) {
-        const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 0.48, 6), antlerMat);
+        const beam = new THREE.Mesh(dg.antlerBeam, antlerMat);
         beam.position.set(side * 0.12, 0.66, 0.18);
         beam.rotation.set(-0.35, 0, -side * 0.42);
         neckPivot.add(beam);
-        const tine = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.015, 0.22, 5), antlerMat);
+        const tine = new THREE.Mesh(dg.antlerTine, antlerMat);
         tine.position.set(side * 0.17, 0.69, 0.27);
         tine.rotation.set(0.42, 0, -side * 0.28);
         neckPivot.add(tine);
@@ -215,23 +235,37 @@ export function buildFaunaWorld({
     }
   }
 
+  let egretGeos = null;
+  const getEgretGeos = () => {
+    if (egretGeos) return egretGeos;
+    egretGeos = {
+      leg: new THREE.CylinderGeometry(0.014, 0.012, 0.56, 5),
+      body: new THREE.CapsuleGeometry(0.11, 0.28, 6, 10),
+      neckLow: new THREE.CylinderGeometry(0.032, 0.048, 0.28, 7),
+      neckHigh: new THREE.CylinderGeometry(0.026, 0.032, 0.28, 7),
+      head: new THREE.SphereGeometry(0.056, 8, 7),
+      beak: new THREE.ConeGeometry(0.02, 0.19, 6),
+    };
+    return egretGeos;
+  };
+
   // --- 2. White River Egrets (Balākā / Koñca) ---
   const egretList = [];
   function createEgret(x, z, yaw, scale, phase) {
+    const eg = getEgretGeos();
     const g = new THREE.Group();
     const gy = Math.max(waterLevel - 0.14, getTerrainHeight(x, z));
     g.position.set(x, gy, z);
     g.rotation.y = yaw;
     g.scale.setScalar(scale);
 
-    const legGeo = new THREE.CylinderGeometry(0.014, 0.012, 0.56, 5);
     for (const side of [-1, 1]) {
-      const leg = new THREE.Mesh(legGeo, egretLegMat);
+      const leg = new THREE.Mesh(eg.leg, egretLegMat);
       leg.position.set(side * 0.065, 0.25, side * 0.03);
       g.add(leg);
     }
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.28, 6, 10), egretWhiteMat);
+    const body = new THREE.Mesh(eg.body, egretWhiteMat);
     body.rotation.x = Math.PI * 0.44;
     body.position.set(0, 0.58, -0.02);
     body.scale.set(0.84, 1.0, 0.94);
@@ -242,22 +276,22 @@ export function buildFaunaWorld({
     neckPivot.position.set(0, 0.65, 0.15);
     g.add(neckPivot);
 
-    const neckLow = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.048, 0.28, 7), egretWhiteMat);
+    const neckLow = new THREE.Mesh(eg.neckLow, egretWhiteMat);
     neckLow.position.set(0, 0.12, 0.04);
     neckLow.rotation.x = 0.22;
     neckPivot.add(neckLow);
 
-    const neckHigh = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 0.28, 7), egretWhiteMat);
+    const neckHigh = new THREE.Mesh(eg.neckHigh, egretWhiteMat);
     neckHigh.position.set(0, 0.34, 0.04);
     neckHigh.rotation.x = -0.18;
     neckPivot.add(neckHigh);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 7), egretWhiteMat);
+    const head = new THREE.Mesh(eg.head, egretWhiteMat);
     head.scale.set(0.85, 0.88, 1.25);
     head.position.set(0, 0.48, 0.035);
     neckPivot.add(head);
 
-    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.19, 6), egretBeakMat);
+    const beak = new THREE.Mesh(eg.beak, egretBeakMat);
     beak.rotation.x = Math.PI * 0.5;
     beak.position.set(0, 0.475, 0.18);
     neckPivot.add(beak);
@@ -286,21 +320,35 @@ export function buildFaunaWorld({
     }
   }
 
+  let craneGeos = null;
+  const getCraneGeos = () => {
+    if (craneGeos) return craneGeos;
+    craneGeos = {
+      leg: new THREE.CylinderGeometry(0.018, 0.015, 0.88, 6),
+      body: new THREE.CapsuleGeometry(0.16, 0.40, 6, 10),
+      neckLow: new THREE.CylinderGeometry(0.040, 0.062, 0.34, 7),
+      neckRed: new THREE.CylinderGeometry(0.036, 0.042, 0.26, 7),
+      head: new THREE.SphereGeometry(0.072, 8, 7),
+      beak: new THREE.ConeGeometry(0.022, 0.22, 6),
+    };
+    return craneGeos;
+  };
+
   // --- 3. Sarus Cranes (Sārasa — tall 1.52m pearl-grey wetland cranes with crimson neck) ---
   const craneList = [];
   function createSarusCrane(x, z, yaw, phase) {
+    const cg = getCraneGeos();
     const g = new THREE.Group();
     const gy = Math.max(waterLevel - 0.12, getTerrainHeight(x, z));
     g.position.set(x, gy, z);
     g.rotation.y = yaw;
 
-    const legGeo = new THREE.CylinderGeometry(0.018, 0.015, 0.88, 6);
     for (const side of [-1, 1]) {
-      const leg = new THREE.Mesh(legGeo, craneLegMat);
+      const leg = new THREE.Mesh(cg.leg, craneLegMat);
       leg.position.set(side * 0.09, 0.44, side * 0.04);
       g.add(leg);
     }
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.40, 6, 10), craneGreyMat);
+    const body = new THREE.Mesh(cg.body, craneGreyMat);
     body.rotation.x = Math.PI * 0.42;
     body.position.set(0, 0.94, 0);
     body.scale.set(0.84, 1.0, 1.0);
@@ -311,22 +359,22 @@ export function buildFaunaWorld({
     neckPivot.position.set(0, 1.05, 0.22);
     g.add(neckPivot);
 
-    const neckLow = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.062, 0.34, 7), craneGreyMat);
+    const neckLow = new THREE.Mesh(cg.neckLow, craneGreyMat);
     neckLow.position.set(0, 0.14, 0.05);
     neckLow.rotation.x = 0.18;
     neckPivot.add(neckLow);
 
-    const neckRed = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.26, 7), craneRedMat);
+    const neckRed = new THREE.Mesh(cg.neckRed, craneRedMat);
     neckRed.position.set(0, 0.40, 0.06);
     neckRed.rotation.x = -0.10;
     neckPivot.add(neckRed);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 7), craneRedMat);
+    const head = new THREE.Mesh(cg.head, craneRedMat);
     head.scale.set(0.84, 0.88, 1.24);
     head.position.set(0, 0.56, 0.07);
     neckPivot.add(head);
 
-    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.22, 6), egretBeakMat);
+    const beak = new THREE.Mesh(cg.beak, egretBeakMat);
     beak.rotation.x = Math.PI * 0.5;
     beak.position.set(0, 0.55, 0.22);
     neckPivot.add(beak);
@@ -352,9 +400,32 @@ export function buildFaunaWorld({
     }
   }
 
+  let peaGeos = null;
+  const getPeaGeos = () => {
+    if (peaGeos) return peaGeos;
+    const fanGeo = new THREE.CircleGeometry(1.15, 10, -Math.PI * 0.2, Math.PI * 0.4);
+    fanGeo.rotateY(Math.PI * 0.5);
+    fanGeo.rotateZ(Math.PI * 0.5);
+    peaGeos = {
+      leg: new THREE.CylinderGeometry(0.015, 0.012, 0.34, 5),
+      body: new THREE.CapsuleGeometry(0.14, 0.28, 6, 10),
+      breast: new THREE.SphereGeometry(0.115, 8, 7),
+      neck: new THREE.CylinderGeometry(0.038, 0.068, 0.32, 8),
+      head: new THREE.SphereGeometry(0.062, 8, 7),
+      beak: new THREE.ConeGeometry(0.018, 0.08, 5),
+      stalk: new THREE.CylinderGeometry(0.005, 0.005, 0.11, 4),
+      tip: new THREE.SphereGeometry(0.014, 5, 4),
+      fan: fanGeo,
+      eye: new THREE.CircleGeometry(0.042, 8),
+      pupil: new THREE.CircleGeometry(0.02, 7),
+    };
+    return peaGeos;
+  };
+
   // --- 4. Indian Peafowl (Mora) ---
   const peaList = [];
   function createPeafowl(x, z, radius, phase) {
+    const pg = getPeaGeos();
     const g = new THREE.Group();
     g.position.set(x, getTerrainHeight(x, z), z);
 
@@ -363,14 +434,13 @@ export function buildFaunaWorld({
     sh.position.y = 0.03;
     g.add(sh);
 
-    const legGeo = new THREE.CylinderGeometry(0.015, 0.012, 0.34, 5);
     for (const side of [-1, 1]) {
-      const leg = new THREE.Mesh(legGeo, deerHoofMat);
+      const leg = new THREE.Mesh(pg.leg, deerHoofMat);
       leg.position.set(side * 0.07, 0.17, 0);
       g.add(leg);
     }
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.28, 6, 10), peaWingMat);
+    const body = new THREE.Mesh(pg.body, peaWingMat);
     body.rotation.x = Math.PI * 0.42;
     body.position.set(0, 0.42, 0);
     body.scale.set(0.88, 1.0, 0.96);
@@ -381,30 +451,30 @@ export function buildFaunaWorld({
     neckPivot.position.set(0, 0.48, 0.16);
     g.add(neckPivot);
 
-    const breast = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 7), peaBlueMat);
+    const breast = new THREE.Mesh(pg.breast, peaBlueMat);
     breast.position.set(0, 0.04, 0.04);
     neckPivot.add(breast);
 
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.068, 0.32, 8), peaBlueMat);
+    const neck = new THREE.Mesh(pg.neck, peaBlueMat);
     neck.position.set(0, 0.22, 0.08);
     neck.rotation.x = 0.18;
     neckPivot.add(neck);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.062, 8, 7), peaBlueMat);
+    const head = new THREE.Mesh(pg.head, peaBlueMat);
     head.scale.set(0.86, 0.88, 1.18);
     head.position.set(0, 0.40, 0.11);
     neckPivot.add(head);
 
-    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.08, 5), egretBeakMat);
+    const beak = new THREE.Mesh(pg.beak, egretBeakMat);
     beak.rotation.x = Math.PI * 0.5;
     beak.position.set(0, 0.39, 0.20);
     neckPivot.add(beak);
 
     for (let c = -1; c <= 1; c++) {
-      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.11, 4), peaBlueMat);
+      const stalk = new THREE.Mesh(pg.stalk, peaBlueMat);
       stalk.position.set(c * 0.025, 0.49, 0.09);
       stalk.rotation.z = -c * 0.25;
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.014, 5, 4), peaEyeMat);
+      const tip = new THREE.Mesh(pg.tip, peaEyeMat);
       tip.position.set(c * 0.042, 0.54, 0.09);
       neckPivot.add(stalk, tip);
     }
@@ -412,26 +482,21 @@ export function buildFaunaWorld({
     const trainGroup = new THREE.Group();
     trainGroup.position.set(0, 0.42, -0.14);
     g.add(trainGroup);
-    const fanGeo = new THREE.CircleGeometry(1.15, 10, -Math.PI * 0.2, Math.PI * 0.4);
-    fanGeo.rotateY(Math.PI * 0.5);
-    fanGeo.rotateZ(Math.PI * 0.5);
-    const train = new THREE.Mesh(fanGeo, peaTrainMat);
+    const train = new THREE.Mesh(pg.fan, peaTrainMat);
     train.rotation.x = -Math.PI * 0.42;
     train.position.set(0, -0.02, -0.02);
     train.castShadow = true;
     trainGroup.add(train);
 
-    const eyeGeo = new THREE.CircleGeometry(0.042, 8);
-    const pupilGeo = new THREE.CircleGeometry(0.02, 7);
     const eyes = [
       [0, -0.06, -0.45], [-0.14, -0.08, -0.58], [0.14, -0.08, -0.58],
       [-0.24, -0.12, -0.78], [0, -0.10, -0.82], [0.24, -0.12, -0.78],
     ];
     for (const [ex, ey, ez] of eyes) {
-      const e = new THREE.Mesh(eyeGeo, peaEyeMat);
+      const e = new THREE.Mesh(pg.eye, peaEyeMat);
       e.rotation.x = -Math.PI * 0.42;
       e.position.set(ex, ey + 0.03, ez);
-      const p = new THREE.Mesh(pupilGeo, peaPupilMat);
+      const p = new THREE.Mesh(pg.pupil, peaPupilMat);
       p.rotation.x = -Math.PI * 0.42;
       p.position.set(ex, ey + 0.036, ez);
       trainGroup.add(e, p);
@@ -449,9 +514,26 @@ export function buildFaunaWorld({
     createPeafowl(sp.x, sp.z, 2.5, i * 2.1);
   }
 
+  let eleGeos = null;
+  const getEleGeos = () => {
+    if (eleGeos) return eleGeos;
+    eleGeos = {
+      torso: new THREE.CapsuleGeometry(0.95, 1.85, 8, 14),
+      leg: new THREE.CylinderGeometry(0.32, 0.30, 1.65, 10),
+      cranium: new THREE.SphereGeometry(0.72, 12, 10),
+      ear: new THREE.CircleGeometry(0.66, 10),
+      tusk: new THREE.CylinderGeometry(0.025, 0.085, 1.05, 8),
+      trunk1: new THREE.CylinderGeometry(0.18, 0.28, 0.92, 9),
+      trunk2: new THREE.CylinderGeometry(0.10, 0.18, 0.85, 8),
+      tail: new THREE.CylinderGeometry(0.04, 0.06, 0.95, 6),
+    };
+    return eleGeos;
+  };
+
   // --- 5. Solitary Forest Elephant (Pārileyyaka Nāga / Hatthī, ~2.85 m shoulder) ---
   const eleList = [];
   function createElephant(x, z, yaw) {
+    const elg = getEleGeos();
     const g = new THREE.Group();
     g.position.set(x, getTerrainHeight(x, z), z);
     g.rotation.y = yaw;
@@ -461,16 +543,15 @@ export function buildFaunaWorld({
     sh.position.y = 0.04;
     g.add(sh);
 
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.95, 1.85, 8, 14), eleSkinMat);
+    const torso = new THREE.Mesh(elg.torso, eleSkinMat);
     torso.rotation.x = Math.PI * 0.5;
     torso.position.set(0, 2.05, 0);
     torso.scale.set(0.96, 1.0, 1.08);
     torso.castShadow = true;
     g.add(torso);
 
-    const legGeo = new THREE.CylinderGeometry(0.32, 0.30, 1.65, 10);
     for (const [lx, lz] of [[-0.56, 0.92], [0.56, 0.92], [-0.58, -0.92], [0.58, -0.92]]) {
-      const leg = new THREE.Mesh(legGeo, eleSkinMat);
+      const leg = new THREE.Mesh(elg.leg, eleSkinMat);
       leg.position.set(lx, 0.82, lz);
       leg.castShadow = true;
       g.add(leg);
@@ -480,42 +561,39 @@ export function buildFaunaWorld({
     headPivot.position.set(0, 2.45, 1.52);
     g.add(headPivot);
 
-    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.72, 12, 10), eleSkinMat);
+    const cranium = new THREE.Mesh(elg.cranium, eleSkinMat);
     cranium.scale.set(0.92, 1.05, 0.96);
     cranium.castShadow = true;
     headPivot.add(cranium);
 
-    const earGeo = new THREE.CircleGeometry(0.66, 10);
-    const leftEar = new THREE.Mesh(earGeo, eleEarMat);
+    const leftEar = new THREE.Mesh(elg.ear, eleEarMat);
     leftEar.position.set(-0.62, 0.08, -0.18);
     leftEar.rotation.y = -0.65;
-    const rightEar = new THREE.Mesh(earGeo, eleEarMat);
+    const rightEar = new THREE.Mesh(elg.ear, eleEarMat);
     rightEar.position.set(0.62, 0.08, -0.18);
     rightEar.rotation.y = 0.65;
     headPivot.add(leftEar, rightEar);
 
-    // Curved ivory tusks
     for (const side of [-1, 1]) {
-      const tusk = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.085, 1.05, 8), ivoryMat);
+      const tusk = new THREE.Mesh(elg.tusk, ivoryMat);
       tusk.position.set(side * 0.34, -0.45, 0.62);
       tusk.rotation.x = 1.05;
       tusk.rotation.z = side * 0.16;
       headPivot.add(tusk);
     }
 
-    // Hinged trunk
     const trunkPivot = new THREE.Group();
     trunkPivot.position.set(0, -0.22, 0.62);
     headPivot.add(trunkPivot);
-    const trunk1 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.92, 9), eleSkinMat);
+    const trunk1 = new THREE.Mesh(elg.trunk1, eleSkinMat);
     trunk1.position.set(0, -0.42, 0.12);
     trunk1.rotation.x = 0.25;
-    const trunk2 = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.18, 0.85, 8), eleSkinMat);
+    const trunk2 = new THREE.Mesh(elg.trunk2, eleSkinMat);
     trunk2.position.set(0, -1.16, 0.30);
     trunk2.rotation.x = -0.18;
     trunkPivot.add(trunk1, trunk2);
 
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.95, 6), eleSkinMat);
+    const tail = new THREE.Mesh(elg.tail, eleSkinMat);
     tail.position.set(0, 1.65, -1.68);
     tail.rotation.x = 0.18;
     g.add(tail);

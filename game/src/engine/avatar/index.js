@@ -19,7 +19,6 @@ import {
   POSTURE_IDS,
   ROLE_PROFILES,
   POSTURE_META,
-  FALLBACK_POSES,
   applyJsonPose,
   applyStaticBreathOverlay,
 } from "./avatar_poses.js";
@@ -130,7 +129,7 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
   }
 
   function getPoseDef(pid) {
-    return (externalPoses && externalPoses[pid]) || FALLBACK_POSES[pid] || null;
+    return externalPoses ? externalPoses[pid] || null : null;
   }
 
   function applyPose(state = lastState, snap = false) {
@@ -147,7 +146,7 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
       waterDepth = 0,
     } = state;
     const rig = rigs[activeRole];
-    if (!rig) return;
+    if (!rig || (!externalPoses && !livePoseOverride)) return;
 
     const hs = rig.hScale;
     const meta = POSTURE_META[activePosture] || POSTURE_META.stand;
@@ -235,7 +234,7 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
 
       const extStand = getPoseDef("stand")?.bones || {};
       const extAlms = getPoseDef("alms");
-      if (activePosture === "alms" && r < 0.15) {
+      if (activePosture === "alms" && extAlms?.bones && r < 0.15) {
         const bowlSway = Math.sin(gaitPhase) * 0.018 * m;
         const cL = extAlms.bones.clavicle_L;
         const uL = extAlms.bones.upper_arm_L;
@@ -255,24 +254,26 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
         setRot("forearm_R", fR[0], fR[1], fR[2]);
         setRot("hand_R", hR[0], hR[1], hR[2]);
 
-        const bDef = extAlms.bowl || FALLBACK_POSES.alms.bowl;
-        const bowlYOff = activeRole === "bhikkhuni" && bDef.yOffNun !== undefined ? bDef.yOffNun : bDef.yOff;
-        pattaGroup.visible = true;
-        pattaGroup.userData.riceMesh.visible = Boolean(bowlFilled || bDef.filled);
-        pattaGroup.position.set(
-          bDef.xOff || 0,
-          pelvisY + bowlYOff * hs + Math.sin(gaitPhase * 2) * 0.008 * m + breath * 0.004,
-          bDef.zOff * hs
-        );
-        pattaGroup.rotation.set(lean * 0.35, 0, -pelvRoll * 0.3);
+        const bDef = extAlms.bowl;
+        if (bDef) {
+          const bowlYOff = activeRole === "bhikkhuni" && bDef.yOffNun !== undefined ? bDef.yOffNun : bDef.yOff;
+          pattaGroup.visible = true;
+          pattaGroup.userData.riceMesh.visible = Boolean(bowlFilled || bDef.filled);
+          pattaGroup.position.set(
+            bDef.xOff || 0,
+            pelvisY + bowlYOff * hs + Math.sin(gaitPhase * 2) * 0.008 * m + breath * 0.004,
+            bDef.zOff * hs
+          );
+          pattaGroup.rotation.set(lean * 0.35, 0, -pelvRoll * 0.3);
+        }
       } else {
         const armAmpR = lerp(lerp(0.24, 0.42, h), 0.68, r) * m;
         const armAmpL = lerp(lerp(0.16, 0.30, h), 0.64, r) * m;
         const runElbow = -1.38 * r * m;
 
-        const suL = extStand.upper_arm_L || FALLBACK_POSES.stand.bones.upper_arm_L;
-        const sfL = extStand.forearm_L || FALLBACK_POSES.stand.bones.forearm_L;
-        const shL = extStand.hand_L || FALLBACK_POSES.stand.bones.hand_L;
+        const suL = extStand.upper_arm_L || [0, 0, 0];
+        const sfL = extStand.forearm_L || [0, 0, 0];
+        const shL = extStand.hand_L || [0, 0, 0];
         const suR = extStand.upper_arm_R || mirrorXYZ(suL);
         const sfR = extStand.forearm_R || mirrorXYZ(sfL);
         const shR = extStand.hand_R || mirrorXYZ(shL);
