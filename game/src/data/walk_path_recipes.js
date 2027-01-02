@@ -790,8 +790,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 9,
     "placeSlug": "ambalatthika",
+    "age": 79,
+    "vassa": null,
+    "title": "Ambalaṭṭhikā Royal Rest-House",
+    "summary": "Walking north from Rājagaha, stayed at Ambalaṭṭhikā and discoursed extensively on ethics, immersion, and wisdom (DN 16; earlier also DN 1 Brahmajāla. Note: the commentary says the Ambalaṭṭhikā of MN 61 was a building at the edge of the Bamboo Grove near Rājagaha, not this royal rest-house on the Nāḷandā road).",
+    "seed": 77821,
+    "placeId": 9,
     "placeName": "Ambalaṭṭhikā",
     "modernName": "",
     "category": "monastery_or_feature",
@@ -799,12 +804,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.0831,
     "lng": 85.4281,
     "suttaCount": 0,
-    "age": 79,
-    "vassa": null,
-    "title": "Ambalaṭṭhikā Royal Rest-House",
-    "summary": "Walking north from Rājagaha, stayed at Ambalaṭṭhikā and discoursed extensively on ethics, immersion, and wisdom (DN 16; earlier also DN 1 Brahmajāla. Note: the commentary says the Ambalaṭṭhikā of MN 61 was a building at the edge of the Bamboo Grove near Rājagaha, not this royal rest-house on the Nāḷandā road).",
     "archetypeId": "magadha_quartzite_hills",
-    "seed": 77821,
     "river": null,
     "zones": [
       {
@@ -848,8 +848,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 17,
     "placeSlug": "anoma_river_crossing",
+    "age": 29,
+    "vassa": null,
+    "title": "Crossing the Anomā River",
+    "summary": "Commentarial tradition (Jātaka Nidānakathā) places the cutting of hair, exchange of robes, and dismissal of Channa beyond the Anomā River.",
+    "seed": 135147,
+    "placeId": 17,
     "placeName": "Anomānadī",
     "modernName": "Traditionally Aumi / Rapti tributary near Gorakhpur, Uttar Pradesh, India",
     "category": "natural_feature",
@@ -857,12 +862,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.77,
     "lng": 83.1,
     "suttaCount": 0,
-    "age": 29,
-    "vassa": null,
-    "title": "Crossing the Anomā River",
-    "summary": "Commentarial tradition (Jātaka Nidānakathā) places the cutting of hair, exchange of robes, and dismissal of Channa beyond the Anomā River.",
     "archetypeId": "malla_sal_river_ford",
-    "seed": 135147,
     "river": {
       "slug": "aciravati",
       "paliName": "Aciravatī",
@@ -913,8 +913,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 18,
     "placeSlug": "anupiya",
+    "age": 29,
+    "vassa": null,
+    "title": "Seven Days in Anupiyā Mango Grove",
+    "summary": "Spent seven days in the Mallian town of Anupiyā experiencing the bliss of renunciation before walking south to Magadha.",
+    "seed": 143197,
+    "placeId": 18,
     "placeName": "Anupiyā",
     "modernName": "Unidentified Mallian town east of the Anoma River, eastern UP, India",
     "category": "town_village",
@@ -922,12 +927,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.8,
     "lng": 83.45,
     "suttaCount": 3,
-    "age": 29,
-    "vassa": null,
-    "title": "Seven Days in Anupiyā Mango Grove",
-    "summary": "Spent seven days in the Mallian town of Anupiyā experiencing the bliss of renunciation before walking south to Magadha.",
     "archetypeId": "malla_sal_river_ford",
-    "seed": 143197,
     "river": {
       "slug": "aciravati",
       "paliName": "Aciravatī",
@@ -983,8 +983,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 30,
     "placeSlug": "beluva",
+    "age": 79,
+    "vassa": 45,
+    "title": "Beluva: 45th Rains Retreat & Grave Illness",
+    "summary": "Entered his final rains retreat at the small village of Beluva near Vesālī; endured severe, near-fatal pain and quelled it through energy and mindfulness; told Ānanda he had no 'closed fist of a teacher' and urged the monks to live with themselves and the Dhamma as their island and refuge (DN 16, SN 47.9).",
+    "seed": 244906,
+    "placeId": 30,
     "placeName": "Beluva",
     "modernName": "Village immediately south of Vaishali, Vaishali District, Bihar, India",
     "category": "town_village",
@@ -992,12 +997,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.955,
     "lng": 85.125,
     "suttaCount": 3,
-    "age": 79,
-    "vassa": 45,
-    "title": "Beluva: 45th Rains Retreat & Grave Illness",
-    "summary": "Entered his final rains retreat at the small village of Beluva near Vesālī; endured severe, near-fatal pain and quelled it through energy and mindfulness; told Ānanda he had no 'closed fist of a teacher' and urged the monks to live with themselves and the Dhamma as their island and refuge (DN 16, SN 47.9).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 244906,
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -1048,8 +1048,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 33,
     "placeSlug": "bhandagama",
+    "age": 80,
+    "vassa": null,
+    "title": "Bhaṇḍagāma: Four Things Ending Transmigration",
+    "summary": "Taught that failure to penetrate noble virtue, immersion, wisdom, and liberation has caused long wandering in saṁsāra (DN 16, AN 4.1).",
+    "seed": 269056,
+    "placeId": 33,
     "placeName": "Bhaṇḍagāma",
     "modernName": "",
     "category": "town_village",
@@ -1057,12 +1062,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.1141,
     "lng": 85.0047,
     "suttaCount": 1,
-    "age": 80,
-    "vassa": null,
-    "title": "Bhaṇḍagāma: Four Things Ending Transmigration",
-    "summary": "Taught that failure to penetrate noble virtue, immersion, wisdom, and liberation has caused long wandering in saṁsāra (DN 16, AN 4.1).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 269056,
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -1113,8 +1113,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 35,
     "placeSlug": "bhoganagara",
+    "age": 80,
+    "vassa": null,
+    "title": "Bhoganagara: The Four Great References",
+    "summary": "Staying at the Ānanda Shrine in Bhoganagara, the Buddha laid down the Four Great References (Mahāpadesa) for authenticating future teachings against Sutta and Vinaya (DN 16, AN 4.180).",
+    "seed": 285156,
+    "placeId": 35,
     "placeName": "Bhoganagara",
     "modernName": "",
     "category": "town_village",
@@ -1122,12 +1127,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.5732,
     "lng": 84.2988,
     "suttaCount": 1,
-    "age": 80,
-    "vassa": null,
-    "title": "Bhoganagara: The Four Great References",
-    "summary": "Staying at the Ānanda Shrine in Bhoganagara, the Buddha laid down the Four Great References (Mahāpadesa) for authenticating future teachings against Sutta and Vinaya (DN 16, AN 4.180).",
     "archetypeId": "malla_sal_river_ford",
-    "seed": 285156,
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -1178,8 +1178,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 29,
     "placeSlug": "baranasi",
+    "age": 35,
+    "vassa": 1,
+    "title": "First Sermon & 1st Rains Retreat at Isipatana (Sarnath)",
+    "summary": "Taught the Dhammacakkappavattana Sutta (SN 56.11) and Anattalakkhaṇa Sutta (SN 22.59) to the Group of Five; ordained Yasa and 54 companions; spent the 1st Vassa; dispatched the 60 arahants to wander for the welfare of the many (Vinaya Kd 1).",
+    "seed": 231223,
+    "placeId": 29,
     "placeName": "Bārāṇasī",
     "modernName": "Varanasi (Rajghat ancient mound), Uttar Pradesh, India",
     "category": "capital_city",
@@ -1187,12 +1192,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.3176,
     "lng": 83.0062,
     "suttaCount": 31,
-    "age": 35,
-    "vassa": 1,
-    "title": "First Sermon & 1st Rains Retreat at Isipatana (Sarnath)",
-    "summary": "Taught the Dhammacakkappavattana Sutta (SN 56.11) and Anattalakkhaṇa Sutta (SN 22.59) to the Group of Five; ordained Yasa and 54 companions; spent the 1st Vassa; dispatched the 60 arahants to wander for the welfare of the many (Vinaya Kd 1).",
     "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 231223,
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -1248,8 +1248,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 37,
     "placeSlug": "campa",
+    "age": null,
+    "vassa": null,
+    "title": "Eastern Circuit: Campā, Āpaṇa, and Kajaṅgalā",
+    "summary": "Visited Campā on Gaggarā Lotus Pond in Aṅga (DN 4, DN 34, Vinaya Kd 9), Assapura (MN 39–40), Āpaṇa in Aṅguttarāpa (MN 54, MN 66, MN 92), and Kajaṅgalā near the eastern edge of Majjhimadesa (MN 152, AN 10.28).",
+    "seed": 299029,
+    "placeId": 37,
     "placeName": "Campā",
     "modernName": "Champanagar (near Bhagalpur), Bihar, India",
     "category": "capital_city",
@@ -1257,12 +1262,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.2498,
     "lng": 87.005,
     "suttaCount": 9,
-    "age": null,
-    "vassa": null,
-    "title": "Eastern Circuit: Campā, Āpaṇa, and Kajaṅgalā",
-    "summary": "Visited Campā on Gaggarā Lotus Pond in Aṅga (DN 4, DN 34, Vinaya Kd 9), Assapura (MN 39–40), Āpaṇa in Aṅguttarāpa (MN 54, MN 66, MN 92), and Kajaṅgalā near the eastern edge of Majjhimadesa (MN 152, AN 10.28).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 299029,
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -1319,8 +1319,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 36,
     "placeSlug": "calika",
+    "age": 47,
+    "vassa": 13,
+    "title": "13th Vassa on Mount Cāliya (Cālikā)",
+    "summary": "Spent the 13th Vassa at Cālikā Mountain; during a stay here Venerable Meghiya struggled with unwholesome thoughts in a nearby mango grove (Ud 4.1, AN 9.3).",
+    "seed": 289538,
+    "placeId": 36,
     "placeName": "Cālikā",
     "modernName": "Unidentified; tentatively placed near the Ganges/Kosambi region, Uttar Pradesh",
     "category": "town_village",
@@ -1328,12 +1333,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.6905,
     "lng": 81.8808,
     "suttaCount": 2,
-    "age": 47,
-    "vassa": 13,
-    "title": "13th Vassa on Mount Cāliya (Cālikā)",
-    "summary": "Spent the 13th Vassa at Cālikā Mountain; during a stay here Venerable Meghiya struggled with unwholesome thoughts in a nearby mango grove (Ud 4.1, AN 9.3).",
     "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 289538,
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -1384,8 +1384,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 44,
     "placeSlug": "ekanala",
+    "age": 45,
+    "vassa": 11,
+    "title": "11th Vassa at Nāḷa / Ekanāḷā (Southern Hills, Magadha)",
+    "summary": "Spent the 11th Vassa at the Magadhan brahmin village of Nāḷa/Ekanāḷā in Dakkhiṇāgiri, teaching the farmer Kasi Bhāradvāja about spiritual ploughing (SN 7.11, Snp 1.4).",
+    "seed": 352104,
+    "placeId": 44,
     "placeName": "Ekanāḷā",
     "modernName": "Dakkhinagiri (Southern Hills) south of Rajgir, Bihar, India",
     "category": "town_village",
@@ -1393,12 +1398,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 24.88,
     "lng": 85.4,
     "suttaCount": 2,
-    "age": 45,
-    "vassa": 11,
-    "title": "11th Vassa at Nāḷa / Ekanāḷā (Southern Hills, Magadha)",
-    "summary": "Spent the 11th Vassa at the Magadhan brahmin village of Nāḷa/Ekanāḷā in Dakkhiṇāgiri, teaching the farmer Kasi Bhāradvāja about spiritual ploughing (SN 7.11, Snp 1.4).",
     "archetypeId": "magadha_quartzite_hills",
-    "seed": 352104,
     "river": null,
     "zones": [
       {
@@ -1442,8 +1442,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 47,
     "placeSlug": "gaya",
+    "age": 35,
+    "vassa": null,
+    "title": "Meeting Upaka Between Gayā and the Bodhi Tree",
+    "summary": "Walking northwest toward Bārāṇasī, met the Ājīvaka ascetic Upaka between the Bodhi tree and Gayā, declaring himself the Victorious Teacher with no equal (MN 26, Vinaya Kd 1).",
+    "seed": 373634,
+    "placeId": 47,
     "placeName": "Gayā",
     "modernName": "Gaya, Bihar, India",
     "category": "town_village",
@@ -1451,12 +1456,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 24.75,
     "lng": 85.01,
     "suttaCount": 5,
-    "age": 35,
-    "vassa": null,
-    "title": "Meeting Upaka Between Gayā and the Bodhi Tree",
-    "summary": "Walking northwest toward Bārāṇasī, met the Ājīvaka ascetic Upaka between the Bodhi tree and Gayā, declaring himself the Victorious Teacher with no equal (MN 26, Vinaya Kd 1).",
     "archetypeId": "uruvela_braided_sandbank",
-    "seed": 373634,
     "river": {
       "slug": "neranjara",
       "paliName": "Nerañjarā",
@@ -1509,8 +1509,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 62,
     "placeSlug": "hatthigamaka",
+    "age": 80,
+    "vassa": null,
+    "title": "Hatthigāma, Ambagāma & Jambugāma",
+    "summary": "Proceeded northwest through the Vajjian villages of Hatthigāma, Ambagāma, and Jambugāma, teaching ethics, immersion, and wisdom at each stop (DN 16).",
+    "seed": 498838,
+    "placeId": 62,
     "placeName": "Hatthigāmaka",
     "modernName": "",
     "category": "town_village",
@@ -1518,12 +1523,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.3734,
     "lng": 84.7952,
     "suttaCount": 3,
-    "age": 80,
-    "vassa": null,
-    "title": "Hatthigāma, Ambagāma & Jambugāma",
-    "summary": "Proceeded northwest through the Vajjian villages of Hatthigāma, Ambagāma, and Jambugāma, teaching ethics, immersion, and wisdom at each stop (DN 16).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 498838,
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -1574,8 +1574,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 63,
     "placeSlug": "icchanangala",
+    "age": null,
+    "vassa": null,
+    "title": "Touring Kosalan Brahmin Villages (Icchānaṅgala, Sālā, Ukkaṭṭhā, Setavyā)",
+    "summary": "Repeated dry-season walking tours across Kosala's brahmin villages: Icchānaṅgala (DN 3, MN 98, SN 54.11), Manasākaṭa (DN 13), Sālā (MN 41, MN 60), Opāsāda (MN 95), Nagaravinda (MN 150), and Ukkaṭṭhā/Setavyā (MN 1, MN 49).",
+    "seed": 504399,
+    "placeId": 63,
     "placeName": "Icchānaṅgala",
     "modernName": "",
     "category": "town_village",
@@ -1583,12 +1588,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 27.63,
     "lng": 82.7065,
     "suttaCount": 7,
-    "age": null,
-    "vassa": null,
-    "title": "Touring Kosalan Brahmin Villages (Icchānaṅgala, Sālā, Ukkaṭṭhā, Setavyā)",
-    "summary": "Repeated dry-season walking tours across Kosala's brahmin villages: Icchānaṅgala (DN 3, MN 98, SN 54.11), Manasākaṭa (DN 13), Sālā (MN 41, MN 60), Opāsāda (MN 95), Nagaravinda (MN 150), and Ukkaṭṭhā/Setavyā (MN 1, MN 49).",
     "archetypeId": "terai_sal_foothills",
-    "seed": 504399,
     "river": null,
     "zones": [
       {
@@ -1632,8 +1632,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 76,
     "placeSlug": "kakuttha_river",
+    "age": 80,
+    "vassa": null,
+    "title": "Kakutthā River & Pukkusa's Golden Robes",
+    "summary": "Exhausted on the road from Pāvā to Kusinārā, drank water Ānanda brought from a small stream, received a pair of burnished gold robes from Pukkusa the Malla (which paled against the radiance of the Buddha’s skin), then bathed in the Kakutthā River (DN 16).",
+    "seed": 610097,
+    "placeId": 76,
     "placeName": "Kakutthānadī",
     "modernName": "Khanua / Barhi Nadi between Fazilnagar and Kushinagar, UP, India",
     "category": "natural_feature",
@@ -1641,12 +1646,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.71,
     "lng": 83.96,
     "suttaCount": 0,
-    "age": 80,
-    "vassa": null,
-    "title": "Kakutthā River & Pukkusa's Golden Robes",
-    "summary": "Exhausted on the road from Pāvā to Kusinārā, drank water Ānanda brought from a small stream, received a pair of burnished gold robes from Pukkusa the Malla (which paled against the radiance of the Buddha’s skin), then bathed in the Kakutthā River (DN 16).",
     "archetypeId": "malla_sal_river_ford",
-    "seed": 610097,
     "river": null,
     "zones": [
       {
@@ -1690,8 +1690,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 79,
     "placeSlug": "kammasadhamma",
+    "age": null,
+    "vassa": null,
+    "title": "The Great Discourses in Kuru (Kammāsadhamma)",
+    "summary": "Far northwest tour to Kuru country where the Buddha delivered the Mahāsatipaṭṭhāna Sutta (DN 22 / MN 10) and Mahānidāna Sutta (DN 15) (the commentary explains that the Kuru people were ready for deep teachings).",
+    "seed": 631365,
+    "placeId": 79,
     "placeName": "Kammāsadhamma",
     "modernName": "Unidentified town in Kuru (Meerut / Delhi / Sonipat region, India)",
     "category": "town_village",
@@ -1699,12 +1704,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 28.9845,
     "lng": 77.7064,
     "suttaCount": 8,
-    "age": null,
-    "vassa": null,
-    "title": "The Great Discourses in Kuru (Kammāsadhamma)",
-    "summary": "Far northwest tour to Kuru country where the Buddha delivered the Mahāsatipaṭṭhāna Sutta (DN 22 / MN 10) and Mahānidāna Sutta (DN 15) (the commentary explains that the Kuru people were ready for deep teachings).",
     "archetypeId": "western_doab_arid_scrub",
-    "seed": 631365,
     "river": null,
     "zones": [
       {
@@ -1748,8 +1748,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "birth_and_youth",
     "phaseTitle": "Birth & Early Life in the Sakyan Republic",
     "phaseColor": "#6b7280",
-    "placeId": 82,
     "placeSlug": "kapilavatthu",
+    "age": 28,
+    "vassa": null,
+    "title": "Youth and Household Life in Kapilavatthu",
+    "summary": "Raised in the Sakyan capital with three seasonal palaces (AN 3.39); married Yasodharā and fathered Rāhula before confronting ageing, sickness, and death.",
+    "seed": 649620,
+    "placeId": 82,
     "placeName": "Kapilavatthu",
     "modernName": "Tilaurakot, Kapilvastu District, Nepal (rival ID: Piprahwa, Siddharthnagar, UP, India at 27.4430N, 83.1262E)",
     "category": "capital_city",
@@ -1757,12 +1762,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 27.5764,
     "lng": 83.0547,
     "suttaCount": 41,
-    "age": 28,
-    "vassa": null,
-    "title": "Youth and Household Life in Kapilavatthu",
-    "summary": "Raised in the Sakyan capital with three seasonal palaces (AN 3.39); married Yasodharā and fathered Rāhula before confronting ageing, sickness, and death.",
     "archetypeId": "terai_sal_foothills",
-    "seed": 649620,
     "river": null,
     "zones": [
       {
@@ -1806,8 +1806,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 84,
     "placeSlug": "kappasiya",
+    "age": 35,
+    "vassa": null,
+    "title": "The Thirty Companions at Kappāsiya Grove (name: commentary)",
+    "summary": "Returning from Bārāṇasī toward Uruvelā, the Buddha met thirty wealthy young companions (Bhaddavaggiyas) in ‘a forest grove’ (aññataro vanasaṇḍo in Vinaya Kd 1; the name Kappāsiya Grove comes from the commentaries, e.g. Dhammapada commentary), taught them to seek themselves rather than a woman, and ordained them.",
+    "seed": 666899,
+    "placeId": 84,
     "placeName": "Kappāsiyavanasaṇḍa",
     "modernName": "Approximate route between Varanasi and Bodh Gaya, Bihar/UP",
     "category": "natural_feature",
@@ -1815,12 +1820,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 24.95,
     "lng": 84.02,
     "suttaCount": 0,
-    "age": 35,
-    "vassa": null,
-    "title": "The Thirty Companions at Kappāsiya Grove (name: commentary)",
-    "summary": "Returning from Bārāṇasī toward Uruvelā, the Buddha met thirty wealthy young companions (Bhaddavaggiyas) in ‘a forest grove’ (aññataro vanasaṇḍo in Vinaya Kd 1; the name Kappāsiya Grove comes from the commentaries, e.g. Dhammapada commentary), taught them to seek themselves rather than a woman, and ordained them.",
     "archetypeId": "uruvela_braided_sandbank",
-    "seed": 666899,
     "river": {
       "slug": "sona",
       "paliName": "Soṇa",
@@ -1871,8 +1871,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 81,
     "placeSlug": "kannakujja",
+    "age": 46,
+    "vassa": null,
+    "title": "Post-Verañjā Route: Kaṇṇakujja (Kannauj)",
+    "summary": "On the usual northern highway from Verañjā; bypassed according to the Pāli (anupagamma, ‘not going to’) and Samantapāsādikā. Ajahn Brahmāli’s translation renders this ‘via’ (Vinaya Bu Pj 1).",
+    "seed": 645631,
+    "placeId": 81,
     "placeName": "Kaṇṇakujja",
     "modernName": "Kannauj, Kannauj District, Uttar Pradesh, India",
     "category": "town_village",
@@ -1880,12 +1885,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 27.0564,
     "lng": 79.919,
     "suttaCount": 0,
-    "age": 46,
-    "vassa": null,
-    "title": "Post-Verañjā Route: Kaṇṇakujja (Kannauj)",
-    "summary": "On the usual northern highway from Verañjā; bypassed according to the Pāli (anupagamma, ‘not going to’) and Samantapāsādikā. Ajahn Brahmāli’s translation renders this ‘via’ (Vinaya Bu Pj 1).",
     "archetypeId": "western_doab_arid_scrub",
-    "seed": 645631,
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -1936,8 +1936,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 86,
     "placeSlug": "kesaputta",
+    "age": null,
+    "vassa": null,
+    "title": "Teaching the Kālāmas at Kesaputta (Kesamutta)",
+    "summary": "Arriving at Kesaputta on a walking tour in Kosala, the Buddha delivered the Kālāma Sutta on investigating teachings through direct moral and experiential testing rather than blind tradition (AN 3.65).",
+    "seed": 686667,
+    "placeId": 86,
     "placeName": "Kesaputta",
     "modernName": "Tentatively Kesariya, East Champaran, Bihar (or Sultanpur region in Kosala, UP)",
     "category": "town_village",
@@ -1945,12 +1950,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.3342,
     "lng": 84.8548,
     "suttaCount": 1,
-    "age": null,
-    "vassa": null,
-    "title": "Teaching the Kālāmas at Kesaputta (Kesamutta)",
-    "summary": "Arriving at Kesaputta on a walking tour in Kosala, the Buddha delivered the Kālāma Sutta on investigating teachings through direct moral and experiential testing rather than blind tradition (AN 3.65).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 686667,
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -2001,8 +2001,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 92,
     "placeSlug": "kosambi",
+    "age": 43,
+    "vassa": 9,
+    "title": "9th Vassa at Ghositārāma, Kosambī",
+    "summary": "Spent the 9th Vassa in Kosambī, capital of Vaṁsa; addressed monastic factionalism with the six principles of cordiality (MN 48, Vinaya Kd 10).",
+    "seed": 731954,
+    "placeId": 92,
     "placeName": "Kosambī",
     "modernName": "Kosam, Kaushambi District, Uttar Pradesh, India",
     "category": "capital_city",
@@ -2010,12 +2015,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.3389,
     "lng": 81.3922,
     "suttaCount": 40,
-    "age": 43,
-    "vassa": 9,
-    "title": "9th Vassa at Ghositārāma, Kosambī",
-    "summary": "Spent the 9th Vassa in Kosambī, capital of Vaṁsa; addressed monastic factionalism with the six principles of cordiality (MN 48, Vinaya Kd 10).",
     "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 731954,
     "river": {
       "slug": "yamuna",
       "paliName": "Yamunā",
@@ -2072,8 +2072,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 93,
     "placeSlug": "kotigama",
+    "age": 79,
+    "vassa": null,
+    "title": "Koṭigāma on the North Bank of the Ganges",
+    "summary": "Arrived at Koṭigāma in Vajjian territory and taught the Four Noble Truths (DN 16, SN 56.21).",
+    "seed": 743410,
+    "placeId": 93,
     "placeName": "Koṭigāma",
     "modernName": "",
     "category": "town_village",
@@ -2081,12 +2086,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.6555,
     "lng": 85.2031,
     "suttaCount": 1,
-    "age": 79,
-    "vassa": null,
-    "title": "Koṭigāma on the North Bank of the Ganges",
-    "summary": "Arrived at Koṭigāma in Vajjian territory and taught the Four Noble Truths (DN 16, SN 56.21).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 743410,
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -2137,8 +2137,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 97,
     "placeSlug": "kusinara",
+    "age": 80,
+    "vassa": null,
+    "title": "Kusinārā (Upavattana Sal Grove): The Mahāparinibbāna",
+    "summary": "Crossed the Hiraññavatī River to the Mallas' sal forest at Upavattana; lay between twin sal trees with head to the north; declared the Dhamma and Vinaya as Teacher after his passing; ordained his final direct disciple Subhadda; spoke his last words ('All conditioned phenomena are of a nature to decay; strive on with diligence') and passed into final Nibbāna (DN 16).",
+    "seed": 776527,
+    "placeId": 97,
     "placeName": "Kusinārā",
     "modernName": "Kushinagar (Kasia), Kushinagar District, Uttar Pradesh, India",
     "category": "capital_city",
@@ -2146,12 +2151,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.7392,
     "lng": 83.8906,
     "suttaCount": 8,
-    "age": 80,
-    "vassa": null,
-    "title": "Kusinārā (Upavattana Sal Grove): The Mahāparinibbāna",
-    "summary": "Crossed the Hiraññavatī River to the Mallas' sal forest at Upavattana; lay between twin sal trees with head to the north; declared the Dhamma and Vinaya as Teacher after his passing; ordained his final direct disciple Subhadda; spoke his last words ('All conditioned phenomena are of a nature to decay; strive on with diligence') and passed into final Nibbāna (DN 16).",
     "archetypeId": "malla_sal_river_ford",
-    "seed": 776527,
     "river": {
       "slug": "hirannavati",
       "paliName": "Hiraññavatī",
@@ -2209,8 +2209,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 99,
     "placeSlug": "latthivana",
+    "age": 35,
+    "vassa": null,
+    "title": "King Bimbisāra Greets the Buddha at Laṭṭhivana",
+    "summary": "Arrived at the Palm Grove (Laṭṭhivana) outside Rājagaha; King Bimbisāra of Magadha visited with 120,000 brahmins and householders and realized stream-entry (Vinaya Kd 1).",
+    "seed": 786077,
+    "placeId": 99,
     "placeName": "Laṭṭhivana",
     "modernName": "Jethian valley (southwest of Rajgir), Gaya/Nalanda, Bihar, India",
     "category": "monastery_park",
@@ -2218,12 +2223,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 24.94,
     "lng": 85.32,
     "suttaCount": 0,
-    "age": 35,
-    "vassa": null,
-    "title": "King Bimbisāra Greets the Buddha at Laṭṭhivana",
-    "summary": "Arrived at the Palm Grove (Laṭṭhivana) outside Rājagaha; King Bimbisāra of Magadha visited with 120,000 brahmins and householders and realized stream-entry (Vinaya Kd 1).",
     "archetypeId": "magadha_quartzite_hills",
-    "seed": 786077,
     "river": {
       "slug": "neranjara",
       "paliName": "Nerañjarā",
@@ -2279,8 +2279,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "birth_and_youth",
     "phaseTitle": "Birth & Early Life in the Sakyan Republic",
     "phaseColor": "#6b7280",
-    "placeId": 100,
     "placeSlug": "lumbini",
+    "age": 0,
+    "vassa": null,
+    "title": "Birth in the Lumbinī Sāla Grove",
+    "summary": "Born as Siddhattha Gotama of the Sakyan clan in the Lumbinī grove between Kapilavatthu and Devadaha (Snp 3.11; confirmed by Ashoka's Rummindei Pillar).",
+    "seed": 792031,
+    "placeId": 100,
     "placeName": "Lumbinī",
     "modernName": "Lumbini (Rummindei), Rupandehi District, Nepal",
     "category": "shrine_monument",
@@ -2288,12 +2293,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 27.4696,
     "lng": 83.2758,
     "suttaCount": 0,
-    "age": 0,
-    "vassa": null,
-    "title": "Birth in the Lumbinī Sāla Grove",
-    "summary": "Born as Siddhattha Gotama of the Sakyan clan in the Lumbinī grove between Kapilavatthu and Devadaha (Snp 3.11; confirmed by Ashoka's Rummindei Pillar).",
     "archetypeId": "terai_sal_foothills",
-    "seed": 792031,
     "river": {
       "slug": "rohini",
       "paliName": "Rohiṇī",
@@ -2351,8 +2351,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 108,
     "placeSlug": "makutabandhana",
+    "age": 80,
+    "vassa": null,
+    "title": "Cremation at Makuṭabandhana & Eightfold Division of Relics",
+    "summary": "The Mallas venerated the body for seven days and carried it to the Coronation Shrine (Makuṭabandhana); the pyre ignited after Mahākassapa arrived from Pāvā; Doṇa the brahmin peacefully divided the relics into eight shares for Magadha (Rājagaha), Vesālī, Kapilavatthu, Allakappa, Rāmagāma, Veṭhadīpa, Pāvā, and Kusinārā, plus Doṇa's urn and Pipphalivana's ashes (DN 16, Vinaya Kd 21).",
+    "seed": 863767,
+    "placeId": 108,
     "placeName": "Makuṭabandhana",
     "modernName": "Ramabhar Stupa, Kushinagar, Uttar Pradesh, India",
     "category": "monastery_or_feature",
@@ -2360,12 +2365,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.735,
     "lng": 83.902,
     "suttaCount": 0,
-    "age": 80,
-    "vassa": null,
-    "title": "Cremation at Makuṭabandhana & Eightfold Division of Relics",
-    "summary": "The Mallas venerated the body for seven days and carried it to the Coronation Shrine (Makuṭabandhana); the pyre ignited after Mahākassapa arrived from Pāvā; Doṇa the brahmin peacefully divided the relics into eight shares for Magadha (Rājagaha), Vesālī, Kapilavatthu, Allakappa, Rāmagāma, Veṭhadīpa, Pāvā, and Kusinārā, plus Doṇa's urn and Pipphalivana's ashes (DN 16, Vinaya Kd 21).",
     "archetypeId": "malla_sal_river_ford",
-    "seed": 863767,
     "river": {
       "slug": "hirannavati",
       "paliName": "Hiraññavatī",
@@ -2418,8 +2418,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 111,
     "placeSlug": "mankulapabbata",
+    "age": 40,
+    "vassa": 6,
+    "title": "6th Vassa at Mount Maṅkula",
+    "summary": "Spent the 6th rains retreat on Mount Maṅkula according to Madhuratthavilāsinī. Site archaeologically unidentified.",
+    "seed": 881891,
+    "placeId": 111,
     "placeName": "Maṅkulapabbata",
     "modernName": "Unidentified hill (traditionally placed in Magadha / south of the Ganges)",
     "category": "natural_feature",
@@ -2427,12 +2432,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 24.75,
     "lng": 85.15,
     "suttaCount": 0,
-    "age": 40,
-    "vassa": 6,
-    "title": "6th Vassa at Mount Maṅkula",
-    "summary": "Spent the 6th rains retreat on Mount Maṅkula according to Madhuratthavilāsinī. Site archaeologically unidentified.",
     "archetypeId": "magadha_quartzite_hills",
-    "seed": 881891,
     "river": {
       "slug": "neranjara",
       "paliName": "Nerañjarā",
@@ -2483,8 +2483,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 113,
     "placeSlug": "medalumpa",
+    "age": 79,
+    "vassa": null,
+    "title": "King Pasenadi’s Last Visit at Medāḷupa (v.l. Medaḷumpa, Sakya)",
+    "summary": "Staying in the Sakyan town of Medāḷupa (v.l. Medaḷumpa), the 80-year-old Buddha received the 80-year-old King Pasenadi of Kosala, who delivered his moving tribute in MN 89 (‘Both the Blessed One and I are eighty’). While Pasenadi was inside, his general Dīgha Kārāyana staged a coup for Viḍūḍabha (commentary).",
+    "seed": 901135,
+    "placeId": 113,
     "placeName": "Medāḷupa",
     "modernName": "",
     "category": "town_village",
@@ -2492,12 +2497,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 27.6264,
     "lng": 83.2338,
     "suttaCount": 1,
-    "age": 79,
-    "vassa": null,
-    "title": "King Pasenadi’s Last Visit at Medāḷupa (v.l. Medaḷumpa, Sakya)",
-    "summary": "Staying in the Sakyan town of Medāḷupa (v.l. Medaḷumpa), the 80-year-old Buddha received the 80-year-old King Pasenadi of Kosala, who delivered his moving tribute in MN 89 (‘Both the Blessed One and I are eighty’). While Pasenadi was inside, his general Dīgha Kārāyana staged a coup for Viḍūḍabha (commentary).",
     "archetypeId": "terai_sal_foothills",
-    "seed": 901135,
     "river": null,
     "zones": [
       {
@@ -2541,8 +2541,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 116,
     "placeSlug": "mithila",
+    "age": null,
+    "vassa": null,
+    "title": "Mithilā & Videha: Makhādeva's Mango Grove",
+    "summary": "Wandering through Videha, stayed in King Makhādeva's Mango Grove near Mithilā (MN 83) and converted the venerable 120-year-old brahmin scholar Brahmāyu (MN 91).",
+    "seed": 924499,
+    "placeId": 116,
     "placeName": "Mithilā",
     "modernName": "Janakpur, Nepal (or Baliraigarh/Darbhanga, Bihar, India)",
     "category": "capital_city",
@@ -2550,12 +2555,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.7122,
     "lng": 85.9217,
     "suttaCount": 2,
-    "age": null,
-    "vassa": null,
-    "title": "Mithilā & Videha: Makhādeva's Mango Grove",
-    "summary": "Wandering through Videha, stayed in King Makhādeva's Mango Grove near Mithilā (MN 83) and converted the venerable 120-year-old brahmin scholar Brahmāyu (MN 91).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 924499,
     "river": null,
     "zones": [
       {
@@ -2599,8 +2599,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 118,
     "placeSlug": "nadika",
+    "age": 79,
+    "vassa": null,
+    "title": "Nādikā (Ñātika): The Mirror of the Dhamma",
+    "summary": "Stayed at the Brick House in Ñātika; Ānanda asked about the rebirth destinations of deceased disciples, and the Buddha taught the Mirror of the Dhamma (DN 16, SN 55.8).",
+    "seed": 941516,
+    "placeId": 118,
     "placeName": "Nādikā",
     "modernName": "",
     "category": "town_village",
@@ -2608,12 +2613,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.743,
     "lng": 85.2567,
     "suttaCount": 13,
-    "age": 79,
-    "vassa": null,
-    "title": "Nādikā (Ñātika): The Mirror of the Dhamma",
-    "summary": "Stayed at the Brick House in Ñātika; Ānanda asked about the rebirth destinations of deceased disciples, and the Buddha taught the Mirror of the Dhamma (DN 16, SN 55.8).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 941516,
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -2664,8 +2664,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 123,
     "placeSlug": "nalanda",
+    "age": 79,
+    "vassa": null,
+    "title": "Nāḷandā (Pāvārika's Mango Grove): Sāriputta's Lion's Roar",
+    "summary": "Stayed at Pāvārika's Mango Grove in Nāḷandā; Venerable Sāriputta uttered his lion's roar of confidence in the Buddha's unsurpassed awakening (DN 16, DN 28, SN 47.12).",
+    "seed": 980718,
+    "placeId": 123,
     "placeName": "Nāḷandā",
     "modernName": "Bargaon (Nalanda), Nalanda District, Bihar, India",
     "category": "town_village",
@@ -2673,12 +2678,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.1357,
     "lng": 85.4438,
     "suttaCount": 10,
-    "age": 79,
-    "vassa": null,
-    "title": "Nāḷandā (Pāvārika's Mango Grove): Sāriputta's Lion's Roar",
-    "summary": "Stayed at Pāvārika's Mango Grove in Nāḷandā; Venerable Sāriputta uttered his lion's roar of confidence in the Buddha's unsurpassed awakening (DN 16, DN 28, SN 47.12).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 980718,
     "river": null,
     "zones": [
       {
@@ -2727,8 +2727,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 140,
     "placeSlug": "payagapatitthana",
+    "age": 46,
+    "vassa": null,
+    "title": "Crossing the Ganges at Payāgapatiṭṭhāna (Prayagraj)",
+    "summary": "Reached Payāgapatiṭṭhāna, crossed the Ganges River, and continued on to Bārāṇasī and thence to Vesālī where the Sudinna rule was laid down (Vinaya Bu Pj 1).",
+    "seed": 1112983,
+    "placeId": 140,
     "placeName": "Payāgapatiṭṭhāna",
     "modernName": "Prayagraj (Allahabad) Sangam, Uttar Pradesh, India",
     "category": "town_village",
@@ -2736,12 +2741,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.4358,
     "lng": 81.8464,
     "suttaCount": 0,
-    "age": 46,
-    "vassa": null,
-    "title": "Crossing the Ganges at Payāgapatiṭṭhāna (Prayagraj)",
-    "summary": "Reached Payāgapatiṭṭhāna, crossed the Ganges River, and continued on to Bārāṇasī and thence to Vesālī where the Sudinna rule was laid down (Vinaya Bu Pj 1).",
     "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 1112983,
     "river": {
       "slug": "yamuna",
       "paliName": "Yamunā",
@@ -2800,8 +2800,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 132,
     "placeSlug": "pandava_hill",
+    "age": 29,
+    "vassa": null,
+    "title": "Almsround in Rājagaha & Meeting Bimbisāra on Paṇḍava Hill",
+    "summary": "Entered Rājagaha for alms; King Bimbisāra visited him in the shade of Paṇḍava Mountain and offered wealth, which the Bodhisatta declined to pursue Awakening (Snp 3.1).",
+    "seed": 1046094,
+    "placeId": 132,
     "placeName": "Paṇḍavapabbata",
     "modernName": "Eastern/Ratnagiri hills around Rajgir, Bihar, India",
     "category": "natural_feature",
@@ -2809,12 +2814,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.008,
     "lng": 85.445,
     "suttaCount": 0,
-    "age": 29,
-    "vassa": null,
-    "title": "Almsround in Rājagaha & Meeting Bimbisāra on Paṇḍava Hill",
-    "summary": "Entered Rājagaha for alms; King Bimbisāra visited him in the shade of Paṇḍava Mountain and offered wealth, which the Bodhisatta declined to pursue Awakening (Snp 3.1).",
     "archetypeId": "magadha_quartzite_hills",
-    "seed": 1046094,
     "river": null,
     "zones": [
       {
@@ -2864,8 +2864,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 130,
     "placeSlug": "palileyya",
+    "age": 44,
+    "vassa": 10,
+    "title": "10th Vassa in Solitude at Pārileyyaka Forest",
+    "summary": "Leaving the quarrelling monks at Kosambī, spent the 10th Vassa alone in the Rakkhita Grove at Pārileyyaka, accompanied by a lone bull elephant (Vinaya Kd 10, Ud 4.5, SN 22.81).",
+    "seed": 1033007,
+    "placeId": 130,
     "placeName": "Pālileyya",
     "modernName": "",
     "category": "town_village",
@@ -2873,12 +2878,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.4135,
     "lng": 81.6229,
     "suttaCount": 0,
-    "age": 44,
-    "vassa": 10,
-    "title": "10th Vassa in Solitude at Pārileyyaka Forest",
-    "summary": "Leaving the quarrelling monks at Kosambī, spent the 10th Vassa alone in the Rakkhita Grove at Pārileyyaka, accompanied by a lone bull elephant (Vinaya Kd 10, Ud 4.5, SN 22.81).",
     "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 1033007,
     "river": {
       "slug": "yamuna",
       "paliName": "Yamunā",
@@ -2936,8 +2936,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 138,
     "placeSlug": "pava",
+    "age": 80,
+    "vassa": null,
+    "title": "Pāvā: Cunda the Smith's Last Meal",
+    "summary": "Stayed in Cunda the smith's mango grove at Pāvā; ate sūkaramaddava offered by Cunda, contracted severe dysentery, and instructed Ānanda to assure Cunda of the supreme merit of the final meal (DN 16, Ud 8.5).",
+    "seed": 1100944,
+    "placeId": 138,
     "placeName": "Pāvā",
     "modernName": "Sathiyaon-Fazilnagar, Kushinagar District, Uttar Pradesh, India (rival ID: Padrauna at 26.90N, 83.98E)",
     "category": "town_village",
@@ -2945,12 +2950,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.6838,
     "lng": 84.0549,
     "suttaCount": 5,
-    "age": 80,
-    "vassa": null,
-    "title": "Pāvā: Cunda the Smith's Last Meal",
-    "summary": "Stayed in Cunda the smith's mango grove at Pāvā; ate sūkaramaddava offered by Cunda, contracted severe dysentery, and instructed Ānanda to assure Cunda of the supreme merit of the final meal (DN 16, Ud 8.5).",
     "archetypeId": "malla_sal_river_ford",
-    "seed": 1100944,
     "river": null,
     "zones": [
       {
@@ -2999,8 +2999,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 136,
     "placeSlug": "pataligama",
+    "age": 79,
+    "vassa": null,
+    "title": "Pāṭaligāma: Prophecy of Pāṭaliputta & Crossing the Ganges",
+    "summary": "Taught the layfolk in the guest hall (Ud 8.6), saw Magadhan ministers Sunīdha and Vassakāra fortifying Pāṭaligāma, prophesied its future greatness as Pāṭaliputta and three perils (fire, water, internal division), and left by the Gotama Gate and crossed the Ganges at the Gotama Ford (DN 16).",
+    "seed": 1083796,
+    "placeId": 136,
     "placeName": "Pāṭaligāma",
     "modernName": "Patna (Kumrahar / Agam Kuan), Bihar, India",
     "category": "town_village",
@@ -3008,12 +3013,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.5996,
     "lng": 85.1844,
     "suttaCount": 7,
-    "age": 79,
-    "vassa": null,
-    "title": "Pāṭaligāma: Prophecy of Pāṭaliputta & Crossing the Ganges",
-    "summary": "Taught the layfolk in the guest hall (Ud 8.6), saw Magadhan ministers Sunīdha and Vassakāra fortifying Pāṭaligāma, prophesied its future greatness as Pāṭaliputta and three perils (fire, water, internal division), and left by the Gotama Gate and crossed the Ganges at the Gotama Ford (DN 16).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 1083796,
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -3064,8 +3064,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 147,
     "placeSlug": "rajagaha",
+    "age": 30,
+    "vassa": null,
+    "title": "Training under Uddaka Rāmaputta",
+    "summary": "Realized the Dimension of Neither Perception Nor Non-Perception taught by Rāma; recognizing it fell short of dispassion and Nibbāna, he wandered on through Magadha to Uruvelā (MN 26, MN 36). Neither sutta names a place; the Rājagaha region is traditional.",
+    "seed": 1165141,
+    "placeId": 147,
     "placeName": "Rājagaha",
     "modernName": "Rajgir, Nalanda District, Bihar, India",
     "category": "capital_city",
@@ -3073,12 +3078,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.0178,
     "lng": 85.4186,
     "suttaCount": 185,
-    "age": 30,
-    "vassa": null,
-    "title": "Training under Uddaka Rāmaputta",
-    "summary": "Realized the Dimension of Neither Perception Nor Non-Perception taught by Rāma; recognizing it fell short of dispassion and Nibbāna, he wandered on through Magadha to Uruvelā (MN 26, MN 36). Neither sutta names a place; the Rājagaha region is traditional.",
     "archetypeId": "magadha_quartzite_hills",
-    "seed": 1165141,
     "river": null,
     "zones": [
       {
@@ -3128,8 +3128,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 158,
     "placeSlug": "sankassa",
+    "age": 41,
+    "vassa": 7,
+    "title": "7th Vassa (Tāvatiṁsa Tradition) & Descent at Saṅkassa",
+    "summary": "Madhuratthavilāsinī records the 7th Vassa in Tāvatiṁsa heaven teaching Abhidhamma to his mother (Santusita deva). Commentarial tradition places the descent back to earth at Saṅkassa (Sankisa Basantpur), marked by an Ashokan pillar.",
+    "seed": 1254346,
+    "placeId": 158,
     "placeName": "Saṅkassa",
     "modernName": "Sankisa Basantpur, Farrukhabad District, Uttar Pradesh, India",
     "category": "town_village",
@@ -3137,12 +3142,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 27.3339,
     "lng": 79.2711,
     "suttaCount": 0,
-    "age": 41,
-    "vassa": 7,
-    "title": "7th Vassa (Tāvatiṁsa Tradition) & Descent at Saṅkassa",
-    "summary": "Madhuratthavilāsinī records the 7th Vassa in Tāvatiṁsa heaven teaching Abhidhamma to his mother (Santusita deva). Commentarial tradition places the descent back to earth at Saṅkassa (Sankisa Basantpur), marked by an Ashokan pillar.",
     "archetypeId": "western_doab_arid_scrub",
-    "seed": 1254346,
     "river": null,
     "zones": [
       {
@@ -3186,8 +3186,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 173,
     "placeSlug": "soreyya",
+    "age": 46,
+    "vassa": null,
+    "title": "Post-Verañjā Route: Soreyya",
+    "summary": "On the usual northern highway from Verañjā; bypassed according to the Pāli (anupagamma, ‘not going to’) and Samantapāsādikā (which explains the Buddha took the direct road because the monks were worn out by the famine). Ajahn Brahmāli’s translation renders this ‘via’ (Vinaya Bu Pj 1).",
+    "seed": 1373917,
+    "placeId": 173,
     "placeName": "Soreyya",
     "modernName": "Soron (Sukarakshetra), Kasganj District, Uttar Pradesh, India",
     "category": "town_village",
@@ -3195,12 +3200,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 27.8942,
     "lng": 78.7489,
     "suttaCount": 0,
-    "age": 46,
-    "vassa": null,
-    "title": "Post-Verañjā Route: Soreyya",
-    "summary": "On the usual northern highway from Verañjā; bypassed according to the Pāli (anupagamma, ‘not going to’) and Samantapāsādikā (which explains the Buddha took the direct road because the monks were worn out by the famine). Ajahn Brahmāli’s translation renders this ‘via’ (Vinaya Bu Pj 1).",
     "archetypeId": "western_doab_arid_scrub",
-    "seed": 1373917,
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -3251,8 +3251,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 176,
     "placeSlug": "sumsumaragiri",
+    "age": 42,
+    "vassa": 8,
+    "title": "8th Vassa at Bhesakaḷā Wood (Bhagga Country)",
+    "summary": "Spent the 8th Vassa at Crocodile's Bellow (Suṁsumāragiri) in Bhesakaḷā Wood among the Bhaggas; visited Prince Bodhi's Pink Lotus longhouse (MN 85) and praised the exemplary harmony of Nakulapitā and Nakulamātā (AN 4.55).",
+    "seed": 1397019,
+    "placeId": 176,
     "placeName": "Suṁsumāragiri",
     "modernName": "Tentatively Chunar, Mirzapur District, Uttar Pradesh, India",
     "category": "capital_city",
@@ -3260,12 +3265,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.1255,
     "lng": 82.8747,
     "suttaCount": 14,
-    "age": 42,
-    "vassa": 8,
-    "title": "8th Vassa at Bhesakaḷā Wood (Bhagga Country)",
-    "summary": "Spent the 8th Vassa at Crocodile's Bellow (Suṁsumāragiri) in Bhesakaḷā Wood among the Bhaggas; visited Prince Bodhi's Pink Lotus longhouse (MN 85) and praised the exemplary harmony of Nakulapitā and Nakulamātā (AN 4.55).",
     "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 1397019,
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -3322,8 +3322,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 164,
     "placeSlug": "savatthi",
+    "age": 37,
+    "vassa": null,
+    "title": "Founding of Jetavana Monastery in Sāvatthī",
+    "summary": "Merchant Sudatta (Anāthapiṇḍika) met the Buddha at Rājagaha, purchased Prince Jeta's park in Sāvatthī by covering the ground with gold coins (commentary), constructed the Jetavana monastery, and dedicated it to the Saṅgha of the four quarters (Vinaya Kd 16).",
+    "seed": 1301336,
+    "placeId": 164,
     "placeName": "Sāvatthī",
     "modernName": "Saheth-Maheth (Shravasti), Shravasti District, Uttar Pradesh, India",
     "category": "capital_city",
@@ -3331,12 +3336,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 27.5094,
     "lng": 82.0403,
     "suttaCount": 1257,
-    "age": 37,
-    "vassa": null,
-    "title": "Founding of Jetavana Monastery in Sāvatthī",
-    "summary": "Merchant Sudatta (Anāthapiṇḍika) met the Buddha at Rājagaha, purchased Prince Jeta's park in Sāvatthī by covering the ground with gold coins (commentary), constructed the Jetavana monastery, and dedicated it to the Saṅgha of the four quarters (Vinaya Kd 16).",
     "archetypeId": "kosala_monastery_park",
-    "seed": 1301336,
     "river": {
       "slug": "aciravati",
       "paliName": "Aciravatī",
@@ -3387,8 +3387,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 187,
     "placeSlug": "ukkacela",
+    "age": 79,
+    "vassa": null,
+    "title": "Ukkacelā: After the Passing of Sāriputta and Mahāmoggallāna",
+    "summary": "Following Sāriputta’s final nibbāna in Magadha (Nālaka, SN 47.13) and Mahāmoggallāna’s passing (traditionally Kāḷasilā), the Buddha stayed at Ukkacelā on the Ganges in the Vajjian country and remarked how empty the assembly seemed without them (SN 47.14). Note: the suttas do not date these events to the final year or place them between Beluva and the Cāpāla Shrine (DN 16 has no such stop, and SN 47.13 has the Buddha at Sāvatthī when news of Sāriputta arrived).",
+    "seed": 1488320,
+    "placeId": 187,
     "placeName": "Ukkacelā",
     "modernName": "",
     "category": "town_village",
@@ -3396,12 +3401,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 25.7232,
     "lng": 85.0397,
     "suttaCount": 3,
-    "age": 79,
-    "vassa": null,
-    "title": "Ukkacelā: After the Passing of Sāriputta and Mahāmoggallāna",
-    "summary": "Following Sāriputta’s final nibbāna in Magadha (Nālaka, SN 47.13) and Mahāmoggallāna’s passing (traditionally Kāḷasilā), the Buddha stayed at Ukkacelā on the Ganges in the Vajjian country and remarked how empty the assembly seemed without them (SN 47.14). Note: the suttas do not date these events to the final year or place them between Beluva and the Cāpāla Shrine (DN 16 has no such stop, and SN 47.13 has the Buddha at Sāvatthī when news of Sāriputta arrived).",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 1488320,
     "river": {
       "slug": "ganga",
       "paliName": "Gaṅgā",
@@ -3452,8 +3452,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 190,
     "placeSlug": "uruvela",
+    "age": 30,
+    "vassa": null,
+    "title": "Six Years of Extreme Austerities at Uruvelā",
+    "summary": "Wandering through Magadha, settled at Uruvelā near Senānigama by the pleasant Nerañjarā River; practiced severe breath-retention and fasting alongside the Group of Five until discovering the Middle Way of jhāna (MN 26, MN 36, MN 85, Snp 3.2).",
+    "seed": 1505789,
+    "placeId": 190,
     "placeName": "Uruvelā",
     "modernName": "Bodh Gaya, Gaya District, Bihar, India",
     "category": "town_village",
@@ -3461,12 +3466,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 24.6959,
     "lng": 84.9914,
     "suttaCount": 18,
-    "age": 30,
-    "vassa": null,
-    "title": "Six Years of Extreme Austerities at Uruvelā",
-    "summary": "Wandering through Magadha, settled at Uruvelā near Senānigama by the pleasant Nerañjarā River; practiced severe breath-retention and fasting alongside the Group of Five until discovering the Middle Way of jhāna (MN 26, MN 36, MN 85, Snp 3.2).",
     "archetypeId": "uruvela_braided_sandbank",
-    "seed": 1505789,
     "river": {
       "slug": "neranjara",
       "paliName": "Nerañjarā",
@@ -3520,8 +3520,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 202,
     "placeSlug": "veranja",
+    "age": 46,
+    "vassa": 12,
+    "title": "12th Vassa at Verañjā During Famine",
+    "summary": "Invited by the brahmin Verañja, spent a famine rains retreat near Naḷeru's nimba tree; Sāriputta inquired about why some Buddhas' teachings endure while others fade (Vinaya Bu Pj 1).",
+    "seed": 1603437,
+    "placeId": 202,
     "placeName": "Verañjā",
     "modernName": "Tentatively Atranji Khera, Etah District, Uttar Pradesh, India",
     "category": "town_village",
@@ -3529,12 +3534,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 27.6939,
     "lng": 78.6906,
     "suttaCount": 4,
-    "age": 46,
-    "vassa": 12,
-    "title": "12th Vassa at Verañjā During Famine",
-    "summary": "Invited by the brahmin Verañja, spent a famine rains retreat near Naḷeru's nimba tree; Sāriputta inquired about why some Buddhas' teachings endure while others fade (Vinaya Bu Pj 1).",
     "archetypeId": "western_doab_arid_scrub",
-    "seed": 1603437,
     "river": null,
     "zones": [
       {
@@ -3584,8 +3584,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 203,
     "placeSlug": "vesali",
+    "age": 29,
+    "vassa": null,
+    "title": "Training under Āḷāra Kālāma",
+    "summary": "Mastered Āḷāra Kālāma’s teaching up to the Dimension of Nothingness, declined co-leadership of the community, and departed seeking complete liberation (MN 26, MN 36). Neither sutta names a place; the Vesālī region is traditional.",
+    "seed": 1608474,
+    "placeId": 203,
     "placeName": "Vesālī",
     "modernName": "Basarh (Vaishali), Vaishali District, Bihar, India",
     "category": "capital_city",
@@ -3593,12 +3598,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.0139,
     "lng": 85.1083,
     "suttaCount": 65,
-    "age": 29,
-    "vassa": null,
-    "title": "Training under Āḷāra Kālāma",
-    "summary": "Mastered Āḷāra Kālāma’s teaching up to the Dimension of Nothingness, declined co-leadership of the community, and departed seeking complete liberation (MN 26, MN 36). Neither sutta names a place; the Vesālī region is traditional.",
     "archetypeId": "gangetic_diara_confluence",
-    "seed": 1608474,
     "river": {
       "slug": "gandaki",
       "paliName": "Gaṇḍakī (Mahī)",
@@ -3654,8 +3654,13 @@ export const WALK_PATH_LOCATIONS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 5,
     "placeSlug": "alavi",
+    "age": 50,
+    "vassa": 16,
+    "title": "16th Vassa at Āḷavī",
+    "summary": "Spent the 16th Vassa at Āḷavī, taming the yakkha Āḷavaka (Snp 1.10 / SN 10.12) and teaching Hatthaka of Āḷavī at the Aggāḷava Shrine.",
+    "seed": 44442,
+    "placeId": 5,
     "placeName": "Āḷavī",
     "modernName": "Uncertain; SuttaCentral places it near Azamgarh/Ghazipur, UP (rival ID: Newal, Unnao at 26.88N, 80.22E)",
     "category": "town_village",
@@ -3663,12 +3668,7 @@ export const WALK_PATH_LOCATIONS = [
     "lat": 26.0617,
     "lng": 83.3807,
     "suttaCount": 17,
-    "age": 50,
-    "vassa": 16,
-    "title": "16th Vassa at Āḷavī",
-    "summary": "Spent the 16th Vassa at Āḷavī, taming the yakkha Āḷavaka (Snp 1.10 / SN 10.12) and teaching Hatthaka of Āḷavī at the Aggāḷava Shrine.",
     "archetypeId": "kosala_monastery_park",
-    "seed": 44442,
     "river": {
       "slug": "sarabhu",
       "paliName": "Sarabhū",
@@ -3720,78 +3720,19 @@ export const WALK_PATH_LOCATIONS = [
   }
 ];
 
-export const WALK_PATH_STOPS = [
+const _RAW_STOPS = [
   {
     "order": 1,
     "stopSlug": "01_lumbini_birth",
     "phaseSlug": "birth_and_youth",
     "phaseTitle": "Birth & Early Life in the Sakyan Republic",
     "phaseColor": "#6b7280",
-    "placeId": 100,
     "placeSlug": "lumbini",
-    "placeName": "Lumbinī",
-    "modernName": "Lumbini (Rummindei), Rupandehi District, Nepal",
-    "category": "shrine_monument",
-    "polity": "Sākya",
-    "lat": 27.4696,
-    "lng": 83.2758,
-    "suttaCount": 0,
     "age": 0,
     "vassa": null,
     "title": "Birth in the Lumbinī Sāla Grove",
     "summary": "Born as Siddhattha Gotama of the Sakyan clan in the Lumbinī grove between Kapilavatthu and Devadaha (Snp 3.11; confirmed by Ashoka's Rummindei Pillar).",
-    "archetypeId": "terai_sal_foothills",
-    "seed": 792031,
-    "river": {
-      "slug": "rohini",
-      "paliName": "Rohiṇī",
-      "englishName": "Rohini River",
-      "distanceKm": 20.9,
-      "riverSideX": 1,
-      "riverAzimuthRad": 0.577
-    },
-    "zones": [
-      {
-        "id": "maya_tank",
-        "label": "Lumbinī Tank & Ghat",
-        "x": -34,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 38
-      },
-      {
-        "id": "sala_grove",
-        "label": "Blossoming Sāla Grove",
-        "x": -8,
-        "z": 14,
-        "yaw": 0.52,
-        "dist": 36
-      },
-      {
-        "id": "rohini_stream",
-        "label": "Pebble Stream & Kans",
-        "x": 28,
-        "z": -8,
-        "yaw": 1.02,
-        "dist": 40
-      },
-      {
-        "id": "terai_horizon",
-        "label": "Himalayan Foothills View",
-        "x": -4,
-        "z": -28,
-        "yaw": 0.14,
-        "dist": 44
-      }
-    ],
-    "overrides": {
-      "birthSalaAndTank": true,
-      "blossomColors": [
-        "#f6ecc0",
-        "#eee0a8",
-        "#faf4d8"
-      ]
-    }
+    "seed": 792031
   },
   {
     "order": 2,
@@ -3799,57 +3740,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "birth_and_youth",
     "phaseTitle": "Birth & Early Life in the Sakyan Republic",
     "phaseColor": "#6b7280",
-    "placeId": 82,
     "placeSlug": "kapilavatthu",
-    "placeName": "Kapilavatthu",
-    "modernName": "Tilaurakot, Kapilvastu District, Nepal (rival ID: Piprahwa, Siddharthnagar, UP, India at 27.4430N, 83.1262E)",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 27.5764,
-    "lng": 83.0547,
-    "suttaCount": 41,
     "age": 28,
     "vassa": null,
     "title": "Youth and Household Life in Kapilavatthu",
     "summary": "Raised in the Sakyan capital with three seasonal palaces (AN 3.39); married Yasodharā and fathered Rāhula before confronting ageing, sickness, and death.",
-    "archetypeId": "terai_sal_foothills",
-    "seed": 649620,
-    "river": null,
-    "zones": [
-      {
-        "id": "maya_tank",
-        "label": "Kapilavatthu Tank & Ghat",
-        "x": -34,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 38
-      },
-      {
-        "id": "sala_grove",
-        "label": "Blossoming Sāla Grove",
-        "x": -8,
-        "z": 14,
-        "yaw": 0.52,
-        "dist": 36
-      },
-      {
-        "id": "rohini_stream",
-        "label": "Pebble Stream & Kans",
-        "x": 28,
-        "z": -8,
-        "yaw": 1.02,
-        "dist": 40
-      },
-      {
-        "id": "terai_horizon",
-        "label": "Himalayan Foothills View",
-        "x": -4,
-        "z": -28,
-        "yaw": 0.14,
-        "dist": 44
-      }
-    ],
-    "overrides": {}
+    "seed": 649620
   },
   {
     "order": 3,
@@ -3857,57 +3753,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 82,
     "placeSlug": "kapilavatthu",
-    "placeName": "Kapilavatthu",
-    "modernName": "Tilaurakot, Kapilvastu District, Nepal (rival ID: Piprahwa, Siddharthnagar, UP, India at 27.4430N, 83.1262E)",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 27.5764,
-    "lng": 83.0547,
-    "suttaCount": 41,
     "age": 29,
     "vassa": null,
     "title": "The Great Renunciation",
     "summary": "Shaved off hair and beard, put on ochre robes, and went forth from home into homelessness while still young and black-haired (MN 26, MN 36, MN 85).",
-    "archetypeId": "terai_sal_foothills",
-    "seed": 649751,
-    "river": null,
-    "zones": [
-      {
-        "id": "maya_tank",
-        "label": "Kapilavatthu Tank & Ghat",
-        "x": -34,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 38
-      },
-      {
-        "id": "sala_grove",
-        "label": "Blossoming Sāla Grove",
-        "x": -8,
-        "z": 14,
-        "yaw": 0.52,
-        "dist": 36
-      },
-      {
-        "id": "rohini_stream",
-        "label": "Pebble Stream & Kans",
-        "x": 28,
-        "z": -8,
-        "yaw": 1.02,
-        "dist": 40
-      },
-      {
-        "id": "terai_horizon",
-        "label": "Himalayan Foothills View",
-        "x": -4,
-        "z": -28,
-        "yaw": 0.14,
-        "dist": 44
-      }
-    ],
-    "overrides": {}
+    "seed": 649751
   },
   {
     "order": 4,
@@ -3915,64 +3766,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 17,
     "placeSlug": "anoma_river_crossing",
-    "placeName": "Anomānadī",
-    "modernName": "Traditionally Aumi / Rapti tributary near Gorakhpur, Uttar Pradesh, India",
-    "category": "natural_feature",
-    "polity": "Malla / Koliya borderlands",
-    "lat": 26.77,
-    "lng": 83.1,
-    "suttaCount": 0,
     "age": 29,
     "vassa": null,
     "title": "Crossing the Anomā River",
     "summary": "Commentarial tradition (Jātaka Nidānakathā) places the cutting of hair, exchange of robes, and dismissal of Channa beyond the Anomā River.",
-    "archetypeId": "malla_sal_river_ford",
-    "seed": 135147,
-    "river": {
-      "slug": "aciravati",
-      "paliName": "Aciravatī",
-      "englishName": "Rapti River (West Rapti)",
-      "distanceKm": 18.5,
-      "riverSideX": 1,
-      "riverAzimuthRad": 0.607
-    },
-    "zones": [
-      {
-        "id": "sala_grove",
-        "label": "Anomānadī Sāla Grove",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.56,
-        "dist": 36
-      },
-      {
-        "id": "pebble_ford",
-        "label": "Clear Pebble Ford",
-        "x": 24,
-        "z": 2,
-        "yaw": 1.04,
-        "dist": 38
-      },
-      {
-        "id": "cetiya_clearing",
-        "label": "Sacred Shrine Terrace",
-        "x": -38,
-        "z": 24,
-        "yaw": 0.48,
-        "dist": 38
-      },
-      {
-        "id": "lotus_marsh",
-        "label": "Lotus & Cattail Marsh",
-        "x": -44,
-        "z": -24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 135147
   },
   {
     "order": 5,
@@ -3980,69 +3779,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 18,
     "placeSlug": "anupiya",
-    "placeName": "Anupiyā",
-    "modernName": "Unidentified Mallian town east of the Anoma River, eastern UP, India",
-    "category": "town_village",
-    "polity": "Mallā",
-    "lat": 26.8,
-    "lng": 83.45,
-    "suttaCount": 3,
     "age": 29,
     "vassa": null,
     "title": "Seven Days in Anupiyā Mango Grove",
     "summary": "Spent seven days in the Mallian town of Anupiyā experiencing the bliss of renunciation before walking south to Magadha.",
-    "archetypeId": "malla_sal_river_ford",
-    "seed": 143197,
-    "river": {
-      "slug": "aciravati",
-      "paliName": "Aciravatī",
-      "englishName": "Rapti River (West Rapti)",
-      "distanceKm": 12.5,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.597
-    },
-    "zones": [
-      {
-        "id": "sala_grove",
-        "label": "Anupiyā Sāla Grove",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.56,
-        "dist": 36
-      },
-      {
-        "id": "pebble_ford",
-        "label": "Clear Pebble Ford",
-        "x": 24,
-        "z": 2,
-        "yaw": 1.04,
-        "dist": 38
-      },
-      {
-        "id": "cetiya_clearing",
-        "label": "Sacred Shrine Terrace",
-        "x": -38,
-        "z": 24,
-        "yaw": 0.48,
-        "dist": 38
-      },
-      {
-        "id": "lotus_marsh",
-        "label": "Lotus & Cattail Marsh",
-        "x": -44,
-        "z": -24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "speciesBoost": {
-        "mango": 0.42,
-        "sala": 0.22
-      }
-    }
+    "seed": 143197
   },
   {
     "order": 6,
@@ -4050,63 +3792,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 132,
     "placeSlug": "pandava_hill",
-    "placeName": "Paṇḍavapabbata",
-    "modernName": "Eastern/Ratnagiri hills around Rajgir, Bihar, India",
-    "category": "natural_feature",
-    "polity": "Magadha",
-    "lat": 25.008,
-    "lng": 85.445,
-    "suttaCount": 0,
     "age": 29,
     "vassa": null,
     "title": "Almsround in Rājagaha & Meeting Bimbisāra on Paṇḍava Hill",
     "summary": "Entered Rājagaha for alms; King Bimbisāra visited him in the shade of Paṇḍava Mountain and offered wealth, which the Bodhisatta declined to pursue Awakening (Snp 3.1).",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 1046094,
-    "river": null,
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "vulturePeakPath": true,
-      "speciesBoost": {
-        "bamboo": 0.28,
-        "palasa": 0.2
-      }
-    }
+    "seed": 1046094
   },
   {
     "order": 7,
@@ -4114,69 +3805,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 203,
     "placeSlug": "vesali",
-    "placeName": "Vesālī",
-    "modernName": "Basarh (Vaishali), Vaishali District, Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 26.0139,
-    "lng": 85.1083,
-    "suttaCount": 65,
     "age": 29,
     "vassa": null,
     "title": "Training under Āḷāra Kālāma",
     "summary": "Mastered Āḷāra Kālāma’s teaching up to the Dimension of Nothingness, declined co-leadership of the community, and departed seeking complete liberation (MN 26, MN 36). Neither sutta names a place; the Vesālī region is traditional.",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 1608474,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 7.2,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.674
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Vesālī Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {
-      "speciesBoost": {
-        "mango": 0.42,
-        "palmyra": 0.16
-      }
-    }
+    "seed": 1608474
   },
   {
     "order": 8,
@@ -4184,63 +3818,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 147,
     "placeSlug": "rajagaha",
-    "placeName": "Rājagaha",
-    "modernName": "Rajgir, Nalanda District, Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 25.0178,
-    "lng": 85.4186,
-    "suttaCount": 185,
     "age": 30,
     "vassa": null,
     "title": "Training under Uddaka Rāmaputta",
     "summary": "Realized the Dimension of Neither Perception Nor Non-Perception taught by Rāma; recognizing it fell short of dispassion and Nibbāna, he wandered on through Magadha to Uruvelā (MN 26, MN 36). Neither sutta names a place; the Rājagaha region is traditional.",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 1165141,
-    "river": null,
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "vulturePeakPath": true,
-      "speciesBoost": {
-        "bamboo": 0.28,
-        "palasa": 0.2
-      }
-    }
+    "seed": 1165141
   },
   {
     "order": 9,
@@ -4248,67 +3831,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "renunciation_and_quest",
     "phaseTitle": "The Great Renunciation & Noble Search",
     "phaseColor": "#8b5a2b",
-    "placeId": 190,
     "placeSlug": "uruvela",
-    "placeName": "Uruvelā",
-    "modernName": "Bodh Gaya, Gaya District, Bihar, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 24.6959,
-    "lng": 84.9914,
-    "suttaCount": 18,
     "age": 30,
     "vassa": null,
     "title": "Six Years of Extreme Austerities at Uruvelā",
     "summary": "Wandering through Magadha, settled at Uruvelā near Senānigama by the pleasant Nerañjarā River; practiced severe breath-retention and fasting alongside the Group of Five until discovering the Middle Way of jhāna (MN 26, MN 36, MN 85, Snp 3.2).",
-    "archetypeId": "uruvela_braided_sandbank",
-    "seed": 1505789,
-    "river": {
-      "slug": "neranjara",
-      "paliName": "Nerañjarā",
-      "englishName": "Neranjara (Phalgu / Lilajan) River",
-      "distanceKm": 4.4,
-      "riverSideX": 1,
-      "riverAzimuthRad": 3.073
-    },
-    "zones": [
-      {
-        "id": "bodhimanda",
-        "label": "Bodhimaṇḍa Sacred Pipal",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 36
-      },
-      {
-        "id": "neranjara_sand",
-        "label": "Braided Nerañjarā Sandbars",
-        "x": 18,
-        "z": 6,
-        "yaw": 0.92,
-        "dist": 44
-      },
-      {
-        "id": "senanigama_ford",
-        "label": "Senānigama Sandbank Ford",
-        "x": 4,
-        "z": 36,
-        "yaw": 0.45,
-        "dist": 40
-      },
-      {
-        "id": "uruvela_grove",
-        "label": "Uruvelā Terrace Edge",
-        "x": -46,
-        "z": 24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "bodhiTree": true,
-      "vajrasanaSeat": true
-    }
+    "seed": 1505789
   },
   {
     "order": 10,
@@ -4316,67 +3844,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 190,
     "placeSlug": "uruvela",
-    "placeName": "Uruvelā",
-    "modernName": "Bodh Gaya, Gaya District, Bihar, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 24.6959,
-    "lng": 84.9914,
-    "suttaCount": 18,
     "age": 35,
     "vassa": null,
     "title": "The Awakening & the Weeks at Bodhimaṇḍa (Uruvelā)",
     "summary": "Attained Supreme Awakening under the Bodhi Tree; Vinaya Kd 1 describes four seven-day periods (Bodhi tree, Ajapāla Goatherd’s Banyan, Mucalinda tree, and Rājāyatana tree) and a return to the banyan (the traditional seven-week scheme is from the commentaries, e.g. Jātaka Nidānakathā). Received food from merchants Tapussa & Bhallika from Ukkalā; consented to Brahmā Sahampati’s request to teach (Vinaya Kd 1, Ud 1.1–1.4, MN 26).",
-    "archetypeId": "uruvela_braided_sandbank",
-    "seed": 1505920,
-    "river": {
-      "slug": "neranjara",
-      "paliName": "Nerañjarā",
-      "englishName": "Neranjara (Phalgu / Lilajan) River",
-      "distanceKm": 4.4,
-      "riverSideX": 1,
-      "riverAzimuthRad": 3.073
-    },
-    "zones": [
-      {
-        "id": "bodhimanda",
-        "label": "Bodhimaṇḍa Sacred Pipal",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 36
-      },
-      {
-        "id": "neranjara_sand",
-        "label": "Braided Nerañjarā Sandbars",
-        "x": 18,
-        "z": 6,
-        "yaw": 0.92,
-        "dist": 44
-      },
-      {
-        "id": "senanigama_ford",
-        "label": "Senānigama Sandbank Ford",
-        "x": 4,
-        "z": 36,
-        "yaw": 0.45,
-        "dist": 40
-      },
-      {
-        "id": "uruvela_grove",
-        "label": "Uruvelā Terrace Edge",
-        "x": -46,
-        "z": 24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "bodhiTree": true,
-      "vajrasanaSeat": true
-    }
+    "seed": 1505920
   },
   {
     "order": 11,
@@ -4384,66 +3857,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 47,
     "placeSlug": "gaya",
-    "placeName": "Gayā",
-    "modernName": "Gaya, Bihar, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 24.75,
-    "lng": 85.01,
-    "suttaCount": 5,
     "age": 35,
     "vassa": null,
     "title": "Meeting Upaka Between Gayā and the Bodhi Tree",
     "summary": "Walking northwest toward Bārāṇasī, met the Ājīvaka ascetic Upaka between the Bodhi tree and Gayā, declaring himself the Victorious Teacher with no equal (MN 26, Vinaya Kd 1).",
-    "archetypeId": "uruvela_braided_sandbank",
-    "seed": 373634,
-    "river": {
-      "slug": "neranjara",
-      "paliName": "Nerañjarā",
-      "englishName": "Neranjara (Phalgu / Lilajan) River",
-      "distanceKm": 0.6,
-      "riverSideX": 1,
-      "riverAzimuthRad": -3.107
-    },
-    "zones": [
-      {
-        "id": "gayasisa_dome",
-        "label": "Gayāsīsa Granite Dome",
-        "x": -22,
-        "z": -16,
-        "yaw": 0.56,
-        "dist": 42
-      },
-      {
-        "id": "neranjara_sand",
-        "label": "Phalgu Braided Sands",
-        "x": 20,
-        "z": 8,
-        "yaw": 0.94,
-        "dist": 44
-      },
-      {
-        "id": "pipal_terrace",
-        "label": "Sacred Fig Terrace",
-        "x": -16,
-        "z": 20,
-        "yaw": 0.68,
-        "dist": 36
-      },
-      {
-        "id": "granite_ridge",
-        "label": "South Gneiss Outcrop",
-        "x": -44,
-        "z": 28,
-        "yaw": 0.42,
-        "dist": 40
-      }
-    ],
-    "overrides": {
-      "graniteInselberg": true
-    }
+    "seed": 373634
   },
   {
     "order": 12,
@@ -4451,69 +3870,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 29,
     "placeSlug": "baranasi",
-    "placeName": "Bārāṇasī",
-    "modernName": "Varanasi (Rajghat ancient mound), Uttar Pradesh, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 25.3176,
-    "lng": 83.0062,
-    "suttaCount": 31,
     "age": 35,
     "vassa": 1,
     "title": "First Sermon & 1st Rains Retreat at Isipatana (Sarnath)",
     "summary": "Taught the Dhammacakkappavattana Sutta (SN 56.11) and Anattalakkhaṇa Sutta (SN 22.59) to the Group of Five; ordained Yasa and 54 companions; spent the 1st Vassa; dispatched the 60 arahants to wander for the welfare of the many (Vinaya Kd 1).",
-    "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 231223,
-    "river": {
-      "slug": "ganga",
-      "paliName": "Gaṅgā",
-      "englishName": "Ganges River",
-      "distanceKm": 3.1,
-      "riverSideX": 1,
-      "riverAzimuthRad": 2.688
-    },
-    "zones": [
-      {
-        "id": "isipatana_park",
-        "label": "Isipatana Deer Park",
-        "x": -24,
-        "z": -8,
-        "yaw": 0.58,
-        "dist": 40
-      },
-      {
-        "id": "rajghat_bluff",
-        "label": "Rajghat Kankar Bluff",
-        "x": 14,
-        "z": -4,
-        "yaw": 0.94,
-        "dist": 42
-      },
-      {
-        "id": "sandstone_ledge",
-        "label": "River Ghat Terrace",
-        "x": 16,
-        "z": 24,
-        "yaw": 1.08,
-        "dist": 38
-      },
-      {
-        "id": "simsapa_glade",
-        "label": "North Siṁsapā Glade",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "isipatanaDeerPark": true,
-      "faunaBoost": {
-        "chital": 12
-      }
-    }
+    "seed": 231223
   },
   {
     "order": 13,
@@ -4521,64 +3883,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 84,
     "placeSlug": "kappasiya",
-    "placeName": "Kappāsiyavanasaṇḍa",
-    "modernName": "Approximate route between Varanasi and Bodh Gaya, Bihar/UP",
-    "category": "natural_feature",
-    "polity": "Kāsi / Magadha road",
-    "lat": 24.95,
-    "lng": 84.02,
-    "suttaCount": 0,
     "age": 35,
     "vassa": null,
     "title": "The Thirty Companions at Kappāsiya Grove (name: commentary)",
     "summary": "Returning from Bārāṇasī toward Uruvelā, the Buddha met thirty wealthy young companions (Bhaddavaggiyas) in ‘a forest grove’ (aññataro vanasaṇḍo in Vinaya Kd 1; the name Kappāsiya Grove comes from the commentaries, e.g. Dhammapada commentary), taught them to seek themselves rather than a woman, and ordained them.",
-    "archetypeId": "uruvela_braided_sandbank",
-    "seed": 666899,
-    "river": {
-      "slug": "sona",
-      "paliName": "Soṇa",
-      "englishName": "Son River",
-      "distanceKm": 17.8,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.98
-    },
-    "zones": [
-      {
-        "id": "terrace",
-        "label": "Kappāsiyavanasaṇḍa Terrace",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 36
-      },
-      {
-        "id": "sandbars",
-        "label": "Braided Sandbars",
-        "x": 18,
-        "z": 6,
-        "yaw": 0.92,
-        "dist": 44
-      },
-      {
-        "id": "inselberg",
-        "label": "Granite-Gneiss Dome",
-        "x": -38,
-        "z": -20,
-        "yaw": 0.48,
-        "dist": 42
-      },
-      {
-        "id": "river_ford",
-        "label": "Shallow Sandbank Ford",
-        "x": 8,
-        "z": 34,
-        "yaw": 0.55,
-        "dist": 40
-      }
-    ],
-    "overrides": {}
+    "seed": 666899
   },
   {
     "order": 14,
@@ -4586,67 +3896,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 190,
     "placeSlug": "uruvela",
-    "placeName": "Uruvelā",
-    "modernName": "Bodh Gaya, Gaya District, Bihar, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 24.6959,
-    "lng": 84.9914,
-    "suttaCount": 18,
     "age": 35,
     "vassa": null,
     "title": "Conversion of the Three Kassapa Brothers at Uruvelā",
     "summary": "Returned to Uruvelā on the Nerañjarā and converted the matted-hair fire-worshipping ascetics Uruvelā Kassapa, Nadī Kassapa, and Gayā Kassapa together with their 1,000 disciples (Vinaya Kd 1).",
-    "archetypeId": "uruvela_braided_sandbank",
-    "seed": 1506444,
-    "river": {
-      "slug": "neranjara",
-      "paliName": "Nerañjarā",
-      "englishName": "Neranjara (Phalgu / Lilajan) River",
-      "distanceKm": 4.4,
-      "riverSideX": 1,
-      "riverAzimuthRad": 3.073
-    },
-    "zones": [
-      {
-        "id": "bodhimanda",
-        "label": "Bodhimaṇḍa Sacred Pipal",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 36
-      },
-      {
-        "id": "neranjara_sand",
-        "label": "Braided Nerañjarā Sandbars",
-        "x": 18,
-        "z": 6,
-        "yaw": 0.92,
-        "dist": 44
-      },
-      {
-        "id": "senanigama_ford",
-        "label": "Senānigama Sandbank Ford",
-        "x": 4,
-        "z": 36,
-        "yaw": 0.45,
-        "dist": 40
-      },
-      {
-        "id": "uruvela_grove",
-        "label": "Uruvelā Terrace Edge",
-        "x": -46,
-        "z": 24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "bodhiTree": true,
-      "vajrasanaSeat": true
-    }
+    "seed": 1506444
   },
   {
     "order": 15,
@@ -4654,66 +3909,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 47,
     "placeSlug": "gaya",
-    "placeName": "Gayā",
-    "modernName": "Gaya, Bihar, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 24.75,
-    "lng": 85.01,
-    "suttaCount": 5,
     "age": 35,
     "vassa": null,
     "title": "The Fire Sermon at Gayāsīsa",
     "summary": "Delivered the Ādittapariyāya Sutta ('All is burning...') to the 1,000 newly ordained monks on Gayā Head Hill, leading them all to liberation (SN 35.28, Vinaya Kd 1).",
-    "archetypeId": "uruvela_braided_sandbank",
-    "seed": 374158,
-    "river": {
-      "slug": "neranjara",
-      "paliName": "Nerañjarā",
-      "englishName": "Neranjara (Phalgu / Lilajan) River",
-      "distanceKm": 0.6,
-      "riverSideX": 1,
-      "riverAzimuthRad": -3.107
-    },
-    "zones": [
-      {
-        "id": "gayasisa_dome",
-        "label": "Gayāsīsa Granite Dome",
-        "x": -22,
-        "z": -16,
-        "yaw": 0.56,
-        "dist": 42
-      },
-      {
-        "id": "neranjara_sand",
-        "label": "Phalgu Braided Sands",
-        "x": 20,
-        "z": 8,
-        "yaw": 0.94,
-        "dist": 44
-      },
-      {
-        "id": "pipal_terrace",
-        "label": "Sacred Fig Terrace",
-        "x": -16,
-        "z": 20,
-        "yaw": 0.68,
-        "dist": 36
-      },
-      {
-        "id": "granite_ridge",
-        "label": "South Gneiss Outcrop",
-        "x": -44,
-        "z": 28,
-        "yaw": 0.42,
-        "dist": 40
-      }
-    ],
-    "overrides": {
-      "graniteInselberg": true
-    }
+    "seed": 374158
   },
   {
     "order": 16,
@@ -4721,69 +3922,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 99,
     "placeSlug": "latthivana",
-    "placeName": "Laṭṭhivana",
-    "modernName": "Jethian valley (southwest of Rajgir), Gaya/Nalanda, Bihar, India",
-    "category": "monastery_park",
-    "polity": "Magadha",
-    "lat": 24.94,
-    "lng": 85.32,
-    "suttaCount": 0,
     "age": 35,
     "vassa": null,
     "title": "King Bimbisāra Greets the Buddha at Laṭṭhivana",
     "summary": "Arrived at the Palm Grove (Laṭṭhivana) outside Rājagaha; King Bimbisāra of Magadha visited with 120,000 brahmins and householders and realized stream-entry (Vinaya Kd 1).",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 786077,
-    "river": {
-      "slug": "neranjara",
-      "paliName": "Nerañjarā",
-      "englishName": "Neranjara (Phalgu / Lilajan) River",
-      "distanceKm": 23.7,
-      "riverSideX": -1,
-      "riverAzimuthRad": 2.883
-    },
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "speciesBoost": {
-        "palmyra": 0.48,
-        "palasa": 0.14
-      }
-    }
+    "seed": 786077
   },
   {
     "order": 17,
@@ -4791,63 +3935,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 147,
     "placeSlug": "rajagaha",
-    "placeName": "Rājagaha",
-    "modernName": "Rajgir, Nalanda District, Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 25.0178,
-    "lng": 85.4186,
-    "suttaCount": 185,
     "age": 36,
     "vassa": 2,
     "title": "Gift of Veḷuvana & Ordination of Chief Disciples",
     "summary": "King Bimbisāra donated the Bamboo Grove (Veḷuvana) to the Saṅgha; Sāriputta and Mahāmoggallāna ordained and became Chief Disciples; Mahākassapa met the Buddha at Bahuputta Shrine; Anāthapiṇḍika met the Buddha at Sītavana (Vinaya Kd 1, Kd 16). (Vassas 2–4 at Rājagaha according to the commentaries.)",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 1166320,
-    "river": null,
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "vulturePeakPath": true,
-      "speciesBoost": {
-        "bamboo": 0.28,
-        "palasa": 0.2
-      }
-    }
+    "seed": 1166320
   },
   {
     "order": 18,
@@ -4855,57 +3948,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 82,
     "placeSlug": "kapilavatthu",
-    "placeName": "Kapilavatthu",
-    "modernName": "Tilaurakot, Kapilvastu District, Nepal (rival ID: Piprahwa, Siddharthnagar, UP, India at 27.4430N, 83.1262E)",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 27.5764,
-    "lng": 83.0547,
-    "suttaCount": 41,
     "age": 36,
     "vassa": null,
     "title": "First Return Home to Kapilavatthu",
     "summary": "Invited by Kāḷudāyī (commentary), stayed at Nigrodhārāma; taught King Suddhodana and Sakyan relatives; ordained young Rāhula as a novice (and, in the commentaries, Nanda), prompting the rule requiring parental consent for ordination (Vinaya Kd 1).",
-    "archetypeId": "terai_sal_foothills",
-    "seed": 651716,
-    "river": null,
-    "zones": [
-      {
-        "id": "maya_tank",
-        "label": "Kapilavatthu Tank & Ghat",
-        "x": -34,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 38
-      },
-      {
-        "id": "sala_grove",
-        "label": "Blossoming Sāla Grove",
-        "x": -8,
-        "z": 14,
-        "yaw": 0.52,
-        "dist": 36
-      },
-      {
-        "id": "rohini_stream",
-        "label": "Pebble Stream & Kans",
-        "x": 28,
-        "z": -8,
-        "yaw": 1.02,
-        "dist": 40
-      },
-      {
-        "id": "terai_horizon",
-        "label": "Himalayan Foothills View",
-        "x": -4,
-        "z": -28,
-        "yaw": 0.14,
-        "dist": 44
-      }
-    ],
-    "overrides": {}
+    "seed": 651716
   },
   {
     "order": 19,
@@ -4913,69 +3961,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 18,
     "placeSlug": "anupiya",
-    "placeName": "Anupiyā",
-    "modernName": "Unidentified Mallian town east of the Anoma River, eastern UP, India",
-    "category": "town_village",
-    "polity": "Mallā",
-    "lat": 26.8,
-    "lng": 83.45,
-    "suttaCount": 3,
     "age": 36,
     "vassa": null,
     "title": "Ordination of the Six Sakyan Princes & Upāli at Anupiyā",
     "summary": "While staying at Anupiyā in the Malla country, Bhaddiya, Anuruddha, Ānanda, Bhagu, Kimbila, Devadatta, and their barber Upāli came to ordain, with Upāli ordained first to humble Sakyan pride (Vinaya Kd 17).",
-    "archetypeId": "malla_sal_river_ford",
-    "seed": 145031,
-    "river": {
-      "slug": "aciravati",
-      "paliName": "Aciravatī",
-      "englishName": "Rapti River (West Rapti)",
-      "distanceKm": 12.5,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.597
-    },
-    "zones": [
-      {
-        "id": "sala_grove",
-        "label": "Anupiyā Sāla Grove",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.56,
-        "dist": 36
-      },
-      {
-        "id": "pebble_ford",
-        "label": "Clear Pebble Ford",
-        "x": 24,
-        "z": 2,
-        "yaw": 1.04,
-        "dist": 38
-      },
-      {
-        "id": "cetiya_clearing",
-        "label": "Sacred Shrine Terrace",
-        "x": -38,
-        "z": 24,
-        "yaw": 0.48,
-        "dist": 38
-      },
-      {
-        "id": "lotus_marsh",
-        "label": "Lotus & Cattail Marsh",
-        "x": -44,
-        "z": -24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "speciesBoost": {
-        "mango": 0.42,
-        "sala": 0.22
-      }
-    }
+    "seed": 145031
   },
   {
     "order": 20,
@@ -4983,64 +3974,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "awakening_and_early_ministry",
     "phaseTitle": "Awakening & First Missionary Years",
     "phaseColor": "#d97706",
-    "placeId": 164,
     "placeSlug": "savatthi",
-    "placeName": "Sāvatthī",
-    "modernName": "Saheth-Maheth (Shravasti), Shravasti District, Uttar Pradesh, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 27.5094,
-    "lng": 82.0403,
-    "suttaCount": 1257,
     "age": 37,
     "vassa": null,
     "title": "Founding of Jetavana Monastery in Sāvatthī",
     "summary": "Merchant Sudatta (Anāthapiṇḍika) met the Buddha at Rājagaha, purchased Prince Jeta's park in Sāvatthī by covering the ground with gold coins (commentary), constructed the Jetavana monastery, and dedicated it to the Saṅgha of the four quarters (Vinaya Kd 16).",
-    "archetypeId": "kosala_monastery_park",
-    "seed": 1301336,
-    "river": {
-      "slug": "aciravati",
-      "paliName": "Aciravatī",
-      "englishName": "Rapti River (West Rapti)",
-      "distanceKm": 0.8,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.006
-    },
-    "zones": [
-      {
-        "id": "jetavana",
-        "label": "Jetavana Grove & Tank",
-        "x": -49,
-        "z": -14,
-        "yaw": 0.62,
-        "dist": 34
-      },
-      {
-        "id": "savatthi",
-        "label": "Sāvatthī Crossroad",
-        "x": -4,
-        "z": -24,
-        "yaw": 0.46,
-        "dist": 38
-      },
-      {
-        "id": "riverbank",
-        "label": "Aciravatī Banyan Ghat",
-        "x": 49,
-        "z": 13,
-        "yaw": 1.15,
-        "dist": 38
-      },
-      {
-        "id": "andhavana",
-        "label": "Andhavana Deep Sāla",
-        "x": -34,
-        "z": 44,
-        "yaw": 0.58,
-        "dist": 36
-      }
-    ],
-    "overrides": {}
+    "seed": 1301336
   },
   {
     "order": 21,
@@ -5048,69 +3987,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 203,
     "placeSlug": "vesali",
-    "placeName": "Vesālī",
-    "modernName": "Basarh (Vaishali), Vaishali District, Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 26.0139,
-    "lng": 85.1083,
-    "suttaCount": 65,
     "age": 39,
     "vassa": 5,
     "title": "5th Vassa at Vesālī & Founding of the Bhikkhunī Saṅgha",
     "summary": "Spent the 5th Vassa at Kūṭāgārasālā in the Great Wood near Vesālī. After King Suddhodana's death, Mahāpajāpatī Gotamī and Sakyan women walked from Kapilavatthu to Vesālī, where Ānanda interceded and the Order of Nuns was established (Vinaya Kd 20, AN 8.51).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 1610308,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 7.2,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.674
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Vesālī Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {
-      "speciesBoost": {
-        "mango": 0.42,
-        "palmyra": 0.16
-      }
-    }
+    "seed": 1610308
   },
   {
     "order": 22,
@@ -5118,64 +4000,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 111,
     "placeSlug": "mankulapabbata",
-    "placeName": "Maṅkulapabbata",
-    "modernName": "Unidentified hill (traditionally placed in Magadha / south of the Ganges)",
-    "category": "natural_feature",
-    "polity": "Magadha (approximate)",
-    "lat": 24.75,
-    "lng": 85.15,
-    "suttaCount": 0,
     "age": 40,
     "vassa": 6,
     "title": "6th Vassa at Mount Maṅkula",
     "summary": "Spent the 6th rains retreat on Mount Maṅkula according to Madhuratthavilāsinī. Site archaeologically unidentified.",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 881891,
-    "river": {
-      "slug": "neranjara",
-      "paliName": "Nerañjarā",
-      "englishName": "Neranjara (Phalgu / Lilajan) River",
-      "distanceKm": 13.6,
-      "riverSideX": -1,
-      "riverAzimuthRad": -3.107
-    },
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 881891
   },
   {
     "order": 23,
@@ -5183,64 +4013,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 164,
     "placeSlug": "savatthi",
-    "placeName": "Sāvatthī",
-    "modernName": "Saheth-Maheth (Shravasti), Shravasti District, Uttar Pradesh, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 27.5094,
-    "lng": 82.0403,
-    "suttaCount": 1257,
     "age": 41,
     "vassa": null,
     "title": "The Twin Miracle at Sāvatthī (Tradition)",
     "summary": "Commentarial tradition (Dhammapada-aṭṭhakathā) places the Twin Miracle at the Gaṇḍamba mango tree outside Sāvatthī before the 7th Vassa.",
-    "archetypeId": "kosala_monastery_park",
-    "seed": 1301729,
-    "river": {
-      "slug": "aciravati",
-      "paliName": "Aciravatī",
-      "englishName": "Rapti River (West Rapti)",
-      "distanceKm": 0.8,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.006
-    },
-    "zones": [
-      {
-        "id": "jetavana",
-        "label": "Jetavana Grove & Tank",
-        "x": -49,
-        "z": -14,
-        "yaw": 0.62,
-        "dist": 34
-      },
-      {
-        "id": "savatthi",
-        "label": "Sāvatthī Crossroad",
-        "x": -4,
-        "z": -24,
-        "yaw": 0.46,
-        "dist": 38
-      },
-      {
-        "id": "riverbank",
-        "label": "Aciravatī Banyan Ghat",
-        "x": 49,
-        "z": 13,
-        "yaw": 1.15,
-        "dist": 38
-      },
-      {
-        "id": "andhavana",
-        "label": "Andhavana Deep Sāla",
-        "x": -34,
-        "z": 44,
-        "yaw": 0.58,
-        "dist": 36
-      }
-    ],
-    "overrides": {}
+    "seed": 1301729
   },
   {
     "order": 24,
@@ -5248,57 +4026,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 158,
     "placeSlug": "sankassa",
-    "placeName": "Saṅkassa",
-    "modernName": "Sankisa Basantpur, Farrukhabad District, Uttar Pradesh, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 27.3339,
-    "lng": 79.2711,
-    "suttaCount": 0,
     "age": 41,
     "vassa": 7,
     "title": "7th Vassa (Tāvatiṁsa Tradition) & Descent at Saṅkassa",
     "summary": "Madhuratthavilāsinī records the 7th Vassa in Tāvatiṁsa heaven teaching Abhidhamma to his mother (Santusita deva). Commentarial tradition places the descent back to earth at Saṅkassa (Sankisa Basantpur), marked by an Ashokan pillar.",
-    "archetypeId": "western_doab_arid_scrub",
-    "seed": 1254346,
-    "river": null,
-    "zones": [
-      {
-        "id": "nimba_crossroad",
-        "label": "Saṅkassa Nimba Shade",
-        "x": -10,
-        "z": -8,
-        "yaw": 0.56,
-        "dist": 38
-      },
-      {
-        "id": "bhur_ridge",
-        "label": "Bhur Sand Ridge",
-        "x": 28,
-        "z": -16,
-        "yaw": 0.88,
-        "dist": 42
-      },
-      {
-        "id": "khera_mound",
-        "label": "Ancient Khera Mound",
-        "x": -40,
-        "z": 18,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "dry_nullah",
-        "label": "Dry Pebble Nullah",
-        "x": 16,
-        "z": 28,
-        "yaw": 1.02,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 1254346
   },
   {
     "order": 25,
@@ -5306,70 +4039,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 176,
     "placeSlug": "sumsumaragiri",
-    "placeName": "Suṁsumāragiri",
-    "modernName": "Tentatively Chunar, Mirzapur District, Uttar Pradesh, India",
-    "category": "capital_city",
-    "polity": "Bhagga",
-    "lat": 25.1255,
-    "lng": 82.8747,
-    "suttaCount": 14,
     "age": 42,
     "vassa": 8,
     "title": "8th Vassa at Bhesakaḷā Wood (Bhagga Country)",
     "summary": "Spent the 8th Vassa at Crocodile's Bellow (Suṁsumāragiri) in Bhesakaḷā Wood among the Bhaggas; visited Prince Bodhi's Pink Lotus longhouse (MN 85) and praised the exemplary harmony of Nakulapitā and Nakulamātā (AN 4.55).",
-    "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 1397019,
-    "river": {
-      "slug": "ganga",
-      "paliName": "Gaṅgā",
-      "englishName": "Ganges River",
-      "distanceKm": 1.4,
-      "riverSideX": -1,
-      "riverAzimuthRad": 2.351
-    },
-    "zones": [
-      {
-        "id": "bluff_rim",
-        "label": "Suṁsumāragiri Bluff Rim",
-        "x": -12,
-        "z": -6,
-        "yaw": 0.66,
-        "dist": 40
-      },
-      {
-        "id": "ravine_cut",
-        "label": "Kankar Ravine & Ledges",
-        "x": -38,
-        "z": 20,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "river_ghat",
-        "label": "Entrenched River Ghat",
-        "x": 18,
-        "z": 6,
-        "yaw": 1.02,
-        "dist": 44
-      },
-      {
-        "id": "park_savanna",
-        "label": "Deer-Park Savanna",
-        "x": -34,
-        "z": -28,
-        "yaw": 0.54,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "vindhyanScarp": true,
-      "geologyBoost": {
-        "sandstone_ledges": 18,
-        "kankar_spurs": 6
-      }
-    }
+    "seed": 1397019
   },
   {
     "order": 26,
@@ -5377,70 +4052,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 92,
     "placeSlug": "kosambi",
-    "placeName": "Kosambī",
-    "modernName": "Kosam, Kaushambi District, Uttar Pradesh, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 25.3389,
-    "lng": 81.3922,
-    "suttaCount": 40,
     "age": 43,
     "vassa": 9,
     "title": "9th Vassa at Ghositārāma, Kosambī",
     "summary": "Spent the 9th Vassa in Kosambī, capital of Vaṁsa; addressed monastic factionalism with the six principles of cordiality (MN 48, Vinaya Kd 10).",
-    "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 731954,
-    "river": {
-      "slug": "yamuna",
-      "paliName": "Yamunā",
-      "englishName": "Yamuna River",
-      "distanceKm": 2.2,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.723
-    },
-    "zones": [
-      {
-        "id": "bluff_rim",
-        "label": "Kosambī Bluff Rim",
-        "x": -12,
-        "z": -6,
-        "yaw": 0.66,
-        "dist": 40
-      },
-      {
-        "id": "ravine_cut",
-        "label": "Kankar Ravine & Ledges",
-        "x": -38,
-        "z": 20,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "river_ghat",
-        "label": "Entrenched River Ghat",
-        "x": 18,
-        "z": 6,
-        "yaw": 1.02,
-        "dist": 44
-      },
-      {
-        "id": "park_savanna",
-        "label": "Deer-Park Savanna",
-        "x": -34,
-        "z": -28,
-        "yaw": 0.54,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "yamunaRavines": true,
-      "geologyBoost": {
-        "kankar_spurs": 16,
-        "sandstone_ledges": 8
-      }
-    }
+    "seed": 731954
   },
   {
     "order": 27,
@@ -5448,71 +4065,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 130,
     "placeSlug": "palileyya",
-    "placeName": "Pālileyya",
-    "modernName": "",
-    "category": "town_village",
-    "polity": "",
-    "lat": 25.4135,
-    "lng": 81.6229,
-    "suttaCount": 0,
     "age": 44,
     "vassa": 10,
     "title": "10th Vassa in Solitude at Pārileyyaka Forest",
     "summary": "Leaving the quarrelling monks at Kosambī, spent the 10th Vassa alone in the Rakkhita Grove at Pārileyyaka, accompanied by a lone bull elephant (Vinaya Kd 10, Ud 4.5, SN 22.81).",
-    "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 1033007,
-    "river": {
-      "slug": "yamuna",
-      "paliName": "Yamunā",
-      "englishName": "Yamuna River",
-      "distanceKm": 7.2,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.721
-    },
-    "zones": [
-      {
-        "id": "bhaddasala",
-        "label": "Bhaddasāla & Elephant",
-        "x": -12,
-        "z": -4,
-        "yaw": 0.62,
-        "dist": 34
-      },
-      {
-        "id": "kankar_gully",
-        "label": "Rakkhita Ravine Edge",
-        "x": -40,
-        "z": 24,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "river_bluff",
-        "label": "Yamunā Bluff Overlook",
-        "x": 18,
-        "z": -10,
-        "yaw": 0.96,
-        "dist": 42
-      },
-      {
-        "id": "simsapa_shade",
-        "label": "Shaded Siṁsapā Grove",
-        "x": -28,
-        "z": -28,
-        "yaw": 0.72,
-        "dist": 36
-      }
-    ],
-    "overrides": {
-      "parileyyakaElephant": true,
-      "bhaddasalaTree": true,
-      "faunaBoost": {
-        "solitary_elephant": 1,
-        "chital": 5
-      }
-    }
+    "seed": 1033007
   },
   {
     "order": 28,
@@ -5520,57 +4078,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 44,
     "placeSlug": "ekanala",
-    "placeName": "Ekanāḷā",
-    "modernName": "Dakkhinagiri (Southern Hills) south of Rajgir, Bihar, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 24.88,
-    "lng": 85.4,
-    "suttaCount": 2,
     "age": 45,
     "vassa": 11,
     "title": "11th Vassa at Nāḷa / Ekanāḷā (Southern Hills, Magadha)",
     "summary": "Spent the 11th Vassa at the Magadhan brahmin village of Nāḷa/Ekanāḷā in Dakkhiṇāgiri, teaching the farmer Kasi Bhāradvāja about spiritual ploughing (SN 7.11, Snp 1.4).",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 352104,
-    "river": null,
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 352104
   },
   {
     "order": 29,
@@ -5578,63 +4091,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 202,
     "placeSlug": "veranja",
-    "placeName": "Verañjā",
-    "modernName": "Tentatively Atranji Khera, Etah District, Uttar Pradesh, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 27.6939,
-    "lng": 78.6906,
-    "suttaCount": 4,
     "age": 46,
     "vassa": 12,
     "title": "12th Vassa at Verañjā During Famine",
     "summary": "Invited by the brahmin Verañja, spent a famine rains retreat near Naḷeru's nimba tree; Sāriputta inquired about why some Buddhas' teachings endure while others fade (Vinaya Bu Pj 1).",
-    "archetypeId": "western_doab_arid_scrub",
-    "seed": 1603437,
-    "river": null,
-    "zones": [
-      {
-        "id": "nimba_crossroad",
-        "label": "Verañjā Nimba Shade",
-        "x": -10,
-        "z": -8,
-        "yaw": 0.56,
-        "dist": 38
-      },
-      {
-        "id": "bhur_ridge",
-        "label": "Bhur Sand Ridge",
-        "x": 28,
-        "z": -16,
-        "yaw": 0.88,
-        "dist": 42
-      },
-      {
-        "id": "khera_mound",
-        "label": "Ancient Khera Mound",
-        "x": -40,
-        "z": 18,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "dry_nullah",
-        "label": "Dry Pebble Nullah",
-        "x": 16,
-        "z": 28,
-        "yaw": 1.02,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "naleruNimba": true,
-      "speciesBoost": {
-        "nimba": 0.34,
-        "acacia": 0.38
-      }
-    }
+    "seed": 1603437
   },
   {
     "order": 30,
@@ -5642,64 +4104,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 173,
     "placeSlug": "soreyya",
-    "placeName": "Soreyya",
-    "modernName": "Soron (Sukarakshetra), Kasganj District, Uttar Pradesh, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 27.8942,
-    "lng": 78.7489,
-    "suttaCount": 0,
     "age": 46,
     "vassa": null,
     "title": "Post-Verañjā Route: Soreyya",
     "summary": "On the usual northern highway from Verañjā; bypassed according to the Pāli (anupagamma, ‘not going to’) and Samantapāsādikā (which explains the Buddha took the direct road because the monks were worn out by the famine). Ajahn Brahmāli’s translation renders this ‘via’ (Vinaya Bu Pj 1).",
-    "archetypeId": "western_doab_arid_scrub",
-    "seed": 1373917,
-    "river": {
-      "slug": "ganga",
-      "paliName": "Gaṅgā",
-      "englishName": "Ganges River",
-      "distanceKm": 5.8,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.253
-    },
-    "zones": [
-      {
-        "id": "nimba_crossroad",
-        "label": "Soreyya Nimba Shade",
-        "x": -10,
-        "z": -8,
-        "yaw": 0.56,
-        "dist": 38
-      },
-      {
-        "id": "bhur_ridge",
-        "label": "Bhur Sand Ridge",
-        "x": 28,
-        "z": -16,
-        "yaw": 0.88,
-        "dist": 42
-      },
-      {
-        "id": "khera_mound",
-        "label": "Ancient Khera Mound",
-        "x": -40,
-        "z": 18,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "dry_nullah",
-        "label": "Dry Pebble Nullah",
-        "x": 16,
-        "z": 28,
-        "yaw": 1.02,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 1373917
   },
   {
     "order": 31,
@@ -5707,57 +4117,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 158,
     "placeSlug": "sankassa",
-    "placeName": "Saṅkassa",
-    "modernName": "Sankisa Basantpur, Farrukhabad District, Uttar Pradesh, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 27.3339,
-    "lng": 79.2711,
-    "suttaCount": 0,
     "age": 46,
     "vassa": null,
     "title": "Post-Verañjā Route: Saṅkassa",
     "summary": "On the usual northern highway from Verañjā; bypassed according to the Pāli (anupagamma, ‘not going to’) and Samantapāsādikā. Ajahn Brahmāli’s translation renders this ‘via’ (Vinaya Bu Pj 1).",
-    "archetypeId": "western_doab_arid_scrub",
-    "seed": 1255263,
-    "river": null,
-    "zones": [
-      {
-        "id": "nimba_crossroad",
-        "label": "Saṅkassa Nimba Shade",
-        "x": -10,
-        "z": -8,
-        "yaw": 0.56,
-        "dist": 38
-      },
-      {
-        "id": "bhur_ridge",
-        "label": "Bhur Sand Ridge",
-        "x": 28,
-        "z": -16,
-        "yaw": 0.88,
-        "dist": 42
-      },
-      {
-        "id": "khera_mound",
-        "label": "Ancient Khera Mound",
-        "x": -40,
-        "z": 18,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "dry_nullah",
-        "label": "Dry Pebble Nullah",
-        "x": 16,
-        "z": 28,
-        "yaw": 1.02,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 1255263
   },
   {
     "order": 32,
@@ -5765,64 +4130,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 81,
     "placeSlug": "kannakujja",
-    "placeName": "Kaṇṇakujja",
-    "modernName": "Kannauj, Kannauj District, Uttar Pradesh, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 27.0564,
-    "lng": 79.919,
-    "suttaCount": 0,
     "age": 46,
     "vassa": null,
     "title": "Post-Verañjā Route: Kaṇṇakujja (Kannauj)",
     "summary": "On the usual northern highway from Verañjā; bypassed according to the Pāli (anupagamma, ‘not going to’) and Samantapāsādikā. Ajahn Brahmāli’s translation renders this ‘via’ (Vinaya Bu Pj 1).",
-    "archetypeId": "western_doab_arid_scrub",
-    "seed": 645631,
-    "river": {
-      "slug": "ganga",
-      "paliName": "Gaṅgā",
-      "englishName": "Ganges River",
-      "distanceKm": 9.4,
-      "riverSideX": 1,
-      "riverAzimuthRad": 0.525
-    },
-    "zones": [
-      {
-        "id": "nimba_crossroad",
-        "label": "Kaṇṇakujja Nimba Shade",
-        "x": -10,
-        "z": -8,
-        "yaw": 0.56,
-        "dist": 38
-      },
-      {
-        "id": "bhur_ridge",
-        "label": "Bhur Sand Ridge",
-        "x": 28,
-        "z": -16,
-        "yaw": 0.88,
-        "dist": 42
-      },
-      {
-        "id": "khera_mound",
-        "label": "Ancient Khera Mound",
-        "x": -40,
-        "z": 18,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "dry_nullah",
-        "label": "Dry Pebble Nullah",
-        "x": 16,
-        "z": 28,
-        "yaw": 1.02,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 645631
   },
   {
     "order": 33,
@@ -5830,72 +4143,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 140,
     "placeSlug": "payagapatitthana",
-    "placeName": "Payāgapatiṭṭhāna",
-    "modernName": "Prayagraj (Allahabad) Sangam, Uttar Pradesh, India",
-    "category": "town_village",
-    "polity": "Vaṁsa / Kāsi border",
-    "lat": 25.4358,
-    "lng": 81.8464,
-    "suttaCount": 0,
     "age": 46,
     "vassa": null,
     "title": "Crossing the Ganges at Payāgapatiṭṭhāna (Prayagraj)",
     "summary": "Reached Payāgapatiṭṭhāna, crossed the Ganges River, and continued on to Bārāṇasī and thence to Vesālī where the Sudinna rule was laid down (Vinaya Bu Pj 1).",
-    "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 1112983,
-    "river": {
-      "slug": "yamuna",
-      "paliName": "Yamunā",
-      "englishName": "Yamuna River",
-      "distanceKm": 1.3,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.816
-    },
-    "zones": [
-      {
-        "id": "sangam_spit",
-        "label": "Gaṅgā–Yamunā Sangam",
-        "x": -8,
-        "z": -4,
-        "yaw": 0.68,
-        "dist": 46
-      },
-      {
-        "id": "yamuna_ghat",
-        "label": "Stepped Bathing Ghat",
-        "x": -24,
-        "z": 18,
-        "yaw": 0.88,
-        "dist": 38
-      },
-      {
-        "id": "kankar_bluff",
-        "label": "Kankar Plateau Rim",
-        "x": -44,
-        "z": -16,
-        "yaw": 0.52,
-        "dist": 42
-      },
-      {
-        "id": "sandspit_ford",
-        "label": "Confluence Sandspit",
-        "x": 22,
-        "z": 8,
-        "yaw": 1.12,
-        "dist": 44
-      }
-    ],
-    "overrides": {
-      "sangamConfluence": true,
-      "waterOverride": {
-        "mode": "confluence_sangam",
-        "shoalCol": "#89c0c2",
-        "deepCol": "#14495e",
-        "secondaryDeepCol": "#8a987c"
-      }
-    }
+    "seed": 1112983
   },
   {
     "order": 34,
@@ -5903,64 +4156,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 36,
     "placeSlug": "calika",
-    "placeName": "Cālikā",
-    "modernName": "Unidentified; tentatively placed near the Ganges/Kosambi region, Uttar Pradesh",
-    "category": "town_village",
-    "polity": "",
-    "lat": 25.6905,
-    "lng": 81.8808,
-    "suttaCount": 2,
     "age": 47,
     "vassa": 13,
     "title": "13th Vassa on Mount Cāliya (Cālikā)",
     "summary": "Spent the 13th Vassa at Cālikā Mountain; during a stay here Venerable Meghiya struggled with unwholesome thoughts in a nearby mango grove (Ud 4.1, AN 9.3).",
-    "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 289538,
-    "river": {
-      "slug": "ganga",
-      "paliName": "Gaṅgā",
-      "englishName": "Ganges River",
-      "distanceKm": 19.7,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.73
-    },
-    "zones": [
-      {
-        "id": "bluff_rim",
-        "label": "Cālikā Bluff Rim",
-        "x": -12,
-        "z": -6,
-        "yaw": 0.66,
-        "dist": 40
-      },
-      {
-        "id": "ravine_cut",
-        "label": "Kankar Ravine & Ledges",
-        "x": -38,
-        "z": 20,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "river_ghat",
-        "label": "Entrenched River Ghat",
-        "x": 18,
-        "z": 6,
-        "yaw": 1.02,
-        "dist": 44
-      },
-      {
-        "id": "park_savanna",
-        "label": "Deer-Park Savanna",
-        "x": -34,
-        "z": -28,
-        "yaw": 0.54,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 289538
   },
   {
     "order": 35,
@@ -5968,64 +4169,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 164,
     "placeSlug": "savatthi",
-    "placeName": "Sāvatthī",
-    "modernName": "Saheth-Maheth (Shravasti), Shravasti District, Uttar Pradesh, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 27.5094,
-    "lng": 82.0403,
-    "suttaCount": 1257,
     "age": 48,
     "vassa": 14,
     "title": "14th Vassa at Jetavana, Sāvatthī",
     "summary": "Spent the 14th Vassa at Jetavana; tradition links this year to Rāhula receiving higher ordination and attaining arahantship (MN 147).",
-    "archetypeId": "kosala_monastery_park",
-    "seed": 1303301,
-    "river": {
-      "slug": "aciravati",
-      "paliName": "Aciravatī",
-      "englishName": "Rapti River (West Rapti)",
-      "distanceKm": 0.8,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.006
-    },
-    "zones": [
-      {
-        "id": "jetavana",
-        "label": "Jetavana Grove & Tank",
-        "x": -49,
-        "z": -14,
-        "yaw": 0.62,
-        "dist": 34
-      },
-      {
-        "id": "savatthi",
-        "label": "Sāvatthī Crossroad",
-        "x": -4,
-        "z": -24,
-        "yaw": 0.46,
-        "dist": 38
-      },
-      {
-        "id": "riverbank",
-        "label": "Aciravatī Banyan Ghat",
-        "x": 49,
-        "z": 13,
-        "yaw": 1.15,
-        "dist": 38
-      },
-      {
-        "id": "andhavana",
-        "label": "Andhavana Deep Sāla",
-        "x": -34,
-        "z": 44,
-        "yaw": 0.58,
-        "dist": 36
-      }
-    ],
-    "overrides": {}
+    "seed": 1303301
   },
   {
     "order": 36,
@@ -6033,57 +4182,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 82,
     "placeSlug": "kapilavatthu",
-    "placeName": "Kapilavatthu",
-    "modernName": "Tilaurakot, Kapilvastu District, Nepal (rival ID: Piprahwa, Siddharthnagar, UP, India at 27.4430N, 83.1262E)",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 27.5764,
-    "lng": 83.0547,
-    "suttaCount": 41,
     "age": 49,
     "vassa": 15,
     "title": "15th Vassa at Nigrodhārāma, Kapilavatthu",
     "summary": "Returned to his native Sakyan homeland for the 15th Vassa (also associated in canonical texts with MN 18 Madhupiṇḍika, MN 53 Sekha, and DN 20 Mahāsamaya).",
-    "archetypeId": "terai_sal_foothills",
-    "seed": 654074,
-    "river": null,
-    "zones": [
-      {
-        "id": "maya_tank",
-        "label": "Kapilavatthu Tank & Ghat",
-        "x": -34,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 38
-      },
-      {
-        "id": "sala_grove",
-        "label": "Blossoming Sāla Grove",
-        "x": -8,
-        "z": 14,
-        "yaw": 0.52,
-        "dist": 36
-      },
-      {
-        "id": "rohini_stream",
-        "label": "Pebble Stream & Kans",
-        "x": 28,
-        "z": -8,
-        "yaw": 1.02,
-        "dist": 40
-      },
-      {
-        "id": "terai_horizon",
-        "label": "Himalayan Foothills View",
-        "x": -4,
-        "z": -28,
-        "yaw": 0.14,
-        "dist": 44
-      }
-    ],
-    "overrides": {}
+    "seed": 654074
   },
   {
     "order": 37,
@@ -6091,69 +4195,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 5,
     "placeSlug": "alavi",
-    "placeName": "Āḷavī",
-    "modernName": "Uncertain; SuttaCentral places it near Azamgarh/Ghazipur, UP (rival ID: Newal, Unnao at 26.88N, 80.22E)",
-    "category": "town_village",
-    "polity": "",
-    "lat": 26.0617,
-    "lng": 83.3807,
-    "suttaCount": 17,
     "age": 50,
     "vassa": 16,
     "title": "16th Vassa at Āḷavī",
     "summary": "Spent the 16th Vassa at Āḷavī, taming the yakkha Āḷavaka (Snp 1.10 / SN 10.12) and teaching Hatthaka of Āḷavī at the Aggāḷava Shrine.",
-    "archetypeId": "kosala_monastery_park",
-    "seed": 44442,
-    "river": {
-      "slug": "sarabhu",
-      "paliName": "Sarabhū",
-      "englishName": "Ghaghara / Sarayu River",
-      "distanceKm": 23.7,
-      "riverSideX": 1,
-      "riverAzimuthRad": 0.968
-    },
-    "zones": [
-      {
-        "id": "jetavana",
-        "label": "Jetavana Grove & Tank",
-        "x": -49,
-        "z": -14,
-        "yaw": 0.62,
-        "dist": 34
-      },
-      {
-        "id": "savatthi",
-        "label": "Sāvatthī Crossroad",
-        "x": -4,
-        "z": -24,
-        "yaw": 0.46,
-        "dist": 38
-      },
-      {
-        "id": "riverbank",
-        "label": "Aciravatī Banyan Ghat",
-        "x": 49,
-        "z": 13,
-        "yaw": 1.15,
-        "dist": 38
-      },
-      {
-        "id": "andhavana",
-        "label": "Andhavana Deep Sāla",
-        "x": -34,
-        "z": 44,
-        "yaw": 0.58,
-        "dist": 36
-      }
-    ],
-    "overrides": {
-      "speciesBoost": {
-        "simsapa": 0.36,
-        "sala": 0.24
-      }
-    }
+    "seed": 44442
   },
   {
     "order": 38,
@@ -6161,63 +4208,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 147,
     "placeSlug": "rajagaha",
-    "placeName": "Rājagaha",
-    "modernName": "Rajgir, Nalanda District, Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 25.0178,
-    "lng": 85.4186,
-    "suttaCount": 185,
     "age": 51,
     "vassa": 17,
     "title": "17th Vassa at Rājagaha",
     "summary": "Spent the 17th Vassa at Rājagaha.",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 1169071,
-    "river": null,
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "vulturePeakPath": true,
-      "speciesBoost": {
-        "bamboo": 0.28,
-        "palasa": 0.2
-      }
-    }
+    "seed": 1169071
   },
   {
     "order": 39,
@@ -6225,64 +4221,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 36,
     "placeSlug": "calika",
-    "placeName": "Cālikā",
-    "modernName": "Unidentified; tentatively placed near the Ganges/Kosambi region, Uttar Pradesh",
-    "category": "town_village",
-    "polity": "",
-    "lat": 25.6905,
-    "lng": 81.8808,
-    "suttaCount": 2,
     "age": 52,
     "vassa": 18,
     "title": "18th & 19th Vassas on Mount Cāliya",
     "summary": "Returned to Mount Cāliya (Cālikā) for two consecutive rains retreats.",
-    "archetypeId": "middle_ganga_kankar_bluff",
-    "seed": 290193,
-    "river": {
-      "slug": "ganga",
-      "paliName": "Gaṅgā",
-      "englishName": "Ganges River",
-      "distanceKm": 19.7,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.73
-    },
-    "zones": [
-      {
-        "id": "bluff_rim",
-        "label": "Cālikā Bluff Rim",
-        "x": -12,
-        "z": -6,
-        "yaw": 0.66,
-        "dist": 40
-      },
-      {
-        "id": "ravine_cut",
-        "label": "Kankar Ravine & Ledges",
-        "x": -38,
-        "z": 20,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "river_ghat",
-        "label": "Entrenched River Ghat",
-        "x": 18,
-        "z": 6,
-        "yaw": 1.02,
-        "dist": 44
-      },
-      {
-        "id": "park_savanna",
-        "label": "Deer-Park Savanna",
-        "x": -34,
-        "z": -28,
-        "yaw": 0.54,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 290193
   },
   {
     "order": 40,
@@ -6290,63 +4234,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "wandering_ministry",
     "phaseTitle": "The Wandering Ministry (Vassas 5–20)",
     "phaseColor": "#c2410c",
-    "placeId": 147,
     "placeSlug": "rajagaha",
-    "placeName": "Rājagaha",
-    "modernName": "Rajgir, Nalanda District, Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 25.0178,
-    "lng": 85.4186,
-    "suttaCount": 185,
     "age": 54,
     "vassa": 20,
     "title": "20th Vassa at Rājagaha (End of Nomadic Phase)",
     "summary": "Final rains retreat of the 20-year wandering period. Tradition places Venerable Ānanda's permanent appointment as the Buddha's attendant at year 20.",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 1169333,
-    "river": null,
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "vulturePeakPath": true,
-      "speciesBoost": {
-        "bamboo": 0.28,
-        "palasa": 0.2
-      }
-    }
+    "seed": 1169333
   },
   {
     "order": 41,
@@ -6354,64 +4247,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 164,
     "placeSlug": "savatthi",
-    "placeName": "Sāvatthī",
-    "modernName": "Saheth-Maheth (Shravasti), Shravasti District, Uttar Pradesh, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 27.5094,
-    "lng": 82.0403,
-    "suttaCount": 1257,
     "age": 55,
     "vassa": 21,
     "title": "Sāvatthī: Jetavana & Pubbārāma (24 Rains Retreats)",
     "summary": "Anchored at Jetavana (Anāthapiṇḍika’s monastery) and Pubbārāma (Eastern Monastery, built by Visākhā Migāramātā) for Vassas 21–44 (divided between the two; commentarial totals: 19 rains at Jetavana and 6 at Pubbārāma, counting the 14th). 956 discourse settings in the Nikāyas and 299 Vinaya passages are set here (plus 2 biographical mentions)—including MN 26, MN 86 (Aṅgulimāla), MN 118 (Ānāpānasati), and Snp 2.4 (Maṅgala). Dry-season tour order below is thematic/regional, not strictly chronological.",
-    "archetypeId": "kosala_monastery_park",
-    "seed": 1304087,
-    "river": {
-      "slug": "aciravati",
-      "paliName": "Aciravatī",
-      "englishName": "Rapti River (West Rapti)",
-      "distanceKm": 0.8,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.006
-    },
-    "zones": [
-      {
-        "id": "jetavana",
-        "label": "Jetavana Grove & Tank",
-        "x": -49,
-        "z": -14,
-        "yaw": 0.62,
-        "dist": 34
-      },
-      {
-        "id": "savatthi",
-        "label": "Sāvatthī Crossroad",
-        "x": -4,
-        "z": -24,
-        "yaw": 0.46,
-        "dist": 38
-      },
-      {
-        "id": "riverbank",
-        "label": "Aciravatī Banyan Ghat",
-        "x": 49,
-        "z": 13,
-        "yaw": 1.15,
-        "dist": 38
-      },
-      {
-        "id": "andhavana",
-        "label": "Andhavana Deep Sāla",
-        "x": -34,
-        "z": 44,
-        "yaw": 0.58,
-        "dist": 36
-      }
-    ],
-    "overrides": {}
+    "seed": 1304087
   },
   {
     "order": 42,
@@ -6419,57 +4260,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 63,
     "placeSlug": "icchanangala",
-    "placeName": "Icchānaṅgala",
-    "modernName": "",
-    "category": "town_village",
-    "polity": "",
-    "lat": 27.63,
-    "lng": 82.7065,
-    "suttaCount": 7,
     "age": null,
     "vassa": null,
     "title": "Touring Kosalan Brahmin Villages (Icchānaṅgala, Sālā, Ukkaṭṭhā, Setavyā)",
     "summary": "Repeated dry-season walking tours across Kosala's brahmin villages: Icchānaṅgala (DN 3, MN 98, SN 54.11), Manasākaṭa (DN 13), Sālā (MN 41, MN 60), Opāsāda (MN 95), Nagaravinda (MN 150), and Ukkaṭṭhā/Setavyā (MN 1, MN 49).",
-    "archetypeId": "terai_sal_foothills",
-    "seed": 504399,
-    "river": null,
-    "zones": [
-      {
-        "id": "maya_tank",
-        "label": "Icchānaṅgala Tank & Ghat",
-        "x": -34,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 38
-      },
-      {
-        "id": "sala_grove",
-        "label": "Blossoming Sāla Grove",
-        "x": -8,
-        "z": 14,
-        "yaw": 0.52,
-        "dist": 36
-      },
-      {
-        "id": "rohini_stream",
-        "label": "Pebble Stream & Kans",
-        "x": 28,
-        "z": -8,
-        "yaw": 1.02,
-        "dist": 40
-      },
-      {
-        "id": "terai_horizon",
-        "label": "Himalayan Foothills View",
-        "x": -4,
-        "z": -28,
-        "yaw": 0.14,
-        "dist": 44
-      }
-    ],
-    "overrides": {}
+    "seed": 504399
   },
   {
     "order": 43,
@@ -6477,64 +4273,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 86,
     "placeSlug": "kesaputta",
-    "placeName": "Kesaputta",
-    "modernName": "Tentatively Kesariya, East Champaran, Bihar (or Sultanpur region in Kosala, UP)",
-    "category": "town_village",
-    "polity": "Kālāma (Kosala)",
-    "lat": 26.3342,
-    "lng": 84.8548,
-    "suttaCount": 1,
     "age": null,
     "vassa": null,
     "title": "Teaching the Kālāmas at Kesaputta (Kesamutta)",
     "summary": "Arriving at Kesaputta on a walking tour in Kosala, the Buddha delivered the Kālāma Sutta on investigating teachings through direct moral and experiential testing rather than blind tradition (AN 3.65).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 686667,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 6.8,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.587
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Kesaputta Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {}
+    "seed": 686667
   },
   {
     "order": 44,
@@ -6542,57 +4286,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 79,
     "placeSlug": "kammasadhamma",
-    "placeName": "Kammāsadhamma",
-    "modernName": "Unidentified town in Kuru (Meerut / Delhi / Sonipat region, India)",
-    "category": "town_village",
-    "polity": "",
-    "lat": 28.9845,
-    "lng": 77.7064,
-    "suttaCount": 8,
     "age": null,
     "vassa": null,
     "title": "The Great Discourses in Kuru (Kammāsadhamma)",
     "summary": "Far northwest tour to Kuru country where the Buddha delivered the Mahāsatipaṭṭhāna Sutta (DN 22 / MN 10) and Mahānidāna Sutta (DN 15) (the commentary explains that the Kuru people were ready for deep teachings).",
-    "archetypeId": "western_doab_arid_scrub",
-    "seed": 631365,
-    "river": null,
-    "zones": [
-      {
-        "id": "nimba_crossroad",
-        "label": "Kammāsadhamma Nimba Shade",
-        "x": -10,
-        "z": -8,
-        "yaw": 0.56,
-        "dist": 38
-      },
-      {
-        "id": "bhur_ridge",
-        "label": "Bhur Sand Ridge",
-        "x": 28,
-        "z": -16,
-        "yaw": 0.88,
-        "dist": 42
-      },
-      {
-        "id": "khera_mound",
-        "label": "Ancient Khera Mound",
-        "x": -40,
-        "z": 18,
-        "yaw": 0.48,
-        "dist": 40
-      },
-      {
-        "id": "dry_nullah",
-        "label": "Dry Pebble Nullah",
-        "x": 16,
-        "z": 28,
-        "yaw": 1.02,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 631365
   },
   {
     "order": 45,
@@ -6600,57 +4299,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 116,
     "placeSlug": "mithila",
-    "placeName": "Mithilā",
-    "modernName": "Janakpur, Nepal (or Baliraigarh/Darbhanga, Bihar, India)",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 26.7122,
-    "lng": 85.9217,
-    "suttaCount": 2,
     "age": null,
     "vassa": null,
     "title": "Mithilā & Videha: Makhādeva's Mango Grove",
     "summary": "Wandering through Videha, stayed in King Makhādeva's Mango Grove near Mithilā (MN 83) and converted the venerable 120-year-old brahmin scholar Brahmāyu (MN 91).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 924499,
-    "river": null,
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Mithilā Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {}
+    "seed": 924499
   },
   {
     "order": 46,
@@ -6658,70 +4312,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 37,
     "placeSlug": "campa",
-    "placeName": "Campā",
-    "modernName": "Champanagar (near Bhagalpur), Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 25.2498,
-    "lng": 87.005,
-    "suttaCount": 9,
     "age": null,
     "vassa": null,
     "title": "Eastern Circuit: Campā, Āpaṇa, and Kajaṅgalā",
     "summary": "Visited Campā on Gaggarā Lotus Pond in Aṅga (DN 4, DN 34, Vinaya Kd 9), Assapura (MN 39–40), Āpaṇa in Aṅguttarāpa (MN 54, MN 66, MN 92), and Kajaṅgalā near the eastern edge of Majjhimadesa (MN 152, AN 10.28).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 299029,
-    "river": {
-      "slug": "ganga",
-      "paliName": "Gaṅgā",
-      "englishName": "Ganges River",
-      "distanceKm": 3.3,
-      "riverSideX": -1,
-      "riverAzimuthRad": 1.052
-    },
-    "zones": [
-      {
-        "id": "gaggara_lake",
-        "label": "Gaggarā Lotus Lake",
-        "x": -28,
-        "z": -4,
-        "yaw": 0.64,
-        "dist": 40
-      },
-      {
-        "id": "campaka_grove",
-        "label": "Campaka Blossom Grove",
-        "x": -48,
-        "z": 18,
-        "yaw": 0.52,
-        "dist": 36
-      },
-      {
-        "id": "ganga_diara",
-        "label": "Gaṅgā Diara Levee",
-        "x": 14,
-        "z": -6,
-        "yaw": 0.96,
-        "dist": 48
-      },
-      {
-        "id": "ferry_ghat",
-        "label": "Riverbank Ferry Ghat",
-        "x": 22,
-        "z": 24,
-        "yaw": 1.1,
-        "dist": 42
-      }
-    ],
-    "overrides": {
-      "gaggaraCampakaLake": true,
-      "speciesBoost": {
-        "campaka": 0.36,
-        "mango": 0.18
-      }
-    }
+    "seed": 299029
   },
   {
     "order": 47,
@@ -6729,63 +4325,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 147,
     "placeSlug": "rajagaha",
-    "placeName": "Rājagaha",
-    "modernName": "Rajgir, Nalanda District, Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 25.0178,
-    "lng": 85.4186,
-    "suttaCount": 185,
     "age": 72,
     "vassa": null,
     "title": "Devadatta's Schism & King Ajātasattu's Visit in Rājagaha",
     "summary": "In the Buddha’s old age (after Ajātasattu deposed Bimbisāra ~8 years before the Parinibbāna, commentary), Devadatta attempted to split the Saṅgha and harm the Buddha on Vulture’s Peak (Vinaya Kd 17); later, Jīvaka brought King Ajātasattu to Jīvaka’s Mango Grove to hear the Sāmaññaphala Sutta (DN 2). Also at Pāsāṇaka Shrine, the Buddha answered Bāvarī’s 16 students (Snp 5; undated in the Canon).",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 1170250,
-    "river": null,
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "vulturePeakPath": true,
-      "speciesBoost": {
-        "bamboo": 0.28,
-        "palasa": 0.2
-      }
-    }
+    "seed": 1170250
   },
   {
     "order": 48,
@@ -6793,57 +4338,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "savatthi_years",
     "phaseTitle": "The Settled Sāvatthī Years & Dry-Season Tours",
     "phaseColor": "#9b1c31",
-    "placeId": 113,
     "placeSlug": "medalumpa",
-    "placeName": "Medāḷupa",
-    "modernName": "",
-    "category": "town_village",
-    "polity": "",
-    "lat": 27.6264,
-    "lng": 83.2338,
-    "suttaCount": 1,
     "age": 79,
     "vassa": null,
     "title": "King Pasenadi’s Last Visit at Medāḷupa (v.l. Medaḷumpa, Sakya)",
     "summary": "Staying in the Sakyan town of Medāḷupa (v.l. Medaḷumpa), the 80-year-old Buddha received the 80-year-old King Pasenadi of Kosala, who delivered his moving tribute in MN 89 (‘Both the Blessed One and I are eighty’). While Pasenadi was inside, his general Dīgha Kārāyana staged a coup for Viḍūḍabha (commentary).",
-    "archetypeId": "terai_sal_foothills",
-    "seed": 901135,
-    "river": null,
-    "zones": [
-      {
-        "id": "maya_tank",
-        "label": "Medāḷupa Tank & Ghat",
-        "x": -34,
-        "z": -6,
-        "yaw": 0.62,
-        "dist": 38
-      },
-      {
-        "id": "sala_grove",
-        "label": "Blossoming Sāla Grove",
-        "x": -8,
-        "z": 14,
-        "yaw": 0.52,
-        "dist": 36
-      },
-      {
-        "id": "rohini_stream",
-        "label": "Pebble Stream & Kans",
-        "x": 28,
-        "z": -8,
-        "yaw": 1.02,
-        "dist": 40
-      },
-      {
-        "id": "terai_horizon",
-        "label": "Himalayan Foothills View",
-        "x": -4,
-        "z": -28,
-        "yaw": 0.14,
-        "dist": 44
-      }
-    ],
-    "overrides": {}
+    "seed": 901135
   },
   {
     "order": 49,
@@ -6851,63 +4351,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 147,
     "placeSlug": "rajagaha",
-    "placeName": "Rājagaha",
-    "modernName": "Rajgir, Nalanda District, Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 25.0178,
-    "lng": 85.4186,
-    "suttaCount": 185,
     "age": 79,
     "vassa": null,
     "title": "Departure from Vulture's Peak, Rājagaha",
     "summary": "King Ajātasattu sent minister Vassakāra to consult the Buddha about invading the Vajjis; the Buddha taught the seven principles preventing decline for both the Vajjis and the Saṅgha (DN 16).",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 1170512,
-    "river": null,
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "vulturePeakPath": true,
-      "speciesBoost": {
-        "bamboo": 0.28,
-        "palasa": 0.2
-      }
-    }
+    "seed": 1170512
   },
   {
     "order": 50,
@@ -6915,57 +4364,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 9,
     "placeSlug": "ambalatthika",
-    "placeName": "Ambalaṭṭhikā",
-    "modernName": "",
-    "category": "monastery_or_feature",
-    "polity": "",
-    "lat": 25.0831,
-    "lng": 85.4281,
-    "suttaCount": 0,
     "age": 79,
     "vassa": null,
     "title": "Ambalaṭṭhikā Royal Rest-House",
     "summary": "Walking north from Rājagaha, stayed at Ambalaṭṭhikā and discoursed extensively on ethics, immersion, and wisdom (DN 16; earlier also DN 1 Brahmajāla. Note: the commentary says the Ambalaṭṭhikā of MN 61 was a building at the edge of the Bamboo Grove near Rājagaha, not this royal rest-house on the Nāḷandā road).",
-    "archetypeId": "magadha_quartzite_hills",
-    "seed": 77821,
-    "river": null,
-    "zones": [
-      {
-        "id": "vulture_crag",
-        "label": "Quartzite Crag Path",
-        "x": -14,
-        "z": -8,
-        "yaw": 0.62,
-        "dist": 42
-      },
-      {
-        "id": "hot_spring",
-        "label": "Tapodā Hot Spring Gorge",
-        "x": -42,
-        "z": 14,
-        "yaw": 0.72,
-        "dist": 38
-      },
-      {
-        "id": "veluvana",
-        "label": "Bamboo & Palāsa Basin",
-        "x": 22,
-        "z": 12,
-        "yaw": 0.94,
-        "dist": 40
-      },
-      {
-        "id": "cave_terrace",
-        "label": "Rock-Shelter Cave Slope",
-        "x": -8,
-        "z": 36,
-        "yaw": 0.44,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 77821
   },
   {
     "order": 51,
@@ -6973,62 +4377,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 123,
     "placeSlug": "nalanda",
-    "placeName": "Nāḷandā",
-    "modernName": "Bargaon (Nalanda), Nalanda District, Bihar, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 25.1357,
-    "lng": 85.4438,
-    "suttaCount": 10,
     "age": 79,
     "vassa": null,
     "title": "Nāḷandā (Pāvārika's Mango Grove): Sāriputta's Lion's Roar",
     "summary": "Stayed at Pāvārika's Mango Grove in Nāḷandā; Venerable Sāriputta uttered his lion's roar of confidence in the Buddha's unsurpassed awakening (DN 16, DN 28, SN 47.12).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 980718,
-    "river": null,
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Nāḷandā Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {
-      "speciesBoost": {
-        "mango": 0.42,
-        "palmyra": 0.16
-      }
-    }
+    "seed": 980718
   },
   {
     "order": 52,
@@ -7036,64 +4390,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 136,
     "placeSlug": "pataligama",
-    "placeName": "Pāṭaligāma",
-    "modernName": "Patna (Kumrahar / Agam Kuan), Bihar, India",
-    "category": "town_village",
-    "polity": "",
-    "lat": 25.5996,
-    "lng": 85.1844,
-    "suttaCount": 7,
     "age": 79,
     "vassa": null,
     "title": "Pāṭaligāma: Prophecy of Pāṭaliputta & Crossing the Ganges",
     "summary": "Taught the layfolk in the guest hall (Ud 8.6), saw Magadhan ministers Sunīdha and Vassakāra fortifying Pāṭaligāma, prophesied its future greatness as Pāṭaliputta and three perils (fire, water, internal division), and left by the Gotama Gate and crossed the Ganges at the Gotama Ford (DN 16).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 1083796,
-    "river": {
-      "slug": "ganga",
-      "paliName": "Gaṅgā",
-      "englishName": "Ganges River",
-      "distanceKm": 4.2,
-      "riverSideX": -1,
-      "riverAzimuthRad": 1.28
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Pāṭaligāma Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {}
+    "seed": 1083796
   },
   {
     "order": 53,
@@ -7101,64 +4403,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 93,
     "placeSlug": "kotigama",
-    "placeName": "Koṭigāma",
-    "modernName": "",
-    "category": "town_village",
-    "polity": "",
-    "lat": 25.6555,
-    "lng": 85.2031,
-    "suttaCount": 1,
     "age": 79,
     "vassa": null,
     "title": "Koṭigāma on the North Bank of the Ganges",
     "summary": "Arrived at Koṭigāma in Vajjian territory and taught the Four Noble Truths (DN 16, SN 56.21).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 743410,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 2.4,
-      "riverSideX": -1,
-      "riverAzimuthRad": -0.15
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Koṭigāma Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {}
+    "seed": 743410
   },
   {
     "order": 54,
@@ -7166,64 +4416,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 118,
     "placeSlug": "nadika",
-    "placeName": "Nādikā",
-    "modernName": "",
-    "category": "town_village",
-    "polity": "",
-    "lat": 25.743,
-    "lng": 85.2567,
-    "suttaCount": 13,
     "age": 79,
     "vassa": null,
     "title": "Nādikā (Ñātika): The Mirror of the Dhamma",
     "summary": "Stayed at the Brick House in Ñātika; Ānanda asked about the rebirth destinations of deceased disciples, and the Buddha taught the Mirror of the Dhamma (DN 16, SN 55.8).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 941516,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 6.8,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.111
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Nādikā Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {}
+    "seed": 941516
   },
   {
     "order": 55,
@@ -7231,69 +4429,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 203,
     "placeSlug": "vesali",
-    "placeName": "Vesālī",
-    "modernName": "Basarh (Vaishali), Vaishali District, Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 26.0139,
-    "lng": 85.1083,
-    "suttaCount": 65,
     "age": 79,
     "vassa": null,
     "title": "Vesālī: Ambapālī's Meal & Gift of Mango Grove",
     "summary": "Stayed in Ambapālī's Mango Grove; accepted Ambapālī's meal invitation ahead of the Licchavi princes, and received her mango grove as a gift for the Saṅgha (DN 16).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 1614762,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 7.2,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.674
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Vesālī Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {
-      "speciesBoost": {
-        "mango": 0.42,
-        "palmyra": 0.16
-      }
-    }
+    "seed": 1614762
   },
   {
     "order": 56,
@@ -7301,64 +4442,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 30,
     "placeSlug": "beluva",
-    "placeName": "Beluva",
-    "modernName": "Village immediately south of Vaishali, Vaishali District, Bihar, India",
-    "category": "town_village",
-    "polity": "Vajjī",
-    "lat": 25.955,
-    "lng": 85.125,
-    "suttaCount": 3,
     "age": 79,
     "vassa": 45,
     "title": "Beluva: 45th Rains Retreat & Grave Illness",
     "summary": "Entered his final rains retreat at the small village of Beluva near Vesālī; endured severe, near-fatal pain and quelled it through energy and mindfulness; told Ānanda he had no 'closed fist of a teacher' and urged the monks to live with themselves and the Dhamma as their island and refuge (DN 16, SN 47.9).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 244906,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 4.7,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.715
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Beluva Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {}
+    "seed": 244906
   },
   {
     "order": 57,
@@ -7366,64 +4455,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 187,
     "placeSlug": "ukkacela",
-    "placeName": "Ukkacelā",
-    "modernName": "",
-    "category": "town_village",
-    "polity": "",
-    "lat": 25.7232,
-    "lng": 85.0397,
-    "suttaCount": 3,
     "age": 79,
     "vassa": null,
     "title": "Ukkacelā: After the Passing of Sāriputta and Mahāmoggallāna",
     "summary": "Following Sāriputta’s final nibbāna in Magadha (Nālaka, SN 47.13) and Mahāmoggallāna’s passing (traditionally Kāḷasilā), the Buddha stayed at Ukkacelā on the Ganges in the Vajjian country and remarked how empty the assembly seemed without them (SN 47.14). Note: the suttas do not date these events to the final year or place them between Beluva and the Cāpāla Shrine (DN 16 has no such stop, and SN 47.13 has the Buddha at Sāvatthī when news of Sāriputta arrived).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 1488320,
-    "river": {
-      "slug": "ganga",
-      "paliName": "Gaṅgā",
-      "englishName": "Ganges River",
-      "distanceKm": 2.0,
-      "riverSideX": 1,
-      "riverAzimuthRad": 1.401
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Ukkacelā Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {}
+    "seed": 1488320
   },
   {
     "order": 58,
@@ -7431,69 +4468,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 203,
     "placeSlug": "vesali",
-    "placeName": "Vesālī",
-    "modernName": "Basarh (Vaishali), Vaishali District, Bihar, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 26.0139,
-    "lng": 85.1083,
-    "suttaCount": 65,
     "age": 80,
     "vassa": null,
     "title": "Cāpāla Shrine & Last Look at Vesālī",
     "summary": "At Cāpāla Shrine, after Ānanda failed to grasp the hint, the Buddha relinquished his life-force (āyusaṅkhāra) three months ahead of his passing; assembled the monks at Kūṭāgārasālā to entrust the 37 Aids to Awakening; on departing, turned his whole body like an elephant for a final look at Vesālī (DN 16).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 1615155,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 7.2,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.674
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Vesālī Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {
-      "speciesBoost": {
-        "mango": 0.42,
-        "palmyra": 0.16
-      }
-    }
+    "seed": 1615155
   },
   {
     "order": 59,
@@ -7501,64 +4481,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 33,
     "placeSlug": "bhandagama",
-    "placeName": "Bhaṇḍagāma",
-    "modernName": "",
-    "category": "town_village",
-    "polity": "",
-    "lat": 26.1141,
-    "lng": 85.0047,
-    "suttaCount": 1,
     "age": 80,
     "vassa": null,
     "title": "Bhaṇḍagāma: Four Things Ending Transmigration",
     "summary": "Taught that failure to penetrate noble virtue, immersion, wisdom, and liberation has caused long wandering in saṁsāra (DN 16, AN 4.1).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 269056,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 4.1,
-      "riverSideX": -1,
-      "riverAzimuthRad": 0.793
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Bhaṇḍagāma Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {}
+    "seed": 269056
   },
   {
     "order": 60,
@@ -7566,64 +4494,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 62,
     "placeSlug": "hatthigamaka",
-    "placeName": "Hatthigāmaka",
-    "modernName": "",
-    "category": "town_village",
-    "polity": "",
-    "lat": 26.3734,
-    "lng": 84.7952,
-    "suttaCount": 3,
     "age": 80,
     "vassa": null,
     "title": "Hatthigāma, Ambagāma & Jambugāma",
     "summary": "Proceeded northwest through the Vajjian villages of Hatthigāma, Ambagāma, and Jambugāma, teaching ethics, immersion, and wisdom at each stop (DN 16).",
-    "archetypeId": "gangetic_diara_confluence",
-    "seed": 498838,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 9.4,
-      "riverSideX": 1,
-      "riverAzimuthRad": 0.587
-    },
-    "zones": [
-      {
-        "id": "orchard_park",
-        "label": "Hatthigāmaka Mango Orchard",
-        "x": -36,
-        "z": -6,
-        "yaw": 0.58,
-        "dist": 38
-      },
-      {
-        "id": "chaur_lake",
-        "label": "Chaur Oxbow Marsh",
-        "x": -44,
-        "z": 22,
-        "yaw": 0.68,
-        "dist": 40
-      },
-      {
-        "id": "diara_levee",
-        "label": "Diara Mega-River Levee",
-        "x": 10,
-        "z": -2,
-        "yaw": 1.04,
-        "dist": 48
-      },
-      {
-        "id": "cetiya_ghat",
-        "label": "Cetiya & Ferry Ghat",
-        "x": 12,
-        "z": 28,
-        "yaw": 0.9,
-        "dist": 40
-      }
-    ],
-    "overrides": {}
+    "seed": 498838
   },
   {
     "order": 61,
@@ -7631,64 +4507,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 35,
     "placeSlug": "bhoganagara",
-    "placeName": "Bhoganagara",
-    "modernName": "",
-    "category": "town_village",
-    "polity": "",
-    "lat": 26.5732,
-    "lng": 84.2988,
-    "suttaCount": 1,
     "age": 80,
     "vassa": null,
     "title": "Bhoganagara: The Four Great References",
     "summary": "Staying at the Ānanda Shrine in Bhoganagara, the Buddha laid down the Four Great References (Mahāpadesa) for authenticating future teachings against Sutta and Vinaya (DN 16, AN 4.180).",
-    "archetypeId": "malla_sal_river_ford",
-    "seed": 285156,
-    "river": {
-      "slug": "gandaki",
-      "paliName": "Gaṇḍakī (Mahī)",
-      "englishName": "Gandak River",
-      "distanceKm": 12.8,
-      "riverSideX": 1,
-      "riverAzimuthRad": 0.154
-    },
-    "zones": [
-      {
-        "id": "sala_grove",
-        "label": "Bhoganagara Sāla Grove",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.56,
-        "dist": 36
-      },
-      {
-        "id": "pebble_ford",
-        "label": "Clear Pebble Ford",
-        "x": 24,
-        "z": 2,
-        "yaw": 1.04,
-        "dist": 38
-      },
-      {
-        "id": "cetiya_clearing",
-        "label": "Sacred Shrine Terrace",
-        "x": -38,
-        "z": 24,
-        "yaw": 0.48,
-        "dist": 38
-      },
-      {
-        "id": "lotus_marsh",
-        "label": "Lotus & Cattail Marsh",
-        "x": -44,
-        "z": -24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 285156
   },
   {
     "order": 62,
@@ -7696,62 +4520,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 138,
     "placeSlug": "pava",
-    "placeName": "Pāvā",
-    "modernName": "Sathiyaon-Fazilnagar, Kushinagar District, Uttar Pradesh, India (rival ID: Padrauna at 26.90N, 83.98E)",
-    "category": "town_village",
-    "polity": "",
-    "lat": 26.6838,
-    "lng": 84.0549,
-    "suttaCount": 5,
     "age": 80,
     "vassa": null,
     "title": "Pāvā: Cunda the Smith's Last Meal",
     "summary": "Stayed in Cunda the smith's mango grove at Pāvā; ate sūkaramaddava offered by Cunda, contracted severe dysentery, and instructed Ānanda to assure Cunda of the supreme merit of the final meal (DN 16, Ud 8.5).",
-    "archetypeId": "malla_sal_river_ford",
-    "seed": 1100944,
-    "river": null,
-    "zones": [
-      {
-        "id": "sala_grove",
-        "label": "Pāvā Sāla Grove",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.56,
-        "dist": 36
-      },
-      {
-        "id": "pebble_ford",
-        "label": "Clear Pebble Ford",
-        "x": 24,
-        "z": 2,
-        "yaw": 1.04,
-        "dist": 38
-      },
-      {
-        "id": "cetiya_clearing",
-        "label": "Sacred Shrine Terrace",
-        "x": -38,
-        "z": 24,
-        "yaw": 0.48,
-        "dist": 38
-      },
-      {
-        "id": "lotus_marsh",
-        "label": "Lotus & Cattail Marsh",
-        "x": -44,
-        "z": -24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "speciesBoost": {
-        "mango": 0.42,
-        "sala": 0.22
-      }
-    }
+    "seed": 1100944
   },
   {
     "order": 63,
@@ -7759,57 +4533,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 76,
     "placeSlug": "kakuttha_river",
-    "placeName": "Kakutthānadī",
-    "modernName": "Khanua / Barhi Nadi between Fazilnagar and Kushinagar, UP, India",
-    "category": "natural_feature",
-    "polity": "Malla",
-    "lat": 26.71,
-    "lng": 83.96,
-    "suttaCount": 0,
     "age": 80,
     "vassa": null,
     "title": "Kakutthā River & Pukkusa's Golden Robes",
     "summary": "Exhausted on the road from Pāvā to Kusinārā, drank water Ānanda brought from a small stream, received a pair of burnished gold robes from Pukkusa the Malla (which paled against the radiance of the Buddha’s skin), then bathed in the Kakutthā River (DN 16).",
-    "archetypeId": "malla_sal_river_ford",
-    "seed": 610097,
-    "river": null,
-    "zones": [
-      {
-        "id": "sala_grove",
-        "label": "Kakutthānadī Sāla Grove",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.56,
-        "dist": 36
-      },
-      {
-        "id": "pebble_ford",
-        "label": "Clear Pebble Ford",
-        "x": 24,
-        "z": 2,
-        "yaw": 1.04,
-        "dist": 38
-      },
-      {
-        "id": "cetiya_clearing",
-        "label": "Sacred Shrine Terrace",
-        "x": -38,
-        "z": 24,
-        "yaw": 0.48,
-        "dist": 38
-      },
-      {
-        "id": "lotus_marsh",
-        "label": "Lotus & Cattail Marsh",
-        "x": -44,
-        "z": -24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {}
+    "seed": 610097
   },
   {
     "order": 64,
@@ -7817,71 +4546,12 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 97,
     "placeSlug": "kusinara",
-    "placeName": "Kusinārā",
-    "modernName": "Kushinagar (Kasia), Kushinagar District, Uttar Pradesh, India",
-    "category": "capital_city",
-    "polity": "",
-    "lat": 26.7392,
-    "lng": 83.8906,
-    "suttaCount": 8,
     "age": 80,
     "vassa": null,
     "title": "Kusinārā (Upavattana Sal Grove): The Mahāparinibbāna",
     "summary": "Crossed the Hiraññavatī River to the Mallas' sal forest at Upavattana; lay between twin sal trees with head to the north; declared the Dhamma and Vinaya as Teacher after his passing; ordained his final direct disciple Subhadda; spoke his last words ('All conditioned phenomena are of a nature to decay; strive on with diligence') and passed into final Nibbāna (DN 16).",
-    "archetypeId": "malla_sal_river_ford",
-    "seed": 776527,
-    "river": {
-      "slug": "hirannavati",
-      "paliName": "Hiraññavatī",
-      "englishName": "Hirannavati (Chhoti Gandak) River",
-      "distanceKm": 24.2,
-      "riverSideX": -1,
-      "riverAzimuthRad": 1.653
-    },
-    "zones": [
-      {
-        "id": "twin_sala",
-        "label": "Upavattana Twin Sāla",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.56,
-        "dist": 36
-      },
-      {
-        "id": "hirannavati_ford",
-        "label": "Hiraññavatī Pebble Ford",
-        "x": 26,
-        "z": 2,
-        "yaw": 1.05,
-        "dist": 38
-      },
-      {
-        "id": "mallian_glade",
-        "label": "Sal Blossom Glade",
-        "x": -36,
-        "z": 28,
-        "yaw": 0.48,
-        "dist": 36
-      },
-      {
-        "id": "ramabhar_marsh",
-        "label": "Bhat Silt Wetland",
-        "x": -46,
-        "z": -24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "twinSala": true,
-      "blossomColors": [
-        "#f6ebc2",
-        "#eedca0",
-        "#fbf4dc"
-      ]
-    }
+    "seed": 776527
   },
   {
     "order": 65,
@@ -7889,68 +4559,17 @@ export const WALK_PATH_STOPS = [
     "phaseSlug": "final_year_parinibbana",
     "phaseTitle": "The Final Journey & Mahāparinibbāna",
     "phaseColor": "#4c3a8f",
-    "placeId": 108,
     "placeSlug": "makutabandhana",
-    "placeName": "Makuṭabandhana",
-    "modernName": "Ramabhar Stupa, Kushinagar, Uttar Pradesh, India",
-    "category": "monastery_or_feature",
-    "polity": "Malla",
-    "lat": 26.735,
-    "lng": 83.902,
-    "suttaCount": 0,
     "age": 80,
     "vassa": null,
     "title": "Cremation at Makuṭabandhana & Eightfold Division of Relics",
     "summary": "The Mallas venerated the body for seven days and carried it to the Coronation Shrine (Makuṭabandhana); the pyre ignited after Mahākassapa arrived from Pāvā; Doṇa the brahmin peacefully divided the relics into eight shares for Magadha (Rājagaha), Vesālī, Kapilavatthu, Allakappa, Rāmagāma, Veṭhadīpa, Pāvā, and Kusinārā, plus Doṇa's urn and Pipphalivana's ashes (DN 16, Vinaya Kd 21).",
-    "archetypeId": "malla_sal_river_ford",
-    "seed": 863767,
-    "river": {
-      "slug": "hirannavati",
-      "paliName": "Hiraññavatī",
-      "englishName": "Hirannavati (Chhoti Gandak) River",
-      "distanceKm": 25.3,
-      "riverSideX": -1,
-      "riverAzimuthRad": 1.653
-    },
-    "zones": [
-      {
-        "id": "sala_grove",
-        "label": "Makuṭabandhana Sāla Grove",
-        "x": -18,
-        "z": -6,
-        "yaw": 0.56,
-        "dist": 36
-      },
-      {
-        "id": "pebble_ford",
-        "label": "Clear Pebble Ford",
-        "x": 24,
-        "z": 2,
-        "yaw": 1.04,
-        "dist": 38
-      },
-      {
-        "id": "cetiya_clearing",
-        "label": "Sacred Shrine Terrace",
-        "x": -38,
-        "z": 24,
-        "yaw": 0.48,
-        "dist": 38
-      },
-      {
-        "id": "lotus_marsh",
-        "label": "Lotus & Cattail Marsh",
-        "x": -44,
-        "z": -24,
-        "yaw": 0.72,
-        "dist": 38
-      }
-    ],
-    "overrides": {
-      "cremationMound": true
-    }
+    "seed": 863767
   }
 ];
+
+const _LOC_BY_SLUG = Object.fromEntries(WALK_PATH_LOCATIONS.map((l) => [l.placeSlug, l]));
+export const WALK_PATH_STOPS = _RAW_STOPS.map((s) => ({ ..._LOC_BY_SLUG[s.placeSlug], ...s }));
 
 function mergeRecipe(stop) {
   const base = TERRAIN_ARCHETYPES[stop.archetypeId] || TERRAIN_ARCHETYPES.kosala_monastery_park;

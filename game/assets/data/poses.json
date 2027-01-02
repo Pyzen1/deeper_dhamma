@@ -38,7 +38,7 @@
       },
       "pelvis": {
         "x": 0,
-        "y": 0,
+        "y": 0.927,
         "z": 0
       }
     },
@@ -100,7 +100,7 @@
       }
     },
     "anjali": {
-      "label": "Añjali Bow",
+      "label": "A\u00f1jali Bow",
       "bones": {
         "spine": [
           0.08,

@@ -10,8 +10,8 @@ Unified world-building specification for **The Awakened One: Path of the Buddha*
 +-------------------------------+      +------------------------------------+
 |   databases/buddha_map.db     |      | tools/export_walk_path_terrain.py  |
 | - v_timeline_stops (65 stops) | ---> |   (run with explicit -r/--run)     |
-| - places (45 unique stops)    |      | - nearest river distance & azimuth |
-| - rivers (10 named courses)   |      | - assigns 1 of 8 terrain archetypes|
+| - places (45 unique stops)    |      | - loads terrain_archetypes.json    |
+| - rivers (10 named courses)   |      | - nearest river distance & azimuth |
 +-------------------------------+      +------------------------------------+
                                                        |
                                                        v
@@ -19,7 +19,7 @@ Unified world-building specification for **The Awakened One: Path of the Buddha*
                                        |  src/data/walk_path_recipes.js     |
                                        | - TERRAIN_ARCHETYPES (8 biomes)    |
                                        | - WALK_PATH_LOCATIONS (45 unique)  |
-                                       | - WALK_PATH_STOPS (all 65 stops)   |
+                                       | - WALK_PATH_STOPS (65, slug-joined)|
                                        +------------------------------------+
                                                        |
                                                        v

@@ -41,10 +41,12 @@ game/
 │       ├── flora/                    # 11 hero tree species, 6 perimeter archetypes, understory
 │       └── terrain/                  # Heightmap, slope/lying fit, trail field, shaders & full GPU disposal
 └── tools/
-    ├── build_avatars.py              # MakeHuman CC0 + Blender 5.2.1 LTS SkinnedMesh exporter (-r/--run)
+    ├── build_avatars.py              # CLI wrapper for avatar_pipeline/ (-r/--run, --blender-exe)
+    ├── avatar_pipeline/              # Modular MakeHuman CC0 + Blender 5.2 builder (math/mh/rig/cloth/ao)
     ├── dev_server.py                 # Local dev server with POST /api/save_poses for Pose Studio (-r/--run)
     ├── gen_textures.py               # Downloads & encodes 8 CC0 Poly Haven WebP pairs (-r/--run)
-    ├── export_walk_path_terrain.py   # Exports buddha_map.db -> walk_path_recipes.js (-r/--run)
+    ├── terrain_archetypes.json       # Declarative 8-biome config & 45 place -> archetype mappings
+    ├── export_walk_path_terrain.py   # Exports buddha_map.db -> deduplicated walk_path_recipes.js (-r/--run)
     └── inspect_views.py              # Headless Chrome 8-biome, 18-avatar, leak & Pose Studio verifier (-r/--run)
 ```
 
