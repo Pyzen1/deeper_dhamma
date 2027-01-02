@@ -28,9 +28,9 @@ game/
 │   ├── data/walk_path_recipes.js     # Generated 45 unique locations (8 terrain archetypes)
 │   └── engine/
 │       ├── controller.js             # WASD/Arrows, click-to-walk, dbl-click run, yaw+pitch orbit, P/R/C
-│       ├── avatar_builder.js         # SkinnedMesh rig, poses.json loader, gaits, cloth & alms bowl
+│       ├── avatar_builder.js         # SkinnedMesh rig, poses.json, cross-legged drape, rice bowl
 │       ├── minimap.js                # Fixed north-up 201x184 minimap (166x152m) + compass/pitch dials
-│       ├── renderer.js               # 2048px shadows, tonemapped sky/fog, 18-180 iso zoom, -5..85 pitch
+│       ├── renderer.js               # 2048px shadows, sky/fog, 0.55-180 zoom, -5..85 pitch
 │       ├── terrain.js                # 760x760 seeded heightmap, real-world tree heights, shaders
 │       ├── geology_builder.js        # Crags, ledges, domes, caves, ghats, hot springs
 │       ├── flora_builder.js          # 11 varied tree species (4.5-38m), 6 perimeter archetypes
@@ -49,10 +49,10 @@ game/
 | :--- | :--- |
 | Walk | `WASD` / `Arrow Keys` or Left-Click ground |
 | Run | Hold `Shift` or Double-Click ground |
-| Change posture | `P` or top-right **Posture** selector (`Stand`, `Alms Bowl`, `Añjali Bow`, `Sit (Seat)`, `Meditate`, `Sit (Rest)`, `Prostrate`, `Lie (Back)`, `Lie (Lion)`) |
+| Change posture | `P` or top-right **Posture** selector (`Stand`, `Alms Bowl` + **Fill/Empty Bowl** rice toggle, `Añjali Bow`, `Sit (Seat)`, `Meditate`, `Sit (Rest)`, `Prostrate`, `Lie (Back)`, `Lie (Lion)`) |
 | Switch Monk / Nun | `R` or top-right **Monk** / **Nun** button |
 | Orbit & tilt camera | Right-drag (yaw left/right, pitch `-5°–85°` up/down) or `Q` / `E` |
-| Zoom | Mouse wheel (`10–180` iso, `4.5–48` follow) |
+| Zoom | Mouse wheel (`0.55–180` iso, `0.55–48` follow; face close-up without clipping) |
 | Toggle camera (`Iso` / `Follow`) | `C` or top-right button |
 | Switch location | Top-left **Location** dropdown (45 unique locations grouped by terrain region) |
 | Jump local landmark | Right-panel dynamic landmark chips |

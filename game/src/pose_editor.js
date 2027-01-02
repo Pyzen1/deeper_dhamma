@@ -9,7 +9,7 @@
  *   3. Falls back to downloading poses.json cleanly.
  */
 import * as THREE from "three";
-import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar_builder.js?v=13";
+import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar_builder.js?v=20";
 
 const BONE_GROUPS = [
   { title: "Torso & Head", bones: ["pelvis", "spine", "chest", "neck", "head"] },
@@ -344,6 +344,19 @@ async function boot() {
     });
     visLbl.append(visChk, document.createTextNode("Show alms bowl"));
     bodyB.append(visLbl);
+
+    const fillLbl = document.createElement("label");
+    fillLbl.className = "mirror-toggle";
+    const fillChk = document.createElement("input");
+    fillChk.type = "checkbox";
+    fillChk.checked = Boolean(bw.filled);
+    fillChk.addEventListener("change", () => {
+      bw.filled = fillChk.checked;
+      avatar.setBowlFilled(fillChk.checked);
+      applyWorkingPose();
+    });
+    fillLbl.append(fillChk, document.createTextNode("Filled with rice"));
+    bodyB.append(fillLbl);
 
     const bCard = document.createElement("div");
     bCard.className = "bone-card";

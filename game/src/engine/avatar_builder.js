@@ -202,8 +202,24 @@ function createWaterRippleTexture() {
   return tex;
 }
 
-function applySoftRimShader(mat, strength = 0.24) {
+function applySoftRimShader(mat, strength = 0.24, sitUniforms = null) {
   mat.onBeforeCompile = (shader) => {
+    if (sitUniforms) {
+      shader.uniforms.uSitDrape = sitUniforms.uSitDrape;
+      shader.uniforms.uSitCutY = sitUniforms.uSitCutY;
+      shader.vertexShader =
+        `varying float vBindY;\n` +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>\nvBindY = position.y;`
+        );
+      shader.fragmentShader =
+        `uniform float uSitDrape;\nuniform float uSitCutY;\nvarying float vBindY;\n` +
+        shader.fragmentShader.replace(
+          "#include <clipping_planes_fragment>",
+          `#include <clipping_planes_fragment>\nif (uSitDrape > 0.5 && vBindY < uSitCutY) discard;`
+        );
+    }
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <lights_fragment_end>",
       `
@@ -310,7 +326,12 @@ function buildSkinnedCharacter(roleKey, meta, arrayBuf, khadi) {
   });
   applySoftRimShader(skinMat, 0.14);
 
-  const makeClothMat = (hex, roughness = 0.89, rim = 0.25) => {
+  const sitUniforms = {
+    uSitDrape: { value: 0.0 },
+    uSitCutY: { value: 0.84 },
+  };
+
+  const makeClothMat = (hex, roughness = 0.89, rim = 0.25, clipForSit = false) => {
     const m = new THREE.MeshStandardMaterial({
       color: hex,
       map: khadi.map,
@@ -321,7 +342,7 @@ function buildSkinnedCharacter(roleKey, meta, arrayBuf, khadi) {
       metalness: 0.0,
       side: THREE.DoubleSide,
     });
-    applySoftRimShader(m, rim);
+    applySoftRimShader(m, rim, clipForSit ? sitUniforms : null);
     return m;
   };
 
@@ -334,9 +355,9 @@ function buildSkinnedCharacter(roleKey, meta, arrayBuf, khadi) {
 
   const materials = [
     skinMat,
-    makeClothMat(profile.outerColor, 0.89, 0.26),
-    makeClothMat(profile.shawlColor, 0.87, 0.28),
-    makeClothMat(profile.innerColor, 0.91, 0.20),
+    makeClothMat(profile.outerColor, 0.89, 0.26, true),
+    makeClothMat(profile.shawlColor, 0.87, 0.28, false),
+    makeClothMat(profile.innerColor, 0.91, 0.20, true),
     eyeMat,
   ];
 
@@ -374,6 +395,143 @@ function buildSkinnedCharacter(roleKey, meta, arrayBuf, khadi) {
 
   const pelvisRestY = pelvisMeta.worldPos[1];
   const pelvisRestX = pelvisMeta.worldPos[0];
+  sitUniforms.uSitCutY.value = pelvisRestY - 0.085;
+
+  // High-resolution procedural cloth sheet draped dynamically over cross-legged thighs, knees & shins
+  const drapeNX = 56;
+  const drapeNZ = 36;
+  const drapeGeo = new THREE.PlaneGeometry(1.0, 1.0, drapeNX, drapeNZ);
+  drapeGeo.rotateX(-Math.PI / 2);
+  const fullDrapeIndices = Array.from(drapeGeo.index.array);
+  const drapeMat = new THREE.MeshStandardMaterial({
+    color: profile.outerColor,
+    map: khadi.map,
+    normalMap: khadi.normalMap,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughness: 0.89,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  applySoftRimShader(drapeMat, 0.26);
+  const seatedDrapeMesh = new THREE.Mesh(drapeGeo, drapeMat);
+  seatedDrapeMesh.name = `seated_drape_${roleKey}`;
+  seatedDrapeMesh.castShadow = true;
+  seatedDrapeMesh.receiveShadow = true;
+  seatedDrapeMesh.visible = false;
+
+  const _dp = new THREE.Vector3();
+  const _dtL = new THREE.Vector3();
+  const _dsL = new THREE.Vector3();
+  const _dfL = new THREE.Vector3();
+  const _dtR = new THREE.Vector3();
+  const _dsR = new THREE.Vector3();
+  const _dfR = new THREE.Vector3();
+
+  function capsuleHeightAt(x, z, a, b, rA, rB) {
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const len2 = abx * abx + abz * abz;
+    const t = len2 > 1e-6 ? clamp(((x - a.x) * abx + (z - a.z) * abz) / len2, 0, 1) : 0;
+    const cx = a.x + abx * t;
+    const cy = a.y + (b.y - a.y) * t;
+    const cz = a.z + abz * t;
+    const rad = lerp(rA, rB, t);
+    const d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+    if (d2 >= rad * rad * 2.2) return -1;
+    // Smooth cylindrical dome that rolls off organically around the leg flanks
+    if (d2 < rad * rad) {
+      return cy + Math.sqrt(Math.max(0, rad * rad - d2));
+    }
+    const d = Math.sqrt(d2);
+    const f = clamp(1 - (d - rad) / (rad * 0.48), 0, 1);
+    return cy * f * f;
+  }
+
+  function sMax(a, b, k = 0.032) {
+    const h = clamp(0.5 + (0.5 * (b - a)) / k, 0, 1);
+    return lerp(a, b, h) + k * h * (1 - h);
+  }
+
+  function updateSeatedDrape(parentGroup) {
+    parentGroup.updateWorldMatrix(true, false);
+    boneMap.pelvis.updateWorldMatrix(true, true);
+    const invGroup = parentGroup.matrixWorld.clone().invert();
+    const toLocal = (bone, out) => {
+      bone.getWorldPosition(out).applyMatrix4(invGroup);
+    };
+    toLocal(boneMap.pelvis, _dp);
+    toLocal(boneMap.thigh_L, _dtL);
+    toLocal(boneMap.shin_L, _dsL);
+    toLocal(boneMap.foot_L, _dfL);
+    toLocal(boneMap.thigh_R, _dtR);
+    toLocal(boneMap.shin_R, _dsR);
+    toLocal(boneMap.foot_R, _dfR);
+
+    const hs = pelvisRestY / 0.9186;
+    const halfW = Math.max(Math.abs(_dsL.x), Math.abs(_dsR.x)) + 0.13 * hs;
+    const zMin = _dp.z - 0.175 * hs;
+    const zMax = Math.max(_dsL.z, _dsR.z, _dfL.z, _dfR.z) + 0.145 * hs;
+
+    const pos = drapeGeo.attributes.position;
+    const keptMask = new Uint8Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      const ix = i % (drapeNX + 1);
+      const iz = Math.floor(i / (drapeNX + 1));
+      const u = ix / drapeNX;
+      const v = iz / drapeNZ;
+      const x = lerp(-halfW, halfW, u);
+      const z = lerp(zMin, zMax, v);
+
+      // Evaluate actual leg capsules (thighs + crossed shins) with generous rounded cloth clearance
+      const hThighL = capsuleHeightAt(x, z, _dtL, _dsL, 0.102 * hs, 0.076 * hs);
+      const hThighR = capsuleHeightAt(x, z, _dtR, _dsR, 0.102 * hs, 0.076 * hs);
+      const hShinL = capsuleHeightAt(x, z, _dsL, _dfL, 0.074 * hs, 0.052 * hs);
+      const hShinR = capsuleHeightAt(x, z, _dsR, _dfR, 0.074 * hs, 0.052 * hs);
+
+      // Smooth blend keeps individual thigh/knee domes & diagonal crossed shin ridge crisp
+      let h = sMax(hThighL, hThighR, 0.022 * hs);
+      h = sMax(h, hShinL, 0.026 * hs);
+      h = sMax(h, hShinR, 0.026 * hs);
+
+      // Higher waist/hip skirt collar so upper torso robe tucks seamlessly into lap cloth
+      const dxHip = x - _dp.x;
+      const dzHip = z - (_dp.z - 0.005 * hs);
+      const hipD = Math.hypot(dxHip * 0.88, dzHip * 1.12);
+      const hipRad = 0.185 * hs;
+      if (hipD < hipRad * 1.25) {
+        const hipDome = (_dp.y + 0.042 * hs) * smoothstep(hipRad * 1.25, hipRad * 0.45, hipD);
+        h = Math.max(h, hipDome);
+      }
+
+      // Gentle radial cotton pleats dropping smoothly off the knees & shins
+      const ang = Math.atan2(x, z - _dp.z);
+      const pleat =
+        (Math.sin(ang * 9.0 + z * 8.0) * 0.006 + Math.sin(ang * 15.0 - z * 5.0) * 0.003) *
+        hs *
+        clamp(1 - h / (0.24 * hs), 0.15, 1.0);
+
+      // Trim completely flat floor vertices so BOTH mesh and cast shadow hug the crossed legs!
+      const rawH = h + 0.014 * hs + pleat;
+      const inside = h > 0.002;
+      keptMask[i] = inside ? 1 : 0;
+      const yFinal = inside ? Math.max(0.003, rawH) : 0.003;
+
+      pos.setXYZ(i, x, yFinal, z);
+    }
+    const keptIdx = [];
+    for (let t = 0; t < fullDrapeIndices.length; t += 3) {
+      const a = fullDrapeIndices[t];
+      const b = fullDrapeIndices[t + 1];
+      const c = fullDrapeIndices[t + 2];
+      if (keptMask[a] || keptMask[b] || keptMask[c]) {
+        keptIdx.push(a, b, c);
+      }
+    }
+    drapeGeo.setIndex(keptIdx);
+    pos.needsUpdate = true;
+    drapeGeo.computeVertexNormals();
+  }
+
   const thighLen = thighMeta.worldPos[1] - shinMeta.worldPos[1];
   const shinLen = shinMeta.worldPos[1] - footMeta.worldPos[1];
   const ankleHeight = footMeta.worldPos[1];
@@ -382,6 +540,9 @@ function buildSkinnedCharacter(roleKey, meta, arrayBuf, khadi) {
 
   return {
     mesh,
+    seatedDrapeMesh,
+    sitUniforms,
+    updateSeatedDrape,
     bones,
     boneMap,
     restPos,
@@ -397,48 +558,159 @@ function buildSkinnedCharacter(roleKey, meta, arrayBuf, khadi) {
   };
 }
 
+function createRiceTextures() {
+  const size = 256;
+  const colCanvas = document.createElement("canvas");
+  colCanvas.width = size;
+  colCanvas.height = size;
+  const cCtx = colCanvas.getContext("2d");
+
+  const nrmCanvas = document.createElement("canvas");
+  nrmCanvas.width = size;
+  nrmCanvas.height = size;
+  const nCtx = nrmCanvas.getContext("2d");
+
+  cCtx.fillStyle = "#cfc3aa";
+  cCtx.fillRect(0, 0, size, size);
+  nCtx.fillStyle = "rgb(128,128,255)";
+  nCtx.fillRect(0, 0, size, size);
+
+  // Layered cooked short-grain rice kernels
+  for (let i = 0; i < 620; i++) {
+    const x = hash2(i * 1.37, 2.91) * size;
+    const y = hash2(i * 3.13, 7.17) * size;
+    const ang = hash2(i * 5.71, 1.43) * Math.PI;
+    const rx = 4.2 + hash2(i * 2.19, 4.31) * 2.2;
+    const ry = 2.0 + hash2(i * 6.07, 9.11) * 0.9;
+    const shade = 0.90 + hash2(i * 4.53, 8.23) * 0.10;
+    const r = Math.round(245 * shade);
+    const g = Math.round(238 * shade);
+    const b = Math.round(220 * shade);
+
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const px = x + ox;
+        const py = y + oy;
+        if (px < -10 || px > size + 10 || py < -10 || py > size + 10) continue;
+
+        cCtx.save();
+        cCtx.translate(px, py);
+        cCtx.rotate(ang);
+        cCtx.fillStyle = "rgba(165, 152, 128, 0.45)";
+        cCtx.beginPath();
+        cCtx.ellipse(0.6, 0.8, rx, ry, 0, 0, Math.PI * 2);
+        cCtx.fill();
+        cCtx.fillStyle = `rgb(${r},${g},${b})`;
+        cCtx.beginPath();
+        cCtx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        cCtx.fill();
+        cCtx.restore();
+
+        nCtx.save();
+        nCtx.translate(px, py);
+        nCtx.rotate(ang);
+        const grad = nCtx.createRadialGradient(-rx * 0.2, -ry * 0.2, 0.2, 0, 0, rx);
+        grad.addColorStop(0, "rgb(148,148,255)");
+        grad.addColorStop(0.65, "rgb(128,128,235)");
+        grad.addColorStop(1, "rgb(100,100,190)");
+        nCtx.fillStyle = grad;
+        nCtx.beginPath();
+        nCtx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        nCtx.fill();
+        nCtx.restore();
+      }
+    }
+  }
+
+  const map = new THREE.CanvasTexture(colCanvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2.2, 2.2);
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  const normalMap = new THREE.CanvasTexture(nrmCanvas);
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.repeat.set(2.2, 2.2);
+  normalMap.colorSpace = THREE.NoColorSpace;
+
+  return { map, normalMap };
+}
+
 function buildAlmsBowl() {
-  // Fired iron-clay alms bowl (patta) — profile bottom-to-top for outward normals
+  // Fired iron-clay alms bowl (patta) — closed double-walled lathe (~6 mm wall, rounded lip, FrontSide)
   const pattaGroup = new THREE.Group();
   pattaGroup.name = "prop_alms_bowl";
   pattaGroup.visible = false;
   const bowlPts = [
+    // Outer wall: bottom center -> base curve -> belly -> outer rim
     new THREE.Vector2(0.0, 0.0),
     new THREE.Vector2(0.048, 0.004),
     new THREE.Vector2(0.088, 0.025),
     new THREE.Vector2(0.114, 0.068),
     new THREE.Vector2(0.118, 0.112),
-    new THREE.Vector2(0.104, 0.155),
+    new THREE.Vector2(0.107, 0.150),
+    // Rounded lip (~6 mm wall thickness)
+    new THREE.Vector2(0.1045, 0.156),
+    new THREE.Vector2(0.1005, 0.1565),
+    new THREE.Vector2(0.098, 0.151),
+    // Inner wall: inner rim -> inner belly -> inner base center
+    new THREE.Vector2(0.111, 0.111),
+    new THREE.Vector2(0.107, 0.069),
+    new THREE.Vector2(0.082, 0.030),
+    new THREE.Vector2(0.044, 0.011),
+    new THREE.Vector2(0.0, 0.008),
   ];
-  const bowlGeo = new THREE.LatheGeometry(bowlPts, 28);
+  const bowlGeo = new THREE.LatheGeometry(bowlPts, 32);
   const bowlMat = new THREE.MeshStandardMaterial({
     color: "#3d3530",
     roughness: 0.34,
     metalness: 0.26,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
   });
   const bowlMesh = new THREE.Mesh(bowlGeo, bowlMat);
   bowlMesh.castShadow = true;
   bowlMesh.receiveShadow = true;
-  const bowlRim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.104, 0.0045, 8, 28),
-    new THREE.MeshStandardMaterial({
-      color: "#574940",
-      roughness: 0.32,
-      metalness: 0.30,
-    })
-  );
-  bowlRim.rotation.x = -Math.PI / 2;
-  bowlRim.position.y = 0.154;
-  const ringMat = new THREE.MeshStandardMaterial({
-    color: "#8f4e1d",
-    roughness: 0.85,
+
+  // Generic cooked white-rice mound snugly seated inside inner rim (outer -> top for upward FrontSide normals)
+  const ricePts = [
+    new THREE.Vector2(0.106, 0.118),
+    new THREE.Vector2(0.095, 0.132),
+    new THREE.Vector2(0.076, 0.143),
+    new THREE.Vector2(0.052, 0.152),
+    new THREE.Vector2(0.025, 0.158),
+    new THREE.Vector2(0.0, 0.160),
+  ];
+  const riceGeo = new THREE.LatheGeometry(ricePts, 32);
+  const rPos = riceGeo.attributes.position;
+  for (let i = 0; i < rPos.count; i++) {
+    const vx = rPos.getX(i);
+    const vy = rPos.getY(i);
+    const vz = rPos.getZ(i);
+    const rad = Math.hypot(vx, vz);
+    // Keep outer edge tucked strictly inside bowl wall; add gentle organic mound bumps across top
+    if (rad < 0.092) {
+      const bump = (hash2(vx * 37.3 + 1.1, vz * 41.7 + 2.3) - 0.5) * 0.005 * (1 - rad / 0.10);
+      rPos.setY(i, vy + bump);
+    }
+  }
+  riceGeo.computeVertexNormals();
+  const riceTex = createRiceTextures();
+  const riceMat = new THREE.MeshStandardMaterial({
+    color: "#f4eee2",
+    map: riceTex.map,
+    normalMap: riceTex.normalMap,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughness: 0.80,
     metalness: 0.0,
+    side: THREE.FrontSide,
   });
-  const standRing = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.009, 8, 24), ringMat);
-  standRing.rotation.x = -Math.PI / 2;
-  standRing.position.y = -0.004;
-  pattaGroup.add(bowlMesh, bowlRim, standRing);
+  const riceMesh = new THREE.Mesh(riceGeo, riceMat);
+  riceMesh.name = "prop_alms_rice";
+  riceMesh.castShadow = true;
+  riceMesh.receiveShadow = true;
+  riceMesh.visible = false;
+
+  pattaGroup.add(bowlMesh, riceMesh);
+  pattaGroup.userData.riceMesh = riceMesh;
   return pattaGroup;
 }
 
@@ -454,6 +726,7 @@ function buildAlmsBowl() {
 export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {}) {
   let activeRole = ROLE_PROFILES[role] ? role : "bhikkhu";
   let activePosture = POSTURE_IDS.has(posture) ? posture : "stand";
+  let bowlFilled = false;
   let loaded = false;
   let externalPoses = null;
   let livePoseOverride = null;
@@ -489,6 +762,8 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
   // Reusable math objects (zero per-frame GC allocations)
   const _targetEuler = new THREE.Euler(0, 0, 0, "XYZ");
   const _targetQ = new THREE.Quaternion();
+  const _groundEuler = new THREE.Euler(0, 0, 0, "XYZ");
+  const _groundQ = new THREE.Quaternion();
   const _targetPelvisPos = new THREE.Vector3();
   const _poseRots = {};
 
@@ -501,11 +776,24 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
   let clothTurnX = 0;
   let smoothTurnRate = 0;
   let wadeFade = 0;
-  let lastState = { dt: 0.016, elapsed: 0, slopePitch: 0, slopeRoll: 0, waterDepth: 0 };
+  let lastState = {
+    dt: 0.016,
+    elapsed: 0,
+    slopePitch: 0,
+    slopeRoll: 0,
+    liePitch: 0,
+    lieRoll: 0,
+    lieGroundOffset: 0,
+    lieCurveDelta: 0,
+    waterDepth: 0,
+  };
 
   function syncRoleVisibility() {
+    const isCrossSit = activePosture === "sit_meditate" || activePosture === "sit_rest";
     for (const [k, rig] of Object.entries(rigs)) {
-      rig.mesh.visible = k === activeRole;
+      const show = k === activeRole;
+      rig.mesh.visible = show;
+      rig.seatedDrapeMesh.visible = show && isCrossSit;
     }
   }
 
@@ -552,6 +840,7 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
     if (pData.bowl && pData.bowl.visible) {
       const yOff = activeRole === "bhikkhuni" && pData.bowl.yOffNun !== undefined ? pData.bowl.yOffNun : pData.bowl.yOff;
       pattaGroup.visible = true;
+      pattaGroup.userData.riceMesh.visible = Boolean(pData.bowl.filled !== undefined ? pData.bowl.filled : bowlFilled);
       pattaGroup.position.set(
         pData.bowl.xOff || 0,
         _targetPelvisPos.y + yOff * hs,
@@ -563,7 +852,17 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
 
   function applyPose(state = lastState, snap = false) {
     lastState = state;
-    const { dt = 0.016, elapsed = 0, slopePitch = 0, slopeRoll = 0, waterDepth = 0 } = state;
+    const {
+      dt = 0.016,
+      elapsed = 0,
+      slopePitch = 0,
+      slopeRoll = 0,
+      liePitch = slopePitch,
+      lieRoll = slopeRoll,
+      lieGroundOffset = 0,
+      lieCurveDelta = 0,
+      waterDepth = 0,
+    } = state;
     const rig = rigs[activeRole];
     if (!rig) return;
 
@@ -585,6 +884,8 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
     let shadowScaleX = 0.94;
     let shadowScaleY = 1.06;
     let shadowOffZ = 0;
+    let shadowY = 0.032;
+    let useLieGround = false;
 
     if (livePoseOverride) {
       applyJsonPose(rig, livePoseOverride, hs);
@@ -678,6 +979,7 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
         const bowlYOff = activeRole === "bhikkhuni" && bDef.yOffNun !== undefined ? bDef.yOffNun : bDef.yOff;
         const bowlZOff = bDef.zOff;
         pattaGroup.visible = true;
+        pattaGroup.userData.riceMesh.visible = Boolean(bowlFilled || bDef.filled);
         pattaGroup.position.set(
           bDef.xOff || 0,
           pelvisY + bowlYOff * hs + Math.sin(gaitPhase * 2) * 0.008 * m + breath * 0.004,
@@ -894,12 +1196,12 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
       shadowScaleY = 1.48;
       shadowOffZ = 0.16;
     } else if (activePosture === "lie_back") {
-      // Body-only supine rest (uttāna-seyya) — palms face down, firmly sunk into ground (zero float)
+      // Body-only supine rest (uttāna-seyya) — palms face down, head resting flat
       _targetPelvisPos.set(0, 0.042 * hs, 0.04 * hs);
-      setRot("pelvis", -Math.PI / 2 + clamp(slopePitch, -0.35, 0.35), 0, -clamp(slopeRoll, -0.35, 0.35));
+      setRot("pelvis", -Math.PI / 2, 0, 0);
       setRot("chest", breath * 0.022, 0, 0);
-      setRot("neck", 0.12, 0, 0);
-      setRot("head", 0.08, 0, 0);
+      setRot("neck", 0.0, 0, 0);
+      setRot("head", 0.0, 0, 0);
 
       setRot("thigh_L", 0.03, 0, -0.06);
       setRot("shin_L", 0.04, 0, 0);
@@ -918,13 +1220,15 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
       shadowScaleX = 1.05;
       shadowScaleY = 1.95;
       shadowOffZ = 0.06;
+      shadowY = 0.010;
+      useLieGround = true;
     } else if (activePosture === "lie_side") {
-      // Body-only Lion's Posture (sīhaseyya) on right side — firmly sunk into ground (zero float)
+      // Body-only Lion's Posture (sīhaseyya) on right side — conforms to curved terrain
       _targetPelvisPos.set(0, 0.095 * hs, 0.04 * hs);
       setRot("pelvis", 0, -Math.PI / 2, Math.PI / 2);
       setRot("chest", breath * 0.020, 0, 0);
-      setRot("neck", 0, 0, 0.08);
-      setRot("head", 0, 0, 0.10);
+      setRot("neck", 0, 0, 0.04);
+      setRot("head", 0, 0, 0.05);
 
       setRot("thigh_R", -0.38, 0, 0.04);
       setRot("shin_R", 0.52, 0, 0);
@@ -941,11 +1245,36 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
       shadowScaleX = 1.05;
       shadowScaleY = 1.95;
       shadowOffZ = 0.06;
+      shadowY = 0.010;
+      useLieGround = true;
     }
 
     // Apply external poses.json overrides cleanly for static postures (preserves breath & slope)
     if (!livePoseOverride && !isMovingMode && externalPoses && externalPoses[activePosture]) {
       applyJsonPose(rig, externalPoses[activePosture], hs);
+    }
+
+    // Terrain-plane & curvature conformance for lying postures (supine + side-lying)
+    const clampedLiePitch = clamp(liePitch, -0.48, 0.48);
+    const clampedLieRoll = clamp(lieRoll, -0.48, 0.48);
+    if (useLieGround && !livePoseOverride) {
+      // Shift pelvis onto the 5-point fitted ground plane with subtle sink cushion
+      _targetPelvisPos.y += clamp(lieGroundOffset, -0.45, 0.45) - 0.012;
+      // Bend spine/chest/thighs smoothly to conform to convex crests (+) or concave hollows (-)
+      const curveAngle = clamp(Math.atan2(lieCurveDelta, 0.72) * 1.15, -0.32, 0.32);
+      if (activePosture === "lie_back") {
+        _poseRots.spine[0] -= curveAngle * 0.58;
+        _poseRots.chest[0] -= curveAngle * 0.42;
+        _poseRots.thigh_L[0] += curveAngle * 0.85;
+        _poseRots.thigh_R[0] += curveAngle * 0.85;
+      } else if (activePosture === "lie_side") {
+        _poseRots.spine[2] += curveAngle * 0.55;
+        _poseRots.chest[2] += curveAngle * 0.40;
+        _poseRots.thigh_L[2] -= curveAngle * 0.80;
+        _poseRots.thigh_R[2] -= curveAngle * 0.80;
+      }
+      _groundEuler.set(-clampedLiePitch, 0, -clampedLieRoll, "XYZ");
+      _groundQ.setFromEuler(_groundEuler);
     }
 
     // Smooth quaternion slerp blending across all 25 bones
@@ -960,13 +1289,25 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
       const e = _poseRots[bone.name];
       _targetEuler.set(e[0], e[1], e[2], "XYZ");
       _targetQ.setFromEuler(_targetEuler);
+      if (bone.name === "pelvis" && useLieGround && !livePoseOverride) {
+        _targetQ.premultiply(_groundQ);
+      }
       if (snap) bone.quaternion.copy(_targetQ);
       else bone.quaternion.slerp(_targetQ, alpha);
     }
 
-    // Contact shadow & wading ripples
-    shadowMesh.position.set(0, 0.032, shadowOffZ);
-    shadowMesh.rotation.set(-Math.PI / 2 + clamp(slopePitch, -0.4, 0.4), 0, clamp(slopeRoll, -0.4, 0.4));
+    // Contact shadow, cross-legged draped cloth & wading ripples
+    const isCrossSit = activePosture === "sit_meditate" || activePosture === "sit_rest";
+    rig.sitUniforms.uSitDrape.value = isCrossSit ? 1.0 : 0.0;
+    rig.seatedDrapeMesh.visible = isCrossSit;
+    if (isCrossSit) {
+      rig.updateSeatedDrape(group);
+    }
+
+    const shPitch = useLieGround ? -clampedLiePitch : clamp(slopePitch, -0.4, 0.4);
+    const shRoll = useLieGround ? -clampedLieRoll : clamp(slopeRoll, -0.4, 0.4);
+    shadowMesh.position.set(0, shadowY + (useLieGround ? clamp(lieGroundOffset, -0.45, 0.45) : 0), shadowOffZ);
+    shadowMesh.rotation.set(-Math.PI / 2 + shPitch, 0, shRoll);
     shadowMesh.scale.set(shadowScaleX, shadowScaleY, 1.0);
     shadowMat.opacity = lerp(0.90, 0.40, wadeFade);
 
@@ -999,6 +1340,7 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
         const rig = buildSkinnedCharacter(roleKey, meta, binaries[roleKey], khadi);
         rigs[roleKey] = rig;
         group.add(rig.mesh);
+        group.add(rig.seatedDrapeMesh);
       }
 
       loaded = true;
@@ -1052,6 +1394,10 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
     turnRate = 0,
     slopePitch = 0,
     slopeRoll = 0,
+    liePitch = slopePitch,
+    lieRoll = slopeRoll,
+    lieGroundOffset = 0,
+    lieCurveDelta = 0,
     waterDepth = 0,
   } = {}) {
     const safeDt = clamp(dt, 0.001, 0.05);
@@ -1076,7 +1422,7 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
     const wantWade = waterDepth > 0.025 ? 1 : 0;
     wadeFade = lerp(wadeFade, wantWade, 1 - Math.exp(-10 * safeDt));
 
-    applyPose({ dt: safeDt, elapsed, slopePitch, slopeRoll, waterDepth }, false);
+    applyPose({ dt: safeDt, elapsed, slopePitch, slopeRoll, liePitch, lieRoll, lieGroundOffset, lieCurveDelta, waterDepth }, false);
   }
 
   function setRole(nextRole) {
@@ -1133,6 +1479,12 @@ export function createMonasticAvatar({ role = "bhikkhu", posture = "stand" } = {
     toggleRole,
     setPosture,
     cyclePosture,
+    setBowlFilled: (filled) => {
+      bowlFilled = Boolean(filled);
+      if (pattaGroup.userData.riceMesh) pattaGroup.userData.riceMesh.visible = bowlFilled;
+      return bowlFilled;
+    },
+    isBowlFilled: () => bowlFilled,
     resetMotion,
     setPreviewPose,
     update,

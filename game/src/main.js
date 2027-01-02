@@ -5,10 +5,10 @@
  */
 import * as THREE from "three";
 import { GameController } from "./engine/controller.js?v=6";
-import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/renderer.js?v=6";
+import { GameRenderer, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH } from "./engine/renderer.js?v=8";
 import { buildWorldTerrain } from "./engine/terrain.js";
 import { Minimap, renderCompass, renderPitchDial } from "./engine/minimap.js?v=6";
-import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar_builder.js?v=13";
+import { createMonasticAvatar, POSTURE_LIST } from "./engine/avatar_builder.js?v=20";
 import {
   TERRAIN_ARCHETYPES,
   FLAGSHIP_BIOME_STOPS,
@@ -33,6 +33,7 @@ function boot() {
   const timeText = document.getElementById("time-label");
   const timeSlider = document.getElementById("time-slider");
   const postureSelect = document.getElementById("posture-select");
+  const btnBowlFill = document.getElementById("btn-bowl-fill");
   const btnRole = document.getElementById("btn-role");
   const btnCamera = document.getElementById("btn-camera");
   const linkPoseStudio = document.getElementById("link-pose-studio");
@@ -84,10 +85,17 @@ function boot() {
   renderer.scene.add(walker);
   if (btnRole) btnRole.textContent = avatar.getLabel();
 
+  function syncBowlButton() {
+    if (!btnBowlFill) return;
+    btnBowlFill.style.display = avatar.getPosture() === "alms" ? "inline-flex" : "none";
+    btnBowlFill.textContent = avatar.isBowlFilled() ? "Empty Bowl" : "Fill Bowl";
+  }
+
   function updatePoseStudioLink() {
     if (!linkPoseStudio) return;
     const roleQ = avatar.getRole() === "bhikkhuni" ? "nun" : "monk";
     linkPoseStudio.href = `./pose_editor.html?role=${roleQ}&posture=${encodeURIComponent(avatar.getPosture())}`;
+    syncBowlButton();
   }
 
   function setRole(roleName) {
@@ -289,6 +297,10 @@ function boot() {
   });
 
   postureSelect?.addEventListener("change", () => setPosture(postureSelect.value));
+  btnBowlFill?.addEventListener("click", () => {
+    avatar.setBowlFilled(!avatar.isBowlFilled());
+    syncBowlButton();
+  });
 
   btnRole?.addEventListener("click", () => toggleRole());
 
@@ -420,7 +432,7 @@ function boot() {
       turnRate = dt > 1e-4 ? stepYaw / dt : 0;
     }
 
-    // Sample local terrain slope & shallow water wading depth under avatar
+    // Sample local terrain slope & curved-surface lying footprint under avatar
     const sinY = Math.sin(walker.rotation.y);
     const cosY = Math.cos(walker.rotation.y);
     const sampleD = 0.35;
@@ -430,6 +442,32 @@ function boot() {
     const hRight = world.getTerrainHeight(res.x - cosY * sampleD, res.z + sinY * sampleD);
     const slopePitch = Math.atan2(hFront - hBack, sampleD * 2);
     const slopeRoll = Math.atan2(hRight - hLeft, sampleD * 2);
+
+    // 5-point longitudinal + flank least-squares plane & curvature fit for lying postures
+    const zPts = [-0.72, -0.36, 0.0, 0.42, 0.82];
+    let sumZ = 0, sumH = 0, sumZZ = 0, sumZH = 0;
+    const hPts = [0, 0, 0, 0, 0];
+    for (let i = 0; i < 5; i++) {
+      const zp = zPts[i];
+      const hp = world.getTerrainHeight(res.x + sinY * zp, res.z + cosY * zp);
+      hPts[i] = hp;
+      sumZ += zp;
+      sumH += hp;
+      sumZZ += zp * zp;
+      sumZH += zp * hp;
+    }
+    const nPts = 5;
+    const meanZ = sumZ / nPts;
+    const meanH = sumH / nPts;
+    const denom = sumZZ - nPts * meanZ * meanZ;
+    const slopeZ = denom > 1e-6 ? (sumZH - nPts * meanZ * meanH) / denom : 0;
+    const liePitch = Math.atan(slopeZ);
+    const lieGroundOffset = (meanH - slopeZ * meanZ) - walker.position.y;
+    // Convexity under torso relative to head-to-feet chord (+ = crest under back, - = hollow/bowl)
+    const chordMidH = 0.5 * (hPts[0] + hPts[4]);
+    const midAvgH = (hPts[1] + hPts[2] + hPts[3]) / 3;
+    const lieCurveDelta = midAvgH - chordMidH;
+    const lieRoll = Math.atan2(hRight - hLeft, sampleD * 2);
     currentWaterDepth = world.getWaterDepthAt ? world.getWaterDepthAt(res.x, res.z) : 0;
 
     currentGait =
@@ -453,6 +491,10 @@ function boot() {
         turnRate,
         slopePitch,
         slopeRoll,
+        liePitch,
+        lieRoll,
+        lieGroundOffset,
+        lieCurveDelta,
         waterDepth: currentWaterDepth,
       });
     }

@@ -39,7 +39,7 @@ export class GameRenderer {
     this.scene.background = new THREE.Color("#e8d4b2");
     this.scene.fog = new THREE.Fog("#e8d4b2", 95, 295);
 
-    this.camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.5, 860);
+    this.camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.08, 860);
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -319,11 +319,11 @@ export class GameRenderer {
   /** @param {number} deltaZoom */
   zoom(deltaZoom) {
     if (this.cameraMode === "isometric") {
-      const scale = Math.max(1, this.isoDistance / 36);
-      this.isoDistance = Math.max(10, Math.min(180, this.isoDistance + deltaZoom * scale));
+      const scale = Math.max(0.08, this.isoDistance / 36);
+      this.isoDistance = Math.max(0.55, Math.min(180, this.isoDistance + deltaZoom * scale));
     } else {
-      const scale = Math.max(1, this.followDistance / 16);
-      this.followDistance = Math.max(4.5, Math.min(48, this.followDistance + deltaZoom * 0.45 * scale));
+      const scale = Math.max(0.08, this.followDistance / 16);
+      this.followDistance = Math.max(0.55, Math.min(48, this.followDistance + deltaZoom * 0.45 * scale));
     }
     if (this.cameraFocus) {
       this.cameraFocus = this._clampCameraCenter(this.cameraFocus.x, this.cameraFocus.z);
@@ -458,7 +458,9 @@ export class GameRenderer {
     const focusY = this.cameraFocus
       ? (this.getTerrainHeight ? this.getTerrainHeight(cx, cz) : targetPos.y)
       : targetPos.y;
-    const desiredLook = new THREE.Vector3(cx, focusY + 1.4, cz);
+    const isoCloseT = Math.max(0, Math.min(1, (8 - this.isoDistance) / 7.8));
+    const lookY = this.cameraFocus ? focusY + 1.4 : focusY + 1.4 + isoCloseT * 0.16;
+    const desiredLook = new THREE.Vector3(cx, lookY, cz);
     const desiredPos = new THREE.Vector3();
 
     if (this.cameraMode === "isometric") {
@@ -467,18 +469,20 @@ export class GameRenderer {
       const sinP = Math.sin(this.cameraPitch);
       desiredPos.set(
         cx + Math.sin(this.cameraYaw) * cosP * r,
-        focusY + 1.4 + sinP * r,
+        lookY + sinP * r,
         cz + Math.cos(this.cameraYaw) * cosP * r
       );
     } else {
       const fwdX = -Math.sin(this.cameraYaw);
       const fwdZ = -Math.cos(this.cameraYaw);
+      const followFarT = Math.max(0, Math.min(1, (this.followDistance - 0.8) / 5.2));
+      const fwdOff = 4.2 * followFarT;
       desiredLook.set(
-        cx + fwdX * 4.2,
-        focusY + 2.0,
-        cz + fwdZ * 4.2
+        cx + fwdX * fwdOff,
+        focusY + 1.56 + 0.44 * followFarT,
+        cz + fwdZ * fwdOff
       );
-      const r = Math.hypot(this.followDistance + 4.2, 3.2);
+      const r = Math.hypot(this.followDistance + fwdOff, 3.2 * followFarT);
       const cosP = Math.cos(this.cameraPitch);
       const sinP = Math.sin(this.cameraPitch);
       desiredPos.set(
